@@ -1,0 +1,760 @@
+package domain
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// NewID generates a time-sortable UUIDv7 string suitable for both SQLite and PostgreSQL.
+func NewID() string {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.NewString()
+	}
+	return id.String()
+}
+
+// NowUTC returns the current UTC timestamp formatted as RFC3339.
+func NowUTC() string {
+	return time.Now().UTC().Format(time.RFC3339)
+}
+
+// TodayISO returns today's UTC date formatted as YYYY-MM-DD.
+func TodayISO() string {
+	return time.Now().UTC().Format("2006-01-02")
+}
+
+// IsValidCategoryKind reports whether k is supported.
+var ValidAssetClasses = []string{
+	"us_equity",
+	"intl_equity",
+	"fixed_income",
+	"cash",
+	"alternatives",
+	"unclassified",
+}
+
+// ValidSecurityTypes enumerates supported investment security types.
+var ValidSecurityTypes = []string{
+	"equity",
+	"etf",
+	"mutual_fund",
+	"bond",
+	"cash",
+	"crypto",
+	"other",
+}
+
+// IsValidAssetClass reports whether s is a supported asset class.
+func IsValidAssetClass(s string) bool {
+	return slices.Contains(ValidAssetClasses, s)
+}
+
+// IsValidSecurityType reports whether s is a supported security type.
+func IsValidSecurityType(s string) bool {
+	return slices.Contains(ValidSecurityTypes, s)
+}
+
+// ValidAccountTypes enumerates supported account categories.
+var ValidAccountTypes = []string{
+	"depository",
+	"credit",
+	"loan",
+	"investment",
+	"asset",
+	"liability",
+}
+
+// ValidTransactionTypes enumerates supported transaction classifications.
+var ValidTransactionTypes = []string{
+	"expense",
+	"income",
+	"transfer",
+	"investment",
+}
+
+// ValidCategoryKinds enumerates supported category group kinds.
+var ValidCategoryKinds = []string{
+	"income",
+	"expense",
+	"transfer",
+}
+
+// ValidRecurringFrequencies enumerates supported recurring schedule cadences.
+var ValidRecurringFrequencies = []string{
+	"daily",
+	"weekly",
+	"biweekly",
+	"semimonthly",
+	"monthly",
+	"quarterly",
+	"yearly",
+}
+
+// IsValidRecurringFrequency reports whether f is a supported recurring frequency.
+func IsValidRecurringFrequency(f string) bool {
+	return slices.Contains(ValidRecurringFrequencies, f)
+}
+
+// IsValidAccountType reports whether t is a supported account type.
+func IsValidAccountType(t string) bool {
+	return slices.Contains(ValidAccountTypes, t)
+}
+
+// IsValidTransactionType reports whether t is a supported transaction type.
+func IsValidTransactionType(t string) bool {
+	return slices.Contains(ValidTransactionTypes, t)
+}
+
+// IsLiabilityAccountType reports whether the account type represents a liability.
+func IsLiabilityAccountType(t string) bool {
+	return t == "credit" || t == "loan" || t == "liability"
+}
+
+// ValidateDateISO validates a YYYY-MM-DD date string.
+func ValidateDateISO(d string) error {
+	if _, err := time.Parse("2006-01-02", strings.TrimSpace(d)); err != nil {
+		return fmt.Errorf("invalid date %q: expected YYYY-MM-DD", d)
+	}
+	return nil
+}
+
+// ValidateMonthISO validates a YYYY-MM month string.
+func ValidateMonthISO(m string) error {
+	if _, err := time.Parse("2006-01", strings.TrimSpace(m)); err != nil {
+		return fmt.Errorf("invalid month %q: expected YYYY-MM", m)
+	}
+	return nil
+}
+
+type User struct {
+	ID                  string  `json:"id"`
+	Username            string  `json:"username"`
+	PasswordHash        string  `json:"-"`
+	TOTPSecretEncrypted *string `json:"-"`
+	TOTPEnabled         bool    `json:"totp_enabled"`
+	EncryptedDEK        *string `json:"-"`
+	DEKVersion          int     `json:"-"`
+	Role                string  `json:"role"`
+	CreatedAt           string  `json:"created_at"`
+}
+
+type BackupInfo struct {
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"size_bytes"`
+	CreatedAt string `json:"created_at"`
+}
+
+type Session struct {
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+	TokenHash string `json:"-"`
+	ExpiresAt string `json:"expires_at"`
+	CreatedAt string `json:"created_at"`
+}
+
+type Account struct {
+	ID                    string  `json:"id"`
+	ConnectionID          *string `json:"connection_id,omitempty"`
+	Provider              *string `json:"provider,omitempty"`
+	InstitutionName       *string `json:"institution_name,omitempty"`
+	InstitutionDomain     *string `json:"institution_domain,omitempty"`
+	IconKey               *string `json:"icon_key,omitempty"`
+	IconURL               *string `json:"icon_url,omitempty"`
+	BrandColor            *string `json:"brand_color,omitempty"`
+	ExternalID            *string `json:"external_id,omitempty"`
+	Name                  string  `json:"name"`
+	CustomName            *string `json:"custom_name,omitempty"`
+	Mask                  *string `json:"mask,omitempty"`
+	Type                  string  `json:"type"`
+	Subtype               string  `json:"subtype"`
+	Currency              string  `json:"currency"`
+	CurrentBalanceCents   int64   `json:"current_balance_cents"`
+	EffectiveBalanceCents int64   `json:"effective_balance_cents"`
+	OwnershipPct          float64 `json:"ownership_pct"`
+	PropertyAddress       *string `json:"property_address,omitempty"`
+	ValuationProvider     *string `json:"valuation_provider,omitempty"`
+	ValuationLowCents        *int64  `json:"valuation_low_cents,omitempty"`
+	ValuationHighCents       *int64  `json:"valuation_high_cents,omitempty"`
+	LastValuationAt          *string `json:"last_valuation_at,omitempty"`
+	LinkedLiabilityAccountID *string `json:"linked_liability_account_id,omitempty"`
+	AvailableBalanceCents    *int64  `json:"available_balance_cents,omitempty"`
+	IncludeInNetWorth     bool    `json:"include_in_net_worth"`
+	IncludeInBudget       bool    `json:"include_in_budget"`
+	IsHidden              bool    `json:"is_hidden"`
+	CreatedAt             string  `json:"created_at"`
+	UpdatedAt             string  `json:"updated_at"`
+}
+
+// NormalizedOwnershipPct returns ownership_pct clamped to (0, 100], defaulting to 100.
+func (a Account) NormalizedOwnershipPct() float64 {
+	if a.OwnershipPct <= 0 || a.OwnershipPct > 100 {
+		return 100
+	}
+	return a.OwnershipPct
+}
+
+// ApplyOwnership scales a full (100%) balance in cents by the account's ownership percentage.
+func (a Account) ApplyOwnership(fullCents int64) int64 {
+	pct := a.NormalizedOwnershipPct()
+	if pct >= 100 {
+		return fullCents
+	}
+	return int64(math.Round(float64(fullCents) * pct / 100.0))
+}
+
+type BalanceSnapshot struct {
+	ID           string `json:"id"`
+	AccountID    string `json:"account_id"`
+	SnapshotDate string `json:"snapshot_date"`
+	BalanceCents int64  `json:"balance_cents"`
+	Source       string `json:"source"`
+	CreatedAt    string `json:"created_at"`
+}
+
+type CategoryGroup struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	SortOrder  int        `json:"sort_order"`
+	Categories []Category `json:"categories"`
+}
+
+type Category struct {
+	ID                    string `json:"id"`
+	GroupID               string `json:"group_id"`
+	Name                  string `json:"name"`
+	Icon                  string `json:"icon"`
+	Color                 string `json:"color"`
+	RolloverEnabled       bool   `json:"rollover_enabled"`
+	RolloverAllowNegative bool   `json:"rollover_allow_negative"`
+	RolloverCapCents      *int64 `json:"rollover_cap_cents,omitempty"`
+	IsArchived            bool   `json:"is_archived"`
+	SortOrder             int    `json:"sort_order"`
+}
+
+type Transaction struct {
+	ID                   string  `json:"id"`
+	AccountID            string  `json:"account_id"`
+	AccountName          string  `json:"account_name,omitempty"`
+	ExternalID           *string `json:"external_id,omitempty"`
+	PendingExternalID    *string `json:"pending_external_id,omitempty"`
+	Date                 string  `json:"date"`
+	AuthorizedDate       *string `json:"authorized_date,omitempty"`
+	AmountCents          int64   `json:"amount_cents"`
+	Currency             string  `json:"currency"`
+	MerchantName         *string `json:"merchant_name,omitempty"`
+	OriginalDescription  string  `json:"original_description"`
+	DisplayName          string  `json:"display_name"`
+	CategoryID           *string `json:"category_id,omitempty"`
+	CategoryName         *string `json:"category_name,omitempty"`
+	CategoryColor        *string `json:"category_color,omitempty"`
+	RecurringRuleID      *string `json:"recurring_rule_id,omitempty"`
+	Status               string  `json:"status"`
+	Type                 string  `json:"type"`
+	TransferPairID       *string `json:"transfer_pair_id,omitempty"`
+	Notes                *string `json:"notes,omitempty"`
+	IsExcludedFromBudget bool    `json:"is_excluded_from_budget"`
+	IsManual             bool    `json:"is_manual"`
+	UserModifiedAt       *string `json:"user_modified_at,omitempty"`
+	RawJSON              *string            `json:"-"`
+	CreatedAt            string             `json:"created_at"`
+	UpdatedAt            string             `json:"updated_at"`
+	Splits               []TransactionSplit `json:"splits,omitempty"`
+	Tags                 []Tag              `json:"tags,omitempty"`
+}
+
+type TransactionSplit struct {
+	ID            string  `json:"id"`
+	TransactionID string  `json:"transaction_id"`
+	CategoryID    *string `json:"category_id,omitempty"`
+	CategoryName  *string `json:"category_name,omitempty"`
+	AmountCents   int64   `json:"amount_cents"`
+	Notes         *string `json:"notes,omitempty"`
+}
+
+type Tag struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+type TransactionFilter struct {
+	AccountID  string
+	CategoryID string
+	TagID      string
+	Search     string
+	StartDate  string
+	EndDate    string
+	Type       string
+	Status         string
+	SortBy         string
+	MinAmountCents *int64
+	MaxAmountCents *int64
+	Limit          int
+	Offset         int
+}
+
+type MonthlyCashFlowPoint struct {
+	Month          string  `json:"month"`
+	IncomeCents    int64   `json:"income_cents"`
+	ExpenseCents   int64   `json:"expense_cents"`
+	NetCents       int64   `json:"net_cents"`
+	SavingsRatePct float64 `json:"savings_rate_pct"`
+}
+
+type CategorySpendSummary struct {
+	CategoryID      string  `json:"category_id"`
+	CategoryName    string  `json:"category_name"`
+	CategoryColor   string  `json:"category_color"`
+	AmountCents     int64   `json:"amount_cents"`
+	AvgMonthlyCents int64   `json:"avg_monthly_cents"`
+	Pct             float64 `json:"pct"`
+}
+
+type MerchantSpendSummary struct {
+	Merchant    string `json:"merchant"`
+	Count       int    `json:"count"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+type CashFlowReport struct {
+	Months             int                    `json:"months"`
+	PeriodStart        string                 `json:"period_start"`
+	PeriodEnd          string                 `json:"period_end"`
+	TotalIncomeCents   int64                  `json:"total_income_cents"`
+	TotalExpenseCents  int64                  `json:"total_expense_cents"`
+	TotalNetCents      int64                  `json:"total_net_cents"`
+	AvgSavingsRatePct  float64                `json:"avg_savings_rate_pct"`
+	MonthlySeries      []MonthlyCashFlowPoint `json:"monthly_series"`
+	SpendingByCategory []CategorySpendSummary `json:"spending_by_category"`
+	TopMerchants       []MerchantSpendSummary `json:"top_merchants"`
+}
+
+type DashboardAlert struct {
+	Severity  string `json:"severity"` // warning | info
+	Kind      string `json:"kind"`     // low_balance | duplicate | price_hike
+	Title     string `json:"title"`
+	Detail    string `json:"detail"`
+	ActionTab string `json:"action_tab,omitempty"`
+}
+
+type DashboardSummary struct {
+	Month                  string           `json:"month"`
+	TotalAssetsCents       int64            `json:"total_assets_cents"`
+	TotalLiabilitiesCents  int64            `json:"total_liabilities_cents"`
+	NetWorthCents          int64            `json:"net_worth_cents"`
+	Projected30dCashCents  int64            `json:"projected_30d_cash_cents"`
+	MonthlyIncomeCents     int64            `json:"monthly_income_cents"`
+	MonthlyExpenseCents    int64            `json:"monthly_expense_cents"`
+	MonthlyNetCents        int64            `json:"monthly_net_cents"`
+	AccountCount           int              `json:"account_count"`
+	UncategorizedCount     int              `json:"uncategorized_count"`
+	UnhealthyConnections   int              `json:"unhealthy_connections"`
+	Accounts               []Account        `json:"accounts"`
+	RecentTransactions     []Transaction    `json:"recent_transactions"`
+	UpcomingRecurringItems []ProjectedEvent `json:"upcoming_recurring"`
+	Alerts                 []DashboardAlert `json:"alerts"`
+}
+
+type CSVImportResult struct {
+	TotalRows    int `json:"total_rows"`
+	ImportedRows int `json:"imported_rows"`
+	SkippedRows  int `json:"skipped_rows"`
+	ErrorRows    int `json:"error_rows"`
+}
+
+type OFXImportResult struct {
+	TotalRows          int    `json:"total_rows"`
+	ImportedRows       int    `json:"imported_rows"`
+	SkippedRows        int    `json:"skipped_rows"`
+	ErrorRows          int    `json:"error_rows"`
+	BalanceUpdated     bool   `json:"balance_updated"`
+	LedgerBalanceCents *int64 `json:"ledger_balance_cents,omitempty"`
+	LedgerBalanceDate  string `json:"ledger_balance_date,omitempty"`
+}
+
+type RecurringRule struct {
+	ID                        string  `json:"id"`
+	AccountID                 string  `json:"account_id"`
+	AccountName               string  `json:"account_name,omitempty"`
+	TransferAccountID         *string `json:"transfer_account_id,omitempty"`
+	TransferAccountName       *string `json:"transfer_account_name,omitempty"`
+	CategoryID                *string `json:"category_id,omitempty"`
+	CategoryName              *string `json:"category_name,omitempty"`
+	Name                      string  `json:"name"`
+	AmountCents               int64   `json:"amount_cents"`
+	Type                      string  `json:"type"`
+	Frequency                 string  `json:"frequency"`
+	IntervalCount             int     `json:"interval_count"`
+	DayOfMonth                *int    `json:"day_of_month,omitempty"`
+	SecondDayOfMonth          *int    `json:"second_day_of_month,omitempty"`
+	StartDate                 string  `json:"start_date"`
+	EndDate                   *string `json:"end_date,omitempty"`
+	NextDueDate               string  `json:"next_due_date"`
+	AutoPost                  bool    `json:"auto_post"`
+	MatchMerchantPattern      *string `json:"match_merchant_pattern,omitempty"`
+	MatchAmountToleranceCents int64   `json:"match_amount_tolerance_cents"`
+	IsActive                  bool    `json:"is_active"`
+	Notes                     *string `json:"notes,omitempty"`
+	CreatedAt                 string  `json:"created_at"`
+	UpdatedAt                 string  `json:"updated_at"`
+}
+
+type RecurringOccurrence struct {
+	ID                  string  `json:"id"`
+	RuleID              string  `json:"rule_id"`
+	DueDate             string  `json:"due_date"`
+	ExpectedAmountCents int64   `json:"expected_amount_cents"`
+	Status              string  `json:"status"`
+	TransactionID       *string `json:"transaction_id,omitempty"`
+	CreatedAt           string  `json:"created_at"`
+	UpdatedAt           string  `json:"updated_at"`
+}
+
+type ProjectedEvent struct {
+	RuleID              string  `json:"rule_id"`
+	RuleName            string  `json:"rule_name"`
+	AccountID           string  `json:"account_id"`
+	AccountName         string  `json:"account_name"`
+	TransferAccountID   *string `json:"transfer_account_id,omitempty"`
+	TransferAccountName *string `json:"transfer_account_name,omitempty"`
+	DueDate             string  `json:"due_date"`
+	AmountCents         int64   `json:"amount_cents"`
+	Type                string  `json:"type"`
+	AutoPost            bool    `json:"auto_post"`
+	Status              string  `json:"status"`
+}
+
+type DailyBalancePoint struct {
+	Date         string `json:"date"`
+	BalanceCents int64  `json:"balance_cents"`
+}
+
+type AccountProjection struct {
+	AccountID          string              `json:"account_id"`
+	AccountName        string              `json:"account_name"`
+	AccountType        string              `json:"account_type"`
+	Currency           string              `json:"currency"`
+	CurrentBalance     int64               `json:"current_balance_cents"`
+	Projected30dCents  int64               `json:"projected_30d_cents"`
+	Projected60dCents  int64               `json:"projected_60d_cents"`
+	Projected90dCents  int64               `json:"projected_90d_cents"`
+	LowestBalanceCents int64               `json:"lowest_balance_cents"`
+	LowestBalanceDate  string              `json:"lowest_balance_date"`
+	Points             []DailyBalancePoint `json:"points"`
+}
+
+type ProjectionSummary struct {
+	StartDate           string              `json:"start_date"`
+	Days                int                 `json:"days"`
+	CurrentNetWorth     int64               `json:"current_net_worth_cents"`
+	ProjectedNetWorth   int64               `json:"projected_net_worth_cents"`
+	Projected30dCash    int64               `json:"projected_30d_cash_cents"`
+	AccountProjections  []AccountProjection `json:"accounts"`
+	UpcomingEvents      []ProjectedEvent    `json:"upcoming_events"`
+	NetWorthDailySeries []DailyBalancePoint `json:"net_worth_series"`
+}
+
+type ProviderConnection struct {
+	ID                   string  `json:"id"`
+	OwnerUserID          *string `json:"owner_user_id,omitempty"`
+	Provider             string  `json:"provider"`
+	InstitutionName      string  `json:"institution_name"`
+	InstitutionID        *string `json:"institution_id,omitempty"`
+	InstitutionDomain    *string `json:"institution_domain,omitempty"`
+	IconKey              *string `json:"icon_key,omitempty"`
+	IconURL              *string `json:"icon_url,omitempty"`
+	BrandColor           *string `json:"brand_color,omitempty"`
+	EncryptedCredentials string  `json:"-"`
+	Status               string  `json:"status"`
+	SyncEnabled          bool    `json:"sync_enabled"`
+	LastError            *string `json:"last_error,omitempty"`
+	SyncCursor           *string `json:"-"`
+	LastSyncedAt         *string `json:"last_synced_at,omitempty"`
+	CreatedAt            string  `json:"created_at"`
+	AccountCount         int     `json:"account_count"`
+}
+
+type SyncRun struct {
+	ID           string  `json:"id"`
+	ConnectionID string  `json:"connection_id"`
+	StartedAt    string  `json:"started_at"`
+	FinishedAt   *string `json:"finished_at,omitempty"`
+	Status       string  `json:"status"`
+	AddedCount   int     `json:"added_count"`
+	UpdatedCount int     `json:"updated_count"`
+	RemovedCount int     `json:"removed_count"`
+	ErrorMessage *string `json:"error_message,omitempty"`
+}
+
+type BudgetPeriod struct {
+	ID                    string  `json:"id"`
+	CategoryID            string  `json:"category_id"`
+	Month                 string  `json:"month"`
+	BudgetedCents         int64   `json:"budgeted_cents"`
+	RolloverOverrideCents *int64  `json:"rollover_override_cents,omitempty"`
+	Notes                 *string `json:"notes,omitempty"`
+}
+
+type BudgetCategoryView struct {
+	Category              Category `json:"category"`
+	BudgetedCents         int64    `json:"budgeted_cents"`
+	InheritedBudget       bool     `json:"inherited_budget"`
+	RolloverInCents       int64    `json:"rollover_in_cents"`
+	RolloverOverrideCents *int64   `json:"rollover_override_cents,omitempty"`
+	SpentCents            int64    `json:"spent_cents"`
+	AvailableCents        int64    `json:"available_cents"`
+	ProgressPct           float64  `json:"progress_pct"`
+}
+
+type BudgetGroupView struct {
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
+	Kind            string               `json:"kind"`
+	BudgetedCents   int64                `json:"budgeted_cents"`
+	RolloverInCents int64                `json:"rollover_in_cents"`
+	SpentCents      int64                `json:"spent_cents"`
+	AvailableCents  int64                `json:"available_cents"`
+	Categories      []BudgetCategoryView `json:"categories"`
+}
+
+type MonthlyBudgetSummary struct {
+	Month                   string            `json:"month"`
+	PlannedIncomeCents      int64             `json:"planned_income_cents"`
+	ActualIncomeCents       int64             `json:"actual_income_cents"`
+	TotalBudgetedCents      int64             `json:"total_budgeted_cents"`
+	TotalRolloverInCents    int64             `json:"total_rollover_in_cents"`
+	TotalSpentCents         int64             `json:"total_spent_cents"`
+	TotalAvailableCents     int64             `json:"total_available_cents"`
+	UncategorizedSpentCents int64             `json:"uncategorized_spent_cents"`
+	Groups                  []BudgetGroupView `json:"groups"`
+}
+
+type RuleCondition struct {
+	Field string `json:"field"` // description, merchant, account_id, amount_cents, type
+	Op    string `json:"op"`    // contains, equals, starts_with, regex, gt, lt, gte, lte
+	Value string `json:"value"`
+}
+
+type RuleConditions struct {
+	MatchMode string          `json:"match_mode"` // all (default) | any
+	Criteria  []RuleCondition `json:"criteria"`
+}
+
+type RuleActions struct {
+	SetDisplayName        *string  `json:"set_display_name,omitempty"`
+	SetCategoryID         *string  `json:"set_category_id,omitempty"`
+	SetType               *string  `json:"set_type,omitempty"`
+	AddTagIDs             []string `json:"add_tag_ids,omitempty"`
+	SetExcludedFromBudget *bool    `json:"set_excluded_from_budget,omitempty"`
+}
+
+type Rule struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Priority   int            `json:"priority"`
+	Conditions RuleConditions `json:"conditions"`
+	Actions    RuleActions    `json:"actions"`
+	IsEnabled  bool           `json:"is_enabled"`
+	CreatedAt  string         `json:"created_at"`
+	UpdatedAt  string         `json:"updated_at"`
+}
+
+type RuleApplyMatch struct {
+	TransactionID string      `json:"transaction_id"`
+	Date          string      `json:"date"`
+	DisplayName   string      `json:"display_name"`
+	AmountCents   int64       `json:"amount_cents"`
+	Actions       RuleActions `json:"actions"`
+}
+
+type RuleApplyResult struct {
+	DryRun       bool             `json:"dry_run"`
+	ScannedCount int              `json:"scanned_count"`
+	MatchedCount int              `json:"matched_count"`
+	AppliedCount int              `json:"applied_count"`
+	Matches      []RuleApplyMatch `json:"matches"`
+}
+
+type RecurringSuggestion struct {
+	AccountID          string `json:"account_id"`
+	AccountName        string `json:"account_name"`
+	SuggestedName      string `json:"suggested_name"`
+	AverageAmountCents int64  `json:"average_amount_cents"`
+	Type               string `json:"type"`
+	Frequency          string `json:"frequency"`
+	LastDate           string `json:"last_date"`
+	NextExpectedDate   string `json:"next_expected_date"`
+	Occurrences        int    `json:"occurrences"`
+	Confidence         string `json:"confidence"` // high | medium
+}
+
+type HoldingView struct {
+	ID                  string   `json:"id"`
+	AccountID           string   `json:"account_id"`
+	AccountName         string   `json:"account_name"`
+	AccountSubtype      string   `json:"account_subtype"`
+	SecurityID          string   `json:"security_id"`
+	Ticker              *string  `json:"ticker,omitempty"`
+	SecurityName        string   `json:"security_name"`
+	SecurityType        string   `json:"security_type"`
+	AssetClass          string   `json:"asset_class"`
+	SnapshotDate        string   `json:"snapshot_date"`
+	QuantityMicros      int64    `json:"quantity_micros"`
+	PriceMicros         int64    `json:"price_micros"`
+	MarketValueCents    int64    `json:"market_value_cents"`
+	CostBasisCents      *int64   `json:"cost_basis_cents,omitempty"`
+	UnrealizedGainCents *int64   `json:"unrealized_gain_cents,omitempty"`
+	UnrealizedGainPct   *float64 `json:"unrealized_gain_pct,omitempty"`
+	WeightPct           float64  `json:"weight_pct"`
+	Source              string   `json:"source"`
+}
+
+type AllocationSlice struct {
+	Key        string  `json:"key"`
+	Label      string  `json:"label"`
+	ValueCents int64   `json:"value_cents"`
+	Pct        float64 `json:"pct"`
+}
+
+type MonthlyAmountPoint struct {
+	Month       string `json:"month"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+type InvestmentTransactionView struct {
+	ID             string  `json:"id"`
+	AccountID      string  `json:"account_id"`
+	AccountName    string  `json:"account_name"`
+	SecurityID     *string `json:"security_id,omitempty"`
+	Ticker         *string `json:"ticker,omitempty"`
+	SecurityName   *string `json:"security_name,omitempty"`
+	Date           string  `json:"date"`
+	Subtype        string  `json:"subtype"`
+	QuantityMicros int64   `json:"quantity_micros"`
+	PriceMicros    int64   `json:"price_micros"`
+	FeesCents      int64   `json:"fees_cents"`
+	AmountCents    int64   `json:"amount_cents"`
+	Currency       string  `json:"currency"`
+	Description    string  `json:"description"`
+}
+
+type InvestmentAccountSummary struct {
+	AccountID           string `json:"account_id"`
+	AccountName         string `json:"account_name"`
+	AccountSubtype      string `json:"account_subtype"`
+	TaxBucket           string `json:"tax_bucket"`
+	BalanceCents        int64  `json:"balance_cents"`
+	HoldingsValueCents  int64  `json:"holdings_value_cents"`
+	CostBasisCents      int64  `json:"cost_basis_cents"`
+	UnrealizedGainCents int64  `json:"unrealized_gain_cents"`
+}
+
+type PortfolioSummary struct {
+	TotalHoldingsValueCents      int64                       `json:"total_holdings_value_cents"`
+	TotalInvestmentAccountsCents int64                       `json:"total_investment_accounts_cents"`
+	TotalCostBasisCents          int64                       `json:"total_cost_basis_cents"`
+	TotalUnrealizedGainCents     int64                       `json:"total_unrealized_gain_cents"`
+	Holdings                     []HoldingView               `json:"holdings"`
+	AllocationByAssetClass       []AllocationSlice           `json:"allocation_by_asset_class"`
+	AllocationBySecurityType     []AllocationSlice           `json:"allocation_by_security_type"`
+	AllocationByTaxBucket        []AllocationSlice           `json:"allocation_by_tax_bucket"`
+	AllocationTargets            map[string]float64          `json:"allocation_targets"`
+	PortfolioHistory             []DailyBalancePoint         `json:"portfolio_history"`
+	AccountSummaries             []InvestmentAccountSummary  `json:"account_summaries"`
+	MonthlyDividends             []MonthlyAmountPoint        `json:"monthly_dividends"`
+	RecentActivity               []InvestmentTransactionView `json:"recent_activity"`
+}
+
+type Goal struct {
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	TargetCents        int64   `json:"target_cents"`
+	CurrentCents       int64   `json:"current_cents"`
+	EffectiveCents     int64   `json:"effective_cents"`
+	RemainingCents     int64   `json:"remaining_cents"`
+	ProgressPct        float64 `json:"progress_pct"`
+	MonthlyNeededCents *int64  `json:"monthly_needed_cents,omitempty"`
+	TargetDate         *string `json:"target_date,omitempty"`
+	AccountID          *string `json:"account_id,omitempty"`
+	AccountName        *string `json:"account_name,omitempty"`
+	CategoryID         *string `json:"category_id,omitempty"`
+	Notes              *string `json:"notes,omitempty"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
+}
+
+type NetWorthPoint struct {
+	Date             string `json:"date"`
+	CashCents        int64  `json:"cash_cents"`
+	InvestmentsCents int64  `json:"investments_cents"`
+	OtherAssetsCents int64  `json:"other_assets_cents"`
+	LiabilitiesCents int64  `json:"liabilities_cents"`
+	NetWorthCents    int64  `json:"net_worth_cents"`
+}
+
+type NetWorthHistory struct {
+	Range                string          `json:"range"`
+	StartDate            string          `json:"start_date"`
+	EndDate              string          `json:"end_date"`
+	CurrentNetWorthCents int64           `json:"current_net_worth_cents"`
+	ChangeCents          int64           `json:"change_cents"`
+	ChangePct            float64         `json:"change_pct"`
+	CashCents            int64           `json:"cash_cents"`
+	InvestmentsCents     int64           `json:"investments_cents"`
+	OtherAssetsCents     int64           `json:"other_assets_cents"`
+	LiabilitiesCents     int64           `json:"liabilities_cents"`
+	Series               []NetWorthPoint `json:"series"`
+	Accounts             []Account       `json:"accounts"`
+}
+
+type PushSubscription struct {
+	ID              string  `json:"id"`
+	UserID          string  `json:"user_id"`
+	Endpoint        string  `json:"endpoint"`
+	P256DHEncrypted string  `json:"-"`
+	AuthEncrypted   string  `json:"-"`
+	DeviceLabel     string  `json:"device_label"`
+	CreatedAt       string  `json:"created_at"`
+	LastUsedAt      *string `json:"last_used_at,omitempty"`
+}
+
+type NotificationPrefs struct {
+	Enabled                   bool   `json:"enabled"`
+	PrivacyMode               bool   `json:"privacy_mode"`
+	LargeTransactionEnabled   bool   `json:"large_transaction_enabled"`
+	LargeTransactionCents     int64  `json:"large_transaction_cents"`
+	LargeTransactionDirection string `json:"large_transaction_direction"` // outflows | both
+	LowBalanceEnabled         bool   `json:"low_balance_enabled"`
+	LowBalanceCents           int64  `json:"low_balance_cents"`
+	LowBalanceDays            int    `json:"low_balance_days"`
+	UpcomingBillsEnabled      bool   `json:"upcoming_bills_enabled"`
+	UpcomingBillsDays         int    `json:"upcoming_bills_days"`
+	SyncErrorsEnabled         bool   `json:"sync_errors_enabled"`
+	DuplicatesEnabled         bool   `json:"duplicates_enabled"`
+	PriceHikesEnabled         bool   `json:"price_hikes_enabled"`
+	UncategorizedEnabled      bool   `json:"uncategorized_enabled"`
+	UncategorizedMinCount     int    `json:"uncategorized_min_count"`
+	QuietHoursEnabled         bool   `json:"quiet_hours_enabled"`
+	QuietStartHour            int    `json:"quiet_start_hour"`
+	QuietEndHour              int    `json:"quiet_end_hour"`
+	Timezone                  string `json:"timezone"`
+}
+
+type InstitutionIcon struct {
+	CacheKey    string  `json:"cache_key"`
+	DisplayName string  `json:"display_name"`
+	Domain      *string `json:"domain,omitempty"`
+	ContentType string  `json:"content_type"`
+	DataBase64  string  `json:"-"`
+	BrandColor  *string `json:"brand_color,omitempty"`
+	Source      string  `json:"source"`
+	FetchedAt   string  `json:"fetched_at"`
+	UpdatedAt   string  `json:"updated_at"`
+}

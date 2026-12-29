@@ -1,0 +1,44 @@
+# Stage 1: Build Svelte 5 PWA frontend
+FROM node:24-alpine AS web-builder
+WORKDIR /src/web
+
+COPY web/package.json web/package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+COPY web/ ./
+RUN npm run build
+
+# Stage 2: Build static pure-Go binary (CGO_ENABLED=0 via modernc.org/sqlite)
+FROM golang:1.24-alpine AS go-builder
+WORKDIR /src
+
+COPY go.mod go.sum* ./
+RUN go mod download
+
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+COPY migrations/ ./migrations/
+COPY web/embed.go ./web/embed.go
+COPY --from=web-builder /src/web/dist ./web/dist
+
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/money ./cmd/server \
+    && mkdir -p /out/data \
+    && chown 65532:65532 /out/data
+
+# Stage 3: Minimal distroless runtime (nonroot UID/GID 65532, bundled CA certs)
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=go-builder /out/money /money
+COPY --from=go-builder --chown=65532:65532 /out/data /data
+
+ENV DATA_DIR=/data \
+    PORT=8080 \
+    APP_ENV=production
+
+USER nonroot:nonroot
+EXPOSE 8080
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/money", "-healthcheck"]
+
+ENTRYPOINT ["/money"]

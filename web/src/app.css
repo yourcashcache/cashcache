@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html.light {
+    color-scheme: light;
+    --color-slate-950: #f1f5f9;
+    --color-slate-900: #ffffff;
+    --color-slate-800: #e2e8f0;
+    --color-slate-700: #cbd5e1;
+    --color-slate-600: #94a3b8;
+    --color-white: #0f172a;
+    --color-slate-100: #0f172a;
+    --color-slate-200: #1e293b;
+    --color-slate-300: #334155;
+    --color-slate-400: #475569;
+    --color-slate-500: #64748b;
+
+    --color-emerald-500: #059669;
+    --color-emerald-400: #059669;
+    --color-emerald-300: #047857;
+    --color-emerald-200: #065f46;
+    --color-emerald-100: #064e3b;
+
+    --color-rose-500: #e11d48;
+    --color-rose-400: #e11d48;
+    --color-rose-300: #be123c;
+    --color-rose-200: #9f1239;
+
+    --color-sky-500: #0284c7;
+    --color-sky-400: #0284c7;
+    --color-sky-300: #0369a1;
+    --color-sky-200: #075985;
+    --color-sky-100: #0c4a6e;
+
+    --color-amber-500: #d97706;
+    --color-amber-400: #d97706;
+    --color-amber-300: #b45309;
+    --color-amber-200: #92400e;
+
+    --color-indigo-500: #4f46e5;
+    --color-indigo-400: #4f46e5;
+    --color-indigo-300: #4338ca;
+
+    --color-cyan-400: #0891b2;
+  }
+
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  html.dark body {
+    background-image: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(16, 185, 129, 0.07), transparent 65%);
+    background-repeat: no-repeat;
+  }
+
+  html.dark .rounded-2xl.border {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(16, 185, 129, 0.65);
+    outline-offset: 2px;
+  }
+
+  /* Ensure primary emerald/sky/rose filled buttons stay white/dark readable in light mode */
+  html.light .text-slate-950.bg-emerald-500,
+  html.light .bg-emerald-500.text-slate-950,
+  html.light .bg-sky-500.text-slate-950,
+  html.light .bg-rose-500.text-slate-950 {
+    color: #ffffff;
+  }
+
+  html.light .rounded-2xl.border {
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+}
+
+.modal-scrim {
+  backdrop-filter: blur(2px);
+}
+
+.modal-scrim > div {
+  max-height: 88dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.icon-plate {
+  background-color: #ffffff;
+}
+
+.pace-marker {
+  background-color: rgba(255, 255, 255, 0.78);
+}
+
+html.light .pace-marker {
+  background-color: rgba(15, 23, 42, 0.65);
+}
+
+@media (max-width: 639px) {
+  .modal-scrim.items-end {
+    padding: 0;
+  }
+
+  .modal-scrim.items-end > div {
+    border-radius: 1.5rem 1.5rem 0 0;
+    border-bottom-width: 0;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-scrim.items-end > div::before {
+    content: "";
+    display: block;
+    width: 2.25rem;
+    height: 0.25rem;
+    border-radius: 9999px;
+    background-color: rgba(148, 163, 184, 0.35);
+    margin: -0.5rem auto 0.875rem;
+  }
+}
+
+html.light .modal-scrim,
+html.light .fixed.inset-0.bg-slate-950\/80 {
+  background-color: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-top-bar {
+  padding-top: calc(0.625rem + env(safe-area-inset-top, 0px));
+}
+
+/* Subtle custom scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.55);
+}

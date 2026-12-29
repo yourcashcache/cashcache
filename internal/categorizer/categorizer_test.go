@@ -1,0 +1,136 @@
+package categorizer
+
+import (
+	"testing"
+
+	"money/internal/domain"
+)
+
+func TestNormalizeMerchant(t *testing.T) {
+	cases := []struct {
+		merchant string
+		desc     string
+		want     string
+	}{
+		{"", "TST* JOE'S COFFEE #1234", "joe s coffee"},
+		{"", "SQ *BLUE BOTTLE COFFEE", "blue bottle coffee"},
+		{"", "PURCHASE AUTHORIZED ON 01/15 TRADER JOE'S #0042", "trader joe s"},
+		{"", "CHECKCARD 1234 TARGET 00001234", "target"},
+		{"Starbucks", "STARBUCKS STORE 12345", "starbucks"},
+		{"", "AB", ""},
+	}
+	for _, tc := range cases {
+		got := NormalizeMerchant(tc.merchant, tc.desc)
+		if got != tc.want {
+			t.Errorf("NormalizeMerchant(%q, %q) = %q, want %q", tc.merchant, tc.desc, got, tc.want)
+		}
+	}
+}
+
+func TestInferCategoryHint(t *testing.T) {
+	cases := []struct {
+		merchant string
+		desc     string
+		amount   int64
+		want     string
+	}{
+		// Payments & Transfers
+		{"", "PAYMENT THANK YOU", 50000, "Credit Card Payment"},
+		{"", "CHASE CARD AUTOPAY", -120000, "Credit Card Payment"},
+		{"", "Zelle transfer to Alex", -20000, "Account Transfer"},
+		{"", "Online Transfer to Savings", -50000, "Account Transfer"},
+
+		// Inflows
+		{"", "ACME CORP PAYROLL ADP", 350000, "Salary"},
+		{"", "INTEREST PAID", 1250, "Dividends & Interest"},
+		{"", "IRS TREAS TAX REFUND", 90000, "Other Income"},
+		// Inflow-only categories should NOT trigger on outflows
+		{"", "PAYROLL SERVICE FEE", -500, ""},
+
+		// High-specificity overrides
+		{"", "COSTCO GAS #123", -5500, "Transportation"},
+		{"", "COSTCO WHOLESALE #123", -22000, "Groceries"},
+		{"", "UBER EATS", -3200, "Dining Out"},
+		{"", "UBER TRIP", -1800, "Transportation"},
+		{"", "AMAZON FRESH", -9500, "Groceries"},
+		{"", "AMAZON PRIME*AB12", -1499, "Subscriptions"},
+		{"", "AMAZON.COM", -4200, "Shopping"},
+		{"", "WALMART PHARMACY", -1500, "Healthcare"},
+		{"", "WALMART SUPERCENTER", -6500, "Shopping"},
+		{"", "DELTA DENTAL", -4000, "Insurance"},
+		{"", "DELTA AIR LINES", -35000, "Travel"},
+
+		// Standard categories
+		{"", "Trader Joe's #102", -8400, "Groceries"},
+		{"", "Netflix.com", -1599, "Subscriptions"},
+		{"", "GEICO Auto Insurance", -14500, "Insurance"},
+		{"", "Walgreens #442", -1850, "Healthcare"},
+		{"", "Shell Oil 1234", -4800, "Transportation"},
+		{"", "Starbucks Store #12", -675, "Dining Out"},
+		{"", "City Electric Utility", -12000, "Utilities"},
+		{"", "Comcast Xfinity", -7999, "Utilities"},
+		{"", "Home Depot #55", -11000, "Housing"},
+		{"", "Marriott Hotel", -22000, "Travel"},
+		{"", "AMC Theatres", -3400, "Entertainment"},
+		{"", "Target #1234", -5400, "Shopping"},
+		{"", "REI CO-OP", -12000, "Shopping"},
+
+		// Word-boundary safety: short tokens must NOT false-match substrings
+		{"", "CURRENT BALANCE", -100, ""},
+		{"", "WEBPAY SETTLEMENT", -100, ""},
+		{"", "SINGAPORE AIRLINES", -100, "Travel"},
+		{"", "MYSTERY SHOP XYZ", -100, ""},
+	}
+	for _, tc := range cases {
+		got := InferCategoryHint(tc.merchant, tc.desc, tc.amount)
+		if got != tc.want {
+			t.Errorf("InferCategoryHint(%q, %q, %d) = %q, want %q", tc.merchant, tc.desc, tc.amount, got, tc.want)
+		}
+	}
+}
+
+func TestBuildMerchantHistoryAndResolvePrecedence(t *testing.T) {
+	catGroceries := "cat-groceries"
+	catDining := "cat-dining"
+	catShopping := "cat-shopping"
+	catTravel := "cat-travel"
+	userMod := "2026-12-01T00:00:00Z"
+
+	catIDByName := map[string]string{
+		"groceries": catGroceries,
+		"dining out": catDining,
+		"shopping":  catShopping,
+		"travel":    catTravel,
+	}
+
+	// 2 auto-categorized votes for dining (weight 2) vs 1 user-modified vote for groceries (weight 3) -> groceries wins!
+	history := BuildMerchantHistory([]domain.Transaction{
+		{OriginalDescription: "MYSTERY CORNER #10", DisplayName: "Mystery Corner", CategoryID: &catDining},
+		{OriginalDescription: "MYSTERY CORNER #22", DisplayName: "Mystery Corner", CategoryID: &catDining},
+		{OriginalDescription: "MYSTERY CORNER #99", DisplayName: "Mystery Corner", CategoryID: &catGroceries, UserModifiedAt: &userMod},
+	})
+
+	// 1. Learned history overrides both provider hint and heuristic
+	cid, src, _ := ResolveCategory("", "MYSTERY CORNER #55", -4000, "Travel", catIDByName, history)
+	if cid == nil || *cid != catGroceries || src != "history" {
+		t.Fatalf("expected history override -> %q, got cid=%v src=%q", catGroceries, cid, src)
+	}
+
+	// 2. Provider hint overrides heuristic when no history match exists
+	cid, src, hint := ResolveCategory("", "TARGET #1234", -4000, "Travel", catIDByName, history)
+	if cid == nil || *cid != catTravel || src != "provider" || hint != "Travel" {
+		t.Fatalf("expected provider hint -> %q, got cid=%v src=%q hint=%q", catTravel, cid, src, hint)
+	}
+
+	// 3. Heuristic fallback when no history or provider hint exists
+	cid, src, hint = ResolveCategory("", "TARGET #1234", -4000, "", catIDByName, history)
+	if cid == nil || *cid != catShopping || src != "heuristic" || hint != "Shopping" {
+		t.Fatalf("expected heuristic -> %q, got cid=%v src=%q hint=%q", catShopping, cid, src, hint)
+	}
+
+	// 4. Unknown merchant returns nil
+	cid, src, hint = ResolveCategory("", "UNKNOWN LOCAL VENDOR 999", -1000, "", catIDByName, history)
+	if cid != nil || src != "" || hint != "" {
+		t.Fatalf("expected nil match, got cid=%v src=%q hint=%q", cid, src, hint)
+	}
+}

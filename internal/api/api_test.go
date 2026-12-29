@@ -1,0 +1,2021 @@
+package api
+
+import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"money/internal/auth"
+	"money/internal/crypto"
+	"money/internal/domain"
+	"money/internal/mortgage"
+	"money/internal/providers"
+	"money/internal/providers/plaid"
+	"money/internal/providers/rentcast"
+	"money/internal/providers/simplefin"
+	"money/internal/push"
+	"money/internal/store"
+	"money/internal/store/sqlite"
+	syncsvc "money/internal/sync"
+)
+
+func doReq(t *testing.T, client *http.Client, method, url string, body any) *http.Response {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, r)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-Requested-With", "fetch")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("client.Do %s %s: %v", method, url, err)
+	}
+	return resp
+}
+
+func TestEndToEndAPIWorkflow(t *testing.T) {
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(t.Context()); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x11}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	syncSvc := syncsvc.NewService(st, cipher, simplefin.NewClient(), plaid.NewClient("", "", "sandbox", ""), nil)
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, syncSvc, nil, nil, ServerOptions{
+		Cipher:             cipher,
+		DataDir:            t.TempDir(),
+		PlaidWebhookSecret: crypto.RedactedString("whsec-test"),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	// 1. Health check (public)
+	resp := doReq(t, client, http.MethodGet, ts.URL+"/api/v1/health", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("health status = %d", resp.StatusCode)
+	}
+
+	// 2. Setup initial admin user
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup status = %d", resp.StatusCode)
+	}
+
+	// 3. Create checking account
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                  "Checking",
+		"type":                  "depository",
+		"subtype":               "checking",
+		"current_balance_cents": 300000,
+	})
+	var acc domain.Account
+	if err := json.NewDecoder(resp.Body).Decode(&acc); err != nil {
+		t.Fatalf("decode account: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || acc.ID == "" {
+		t.Fatalf("create account status=%d id=%q", resp.StatusCode, acc.ID)
+	}
+
+	// 4. Update balance snapshot
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts/"+acc.ID+"/balance", map[string]any{
+		"balance_cents": 350000,
+		"snapshot_date": domain.TodayISO(),
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update balance status = %d", resp.StatusCode)
+	}
+
+	// 5. Create manual transaction
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions", map[string]any{
+		"account_id":   acc.ID,
+		"date":         domain.TodayISO(),
+		"amount_cents": -4500,
+		"display_name": "Grocery Market",
+		"type":         "expense",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create transaction status = %d", resp.StatusCode)
+	}
+
+	// 6. CSV Import
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("account_id", acc.ID)
+	_ = mw.WriteField("date_col", "0")
+	_ = mw.WriteField("description_col", "1")
+	_ = mw.WriteField("amount_col", "2")
+	_ = mw.WriteField("has_header", "true")
+	fw, _ := mw.CreateFormFile("file", "import.csv")
+	_, _ = fw.Write([]byte("Date,Description,Amount\n" + domain.TodayISO() + ",Coffee Shop,-5.50\n"))
+	_ = mw.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/transactions/import/csv", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Requested-With", "fetch")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("csv import request: %v", err)
+	}
+	var csvRes domain.CSVImportResult
+	_ = json.NewDecoder(resp.Body).Decode(&csvRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || csvRes.ImportedRows != 1 {
+		t.Fatalf("csv import status=%d res=%+v", resp.StatusCode, csvRes)
+	}
+
+	// 7. Create recurring rule & verify projection
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/recurring", map[string]any{
+		"account_id":   acc.ID,
+		"name":         "Apartment Rent",
+		"amount_cents": -150000,
+		"type":         "expense",
+		"frequency":    "monthly",
+		"start_date":   domain.TodayISO(),
+		"auto_post":    false,
+	})
+	var rule domain.RecurringRule
+	_ = json.NewDecoder(resp.Body).Decode(&rule)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || rule.ID == "" {
+		t.Fatalf("create recurring status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/projections?days=60", nil)
+	var proj domain.ProjectionSummary
+	_ = json.NewDecoder(resp.Body).Decode(&proj)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(proj.UpcomingEvents) == 0 {
+		t.Fatalf("projections status=%d events=%d", resp.StatusCode, len(proj.UpcomingEvents))
+	}
+
+	// 8. Post recurring occurrence manually
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/recurring/"+rule.ID+"/post", map[string]string{
+		"due_date": domain.TodayISO(),
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("post recurring status=%d", resp.StatusCode)
+	}
+
+	// 9. Dashboard reflects updated balance (3500 - 1500 = 2000)
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/dashboard", nil)
+	var dash domain.DashboardSummary
+	_ = json.NewDecoder(resp.Body).Decode(&dash)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard status = %d", resp.StatusCode)
+	}
+	if dash.NetWorthCents != 200000 {
+		t.Fatalf("expected net worth 200000 after posting rent, got %d", dash.NetWorthCents)
+	}
+
+	// 9b. Connections list & SimpleFIN mock connect
+	var sfinSrv *httptest.Server
+	sfinSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/claim" {
+			_, _ = w.Write([]byte(strings.Replace(sfinSrv.URL, "http://", "http://u:p@", 1) + "/sfin"))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"accounts": []map[string]any{
+				{"id": "sfin-a1", "name": "Bridge Savings", "currency": "USD", "balance": "100.00", "transactions": []any{}},
+			},
+		})
+	}))
+	defer sfinSrv.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/connections/simplefin", map[string]string{
+		"setup_token": base64.StdEncoding.EncodeToString([]byte(sfinSrv.URL + "/claim")),
+		"label":       "Demo SimpleFIN",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("connect simplefin status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/connections", nil)
+	var connsRes struct {
+		Connections     []domain.ProviderConnection `json:"connections"`
+		PlaidConfigured bool                        `json:"plaid_configured"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&connsRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(connsRes.Connections) != 1 || connsRes.PlaidConfigured {
+		t.Fatalf("connections status=%d res=%+v", resp.StatusCode, connsRes)
+	}
+
+	// 9c. Phase 3: Budgets, Splits, Tags, Rules & Recurring Suggestions
+	groups, _ := st.ListGroupsWithCategories(t.Context())
+	grocCatID := groups[1].Categories[2].ID
+	houseCatID := groups[1].Categories[0].ID
+	curMonth := domain.TodayISO()[:7]
+
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/budgets/"+grocCatID+"/"+curMonth, map[string]any{
+		"budgeted_cents": 50000,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upsert budget status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/tags", map[string]string{
+		"name":  "reimbursable",
+		"color": "#f59e0b",
+	})
+	var tag domain.Tag
+	_ = json.NewDecoder(resp.Body).Decode(&tag)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || tag.ID == "" {
+		t.Fatalf("create tag status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions", map[string]any{
+		"account_id":   acc.ID,
+		"date":         domain.TodayISO(),
+		"amount_cents": -10000,
+		"display_name": "Bulk Store",
+		"type":         "expense",
+	})
+	var splitTxn domain.Transaction
+	_ = json.NewDecoder(resp.Body).Decode(&splitTxn)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create split parent status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/transactions/"+splitTxn.ID+"/splits", map[string]any{
+		"splits": []map[string]any{
+			{"category_id": grocCatID, "amount_cents": -7000},
+			{"category_id": houseCatID, "amount_cents": -3000},
+		},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("replace splits status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/transactions/"+splitTxn.ID+"/tags", map[string]any{
+		"tag_ids": []string{tag.ID},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("attach tag status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/budgets?month="+curMonth, nil)
+	var bSum domain.MonthlyBudgetSummary
+	_ = json.NewDecoder(resp.Body).Decode(&bSum)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || bSum.TotalSpentCents != 10550 {
+		t.Fatalf("budgets status=%d totalSpent=%d want 10550", resp.StatusCode, bSum.TotalSpentCents)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/rules", map[string]any{
+		"name":     "Coffee Rule",
+		"priority": 10,
+		"conditions": map[string]any{
+			"match_mode": "all",
+			"criteria":   []map[string]string{{"field": "description", "op": "contains", "value": "coffee"}},
+		},
+		"actions": map[string]any{
+			"set_category_id": grocCatID,
+			"add_tag_ids":     []string{tag.ID},
+		},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create rule status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/rules/apply", map[string]any{
+		"dry_run": true,
+	})
+	var applyRes domain.RuleApplyResult
+	_ = json.NewDecoder(resp.Body).Decode(&applyRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || applyRes.MatchedCount == 0 {
+		t.Fatalf("rules dry run status=%d res=%+v", resp.StatusCode, applyRes)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/recurring/suggestions", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("recurring suggestions status = %d", resp.StatusCode)
+	}
+
+	// 9d. Phase 4: Investments Portfolio & Net Worth History
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                  "Vanguard Brokerage",
+		"type":                  "investment",
+		"subtype":               "brokerage",
+		"current_balance_cents": 1500000,
+	})
+	var invAcc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&invAcc)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create inv account status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id":         invAcc.ID,
+		"ticker":             "VOO",
+		"security_name":      "Vanguard S&P 500 ETF",
+		"security_type":      "etf",
+		"asset_class":        "us_equity",
+		"quantity_micros":    30000000,
+		"market_value_cents": 1500000,
+		"cost_basis_cents":   1200000,
+	})
+	var holding domain.HoldingView
+	_ = json.NewDecoder(resp.Body).Decode(&holding)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || holding.SecurityID == "" {
+		t.Fatalf("create holding status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/investments/securities/"+holding.SecurityID, map[string]string{
+		"asset_class": "us_equity",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update security status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/transactions", map[string]any{
+		"account_id":   invAcc.ID,
+		"security_id":  holding.SecurityID,
+		"date":         domain.TodayISO(),
+		"subtype":      "dividend",
+		"amount_cents": 18500,
+		"description":  "VOO Dividend",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create inv txn status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	var portfolio domain.PortfolioSummary
+	_ = json.NewDecoder(resp.Body).Decode(&portfolio)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || portfolio.TotalHoldingsValueCents != 1500000 || portfolio.TotalUnrealizedGainCents != 300000 {
+		t.Fatalf("portfolio status=%d res=%+v", resp.StatusCode, portfolio)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/net-worth/backfill", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("net-worth backfill status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/net-worth?range=3M", nil)
+	var nw domain.NetWorthHistory
+	_ = json.NewDecoder(resp.Body).Decode(&nw)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(nw.Series) < 90 {
+		t.Fatalf("net-worth history status=%d points=%d", resp.StatusCode, len(nw.Series))
+	}
+
+	// 9e2. Bulk update, status/sort filters, OFX/QFX import, and cash-flow reports
+	var ofxBuf bytes.Buffer
+	ofxMW := multipart.NewWriter(&ofxBuf)
+	_ = ofxMW.WriteField("account_id", acc.ID)
+	_ = ofxMW.WriteField("update_balance", "true")
+	ofxPart, _ := ofxMW.CreateFormFile("file", "ally.qfx")
+	_, _ = ofxPart.Write([]byte(`<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKTRANLIST>` +
+		`<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261220<TRNAMT>-45.00<FITID>T-API-1<NAME>Ally Grocery</STMTTRN>` +
+		`<STMTTRN><TRNTYPE>INT<DTPOSTED>20261221<TRNAMT>12.50<FITID>T-API-2<NAME>Interest Paid</STMTTRN>` +
+		`</BANKTRANLIST><LEDGERBAL><BALAMT>5123.45<DTASOF>20261227</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`))
+	_ = ofxMW.Close()
+	ofxReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/transactions/import/ofx", &ofxBuf)
+	ofxReq.Header.Set("Content-Type", ofxMW.FormDataContentType())
+	ofxReq.Header.Set("X-Requested-With", "fetch")
+	ofxResp, err := client.Do(ofxReq)
+	if err != nil {
+		t.Fatalf("import ofx: %v", err)
+	}
+	var ofxRes1 domain.OFXImportResult
+	_ = json.NewDecoder(ofxResp.Body).Decode(&ofxRes1)
+	ofxResp.Body.Close()
+	if ofxResp.StatusCode != http.StatusOK || ofxRes1.ImportedRows != 2 || !ofxRes1.BalanceUpdated || ofxRes1.LedgerBalanceCents == nil || *ofxRes1.LedgerBalanceCents != 512345 {
+		t.Fatalf("unexpected OFX import 1: status=%d res=%+v", ofxResp.StatusCode, ofxRes1)
+	}
+	// Re-upload same OFX -> all skipped by FITID
+	var ofxBuf2 bytes.Buffer
+	ofxMW2 := multipart.NewWriter(&ofxBuf2)
+	_ = ofxMW2.WriteField("account_id", acc.ID)
+	ofxPart2, _ := ofxMW2.CreateFormFile("file", "ally.qfx")
+	_, _ = ofxPart2.Write([]byte(`<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKTRANLIST>` +
+		`<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261220<TRNAMT>-45.00<FITID>T-API-1<NAME>Ally Grocery</STMTTRN>` +
+		`<STMTTRN><TRNTYPE>INT<DTPOSTED>20261221<TRNAMT>12.50<FITID>T-API-2<NAME>Interest Paid</STMTTRN>` +
+		`</BANKTRANLIST><LEDGERBAL><BALAMT>5123.45<DTASOF>20261227</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`))
+	_ = ofxMW2.Close()
+	ofxReq2, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/transactions/import/ofx", &ofxBuf2)
+	ofxReq2.Header.Set("Content-Type", ofxMW2.FormDataContentType())
+	ofxReq2.Header.Set("X-Requested-With", "fetch")
+	ofxResp2, _ := client.Do(ofxReq2)
+	var ofxRes2 domain.OFXImportResult
+	_ = json.NewDecoder(ofxResp2.Body).Decode(&ofxRes2)
+	ofxResp2.Body.Close()
+	if ofxResp2.StatusCode != http.StatusOK || ofxRes2.ImportedRows != 0 || ofxRes2.SkippedRows != 2 {
+		t.Fatalf("expected OFX dedup skip=2, got status=%d res=%+v", ofxResp2.StatusCode, ofxRes2)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/transactions?status=posted&sort=amount_asc", nil)
+	var listRes struct {
+		Transactions []domain.Transaction `json:"transactions"`
+		Total        int                  `json:"total"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(listRes.Transactions) == 0 {
+		t.Fatalf("filtered list status=%d count=%d", resp.StatusCode, len(listRes.Transactions))
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions/bulk", map[string]any{
+		"ids":                     []string{listRes.Transactions[0].ID},
+		"is_excluded_from_budget": false,
+	})
+	var bulkRes struct {
+		Updated int `json:"updated"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&bulkRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || bulkRes.Updated != 1 {
+		t.Fatalf("bulk update status=%d updated=%d", resp.StatusCode, bulkRes.Updated)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/cashflow?months=6", nil)
+	var cf domain.CashFlowReport
+	_ = json.NewDecoder(resp.Body).Decode(&cf)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(cf.MonthlySeries) != 6 {
+		t.Fatalf("cashflow report status=%d series=%d", resp.StatusCode, len(cf.MonthlySeries))
+	}
+
+	// 9e. Phase 5: Password change, TOTP 2FA, household user, backups, export & Plaid webhook
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/password", map[string]string{
+		"current_password": "securepassword123",
+		"new_password":     "newsecurepassword456",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("change password status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/totp/setup", nil)
+	var totpSetup struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&totpSetup)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || totpSetup.Secret == "" {
+		t.Fatalf("totp setup status=%d", resp.StatusCode)
+	}
+	code, _ := auth.ComputeTOTP(totpSetup.Secret, uint64(time.Now().UTC().Unix()/30))
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/totp/enable", map[string]string{
+		"secret": totpSetup.Secret,
+		"code":   code,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("totp enable status = %d", resp.StatusCode)
+	}
+
+	// Create household member
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/users", map[string]string{
+		"username": "partner",
+		"password": "partnerpassword123",
+		"role":     "member",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create household user status = %d", resp.StatusCode)
+	}
+
+	// Verify per-user wrapped DEKs, envelope-encrypted TOTP secret, and no DEK leak in /api/v1/users JSON.
+	adamUser, err := st.GetUserByUsername(t.Context(), "adam")
+	if err != nil {
+		t.Fatalf("GetUserByUsername adam: %v", err)
+	}
+	partnerUser, err := st.GetUserByUsername(t.Context(), "partner")
+	if err != nil {
+		t.Fatalf("GetUserByUsername partner: %v", err)
+	}
+	if adamUser.EncryptedDEK == nil || *adamUser.EncryptedDEK == "" {
+		t.Fatal("expected adam to have wrapped DEK")
+	}
+	if partnerUser.EncryptedDEK == nil || *partnerUser.EncryptedDEK == "" {
+		t.Fatal("expected partner to have wrapped DEK")
+	}
+	if *adamUser.EncryptedDEK == *partnerUser.EncryptedDEK {
+		t.Fatal("expected distinct wrapped DEKs for adam and partner")
+	}
+	if adamUser.TOTPSecretEncrypted == nil || !strings.HasPrefix(*adamUser.TOTPSecretEncrypted, crypto.EnvelopePrefix) {
+		t.Fatalf("expected adam TOTP secret to use env1: envelope encryption, got %v", adamUser.TOTPSecretEncrypted)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/users", nil)
+	usersRaw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list users status = %d", resp.StatusCode)
+	}
+	if strings.Contains(string(usersRaw), "encrypted_dek") || strings.Contains(string(usersRaw), "dek_version") {
+		t.Fatalf("DEK metadata leaked in /api/v1/users response: %s", string(usersRaw))
+	}
+
+	// SQLite online backup & download
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/system/backups", nil)
+	var bInfo domain.BackupInfo
+	_ = json.NewDecoder(resp.Body).Decode(&bInfo)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || bInfo.Name == "" || bInfo.SizeBytes == 0 {
+		t.Fatalf("create backup status=%d info=%+v", resp.StatusCode, bInfo)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/system/backups/"+bInfo.Name+"/download", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download backup status = %d", resp.StatusCode)
+	}
+
+	// Exports
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/export/json", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("export json status = %d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/export/transactions.csv", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("export csv status = %d", resp.StatusCode)
+	}
+
+	// Plaid webhook secret verification
+	badWH, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/webhooks/plaid", bytes.NewReader([]byte(`{"webhook_type":"TRANSACTIONS"}`)))
+	resp, _ = client.Do(badWH)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on bad webhook secret, got %d", resp.StatusCode)
+	}
+	goodWH, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/webhooks/plaid", bytes.NewReader([]byte(`{"webhook_type":"TRANSACTIONS"}`)))
+	goodWH.Header.Set("X-Webhook-Secret", "whsec-test")
+	resp, _ = client.Do(goodWH)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on valid webhook, got %d", resp.StatusCode)
+	}
+
+	// Logout then verify TOTP challenge on login
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil)
+	resp.Body.Close()
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "adam",
+		"password": "newsecurepassword456",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 totp_required, got %d", resp.StatusCode)
+	}
+	code, _ = auth.ComputeTOTP(totpSetup.Secret, uint64(time.Now().UTC().Unix()/30))
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username":  "adam",
+		"password":  "newsecurepassword456",
+		"totp_code": code,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login with TOTP failed: status = %d", resp.StatusCode)
+	}
+
+	// 10. Logout
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("logout status = %d", resp.StatusCode)
+	}
+}
+
+func TestDeleteConnectionWithData(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "disconnect.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(ctx); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x22}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	syncSvc := syncsvc.NewService(st, cipher, simplefin.NewClient(), plaid.NewClient("", "", "sandbox", ""), nil)
+	srv := NewServer(st, authSvc, syncSvc, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup status = %d", resp.StatusCode)
+	}
+	owner, err := st.GetUserByUsername(ctx, "adam")
+	if err != nil {
+		t.Fatalf("GetUserByUsername: %v", err)
+	}
+
+	// Seed two connections and an unrelated surviving manual account.
+	connKeep := &domain.ProviderConnection{
+		OwnerUserID:          &owner.ID,
+		Provider:             "simplefin",
+		InstitutionName:      "Keep Bank",
+		EncryptedCredentials: "dummy-keep",
+		Status:               "healthy",
+	}
+	if err := st.CreateConnection(ctx, connKeep); err != nil {
+		t.Fatalf("CreateConnection keep: %v", err)
+	}
+	connDelete := &domain.ProviderConnection{
+		OwnerUserID:          &owner.ID,
+		Provider:             "plaid",
+		InstitutionName:      "Delete Bank",
+		EncryptedCredentials: "dummy-delete",
+		Status:               "healthy",
+	}
+	if err := st.CreateConnection(ctx, connDelete); err != nil {
+		t.Fatalf("CreateConnection delete: %v", err)
+	}
+	if err := st.CreateSyncRun(ctx, &domain.SyncRun{ConnectionID: connDelete.ID, Status: "success"}); err != nil {
+		t.Fatalf("CreateSyncRun: %v", err)
+	}
+
+	accKeepID, _, err := st.UpsertSyncedAccount(ctx, connKeep.ID, providers.ProviderAccount{
+		ExternalID:          "keep-chk-1",
+		Name:                "Keep Checking",
+		Type:                "depository",
+		Subtype:             "checking",
+		Currency:            "USD",
+		CurrentBalanceCents: 100000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedAccount keep: %v", err)
+	}
+	accDelCheckID, _, err := st.UpsertSyncedAccount(ctx, connDelete.ID, providers.ProviderAccount{
+		ExternalID:          "del-chk-1",
+		Name:                "Delete Checking",
+		Type:                "depository",
+		Subtype:             "checking",
+		Currency:            "USD",
+		CurrentBalanceCents: 200000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedAccount del check: %v", err)
+	}
+	accDelBrokerID, _, err := st.UpsertSyncedAccount(ctx, connDelete.ID, providers.ProviderAccount{
+		ExternalID:          "del-brk-1",
+		Name:                "Delete Brokerage",
+		Type:                "investment",
+		Subtype:             "brokerage",
+		Currency:            "USD",
+		CurrentBalanceCents: 500000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedAccount del broker: %v", err)
+	}
+	accSurvive := &domain.Account{
+		Name:                "Manual Checking",
+		Type:                "depository",
+		Subtype:             "checking",
+		Currency:            "USD",
+		CurrentBalanceCents: 300000,
+		IncludeInNetWorth:   true,
+		IncludeInBudget:     true,
+	}
+	if err := st.CreateAccount(ctx, accSurvive); err != nil {
+		t.Fatalf("CreateAccount survive: %v", err)
+	}
+
+	today := domain.TodayISO()
+	_, txnKeepID, err := st.UpsertSyncedTransaction(ctx, accKeepID, providers.ProviderTransaction{
+		ExternalID:          "t-keep-1",
+		Date:                today,
+		AmountCents:         -2500,
+		Currency:            "USD",
+		OriginalDescription: "Keep Coffee",
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedTransaction keep: %v", err)
+	}
+	_, txnDelTransferID, err := st.UpsertSyncedTransaction(ctx, accDelCheckID, providers.ProviderTransaction{
+		ExternalID:          "t-del-xfer",
+		Date:                today,
+		AmountCents:         -50000,
+		Currency:            "USD",
+		OriginalDescription: "Transfer Out",
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedTransaction del transfer: %v", err)
+	}
+	_, txnSurviveTransferID, err := st.UpsertSyncedTransaction(ctx, accSurvive.ID, providers.ProviderTransaction{
+		ExternalID:          "t-surv-xfer",
+		Date:                today,
+		AmountCents:         50000,
+		Currency:            "USD",
+		OriginalDescription: "Transfer In",
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedTransaction survive transfer: %v", err)
+	}
+	pairs, err := st.LinkTransfers(ctx)
+	if err != nil || pairs != 1 {
+		t.Fatalf("LinkTransfers pairs=%d err=%v", pairs, err)
+	}
+	txnSurviveCheck, err := st.GetTransaction(ctx, txnSurviveTransferID)
+	if err != nil {
+		t.Fatalf("GetTransaction survive before delete: %v", err)
+	}
+	if txnSurviveCheck.TransferPairID == nil || *txnSurviveCheck.TransferPairID != txnDelTransferID {
+		t.Fatalf("expected transfer pair to link to %q, got %v", txnDelTransferID, txnSurviveCheck.TransferPairID)
+	}
+
+	if _, err := st.RecordBalanceSnapshot(ctx, accDelCheckID, "2026-01-01", 180000, "sync"); err != nil {
+		t.Fatalf("RecordBalanceSnapshot del: %v", err)
+	}
+	if _, err := st.RecordBalanceSnapshot(ctx, accSurvive.ID, "2026-01-01", 250000, "manual"); err != nil {
+		t.Fatalf("RecordBalanceSnapshot survive: %v", err)
+	}
+
+	ticker := "VTI"
+	if _, err := st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID:        accDelBrokerID,
+		Ticker:           &ticker,
+		SecurityName:     "Vanguard Total Stock Market ETF",
+		SecurityType:     "etf",
+		AssetClass:       "us_equity",
+		SnapshotDate:     today,
+		QuantityMicros:   10_000_000,
+		PriceMicros:      250_000_000,
+		MarketValueCents: 250000,
+	}); err != nil {
+		t.Fatalf("CreateManualHolding: %v", err)
+	}
+
+	rule := &domain.RecurringRule{
+		AccountID:     accDelCheckID,
+		Name:          "Rent",
+		AmountCents:   -150000,
+		Type:          "expense",
+		Frequency:     "monthly",
+		IntervalCount: 1,
+		StartDate:     today,
+		NextDueDate:   today,
+		IsActive:      true,
+	}
+	if err := st.CreateRecurringRule(ctx, rule); err != nil {
+		t.Fatalf("CreateRecurringRule: %v", err)
+	}
+
+	// 1. Default disconnect keeps linked account and transactions.
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/connections/"+connKeep.ID, nil)
+	var keepRes struct {
+		OK              bool `json:"ok"`
+		DeletedData     bool `json:"deleted_data"`
+		DeletedAccounts int  `json:"deleted_accounts"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&keepRes); err != nil {
+		t.Fatalf("decode keep delete response: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !keepRes.OK || keepRes.DeletedData || keepRes.DeletedAccounts != 0 {
+		t.Fatalf("unexpected keep delete response: status=%d body=%+v", resp.StatusCode, keepRes)
+	}
+	if _, err := st.GetConnection(ctx, connKeep.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected connKeep deleted, err=%v", err)
+	}
+	keptAcc, err := st.GetAccount(ctx, accKeepID)
+	if err != nil {
+		t.Fatalf("expected kept account to survive: %v", err)
+	}
+	if keptAcc.ConnectionID != nil {
+		t.Fatalf("expected kept account connection_id nil, got %v", *keptAcc.ConnectionID)
+	}
+	if _, err := st.GetTransaction(ctx, txnKeepID); err != nil {
+		t.Fatalf("expected kept transaction to survive: %v", err)
+	}
+
+	// 2. Disconnect with delete_data=true removes connection, linked accounts, and all history.
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/connections/"+connDelete.ID+"?delete_data=true", nil)
+	var delRes struct {
+		OK              bool `json:"ok"`
+		DeletedData     bool `json:"deleted_data"`
+		DeletedAccounts int  `json:"deleted_accounts"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&delRes); err != nil {
+		t.Fatalf("decode delete_data response: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !delRes.OK || !delRes.DeletedData || delRes.DeletedAccounts != 2 {
+		t.Fatalf("unexpected delete_data response: status=%d body=%+v", resp.StatusCode, delRes)
+	}
+
+	if _, err := st.GetConnection(ctx, connDelete.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected connDelete deleted, err=%v", err)
+	}
+	if _, err := st.GetAccount(ctx, accDelCheckID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected accDelCheck deleted, err=%v", err)
+	}
+	if _, err := st.GetAccount(ctx, accDelBrokerID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected accDelBroker deleted, err=%v", err)
+	}
+	if _, err := st.GetTransaction(ctx, txnDelTransferID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected txnDelTransfer deleted, err=%v", err)
+	}
+
+	snaps, err := st.ListAllBalanceSnapshots(ctx)
+	if err != nil {
+		t.Fatalf("ListAllBalanceSnapshots: %v", err)
+	}
+	for _, snap := range snaps {
+		if snap.AccountID == accDelCheckID || snap.AccountID == accDelBrokerID {
+			t.Fatalf("found surviving balance snapshot for deleted account: %+v", snap)
+		}
+	}
+	holdings, err := st.ListLatestHoldings(ctx)
+	if err != nil {
+		t.Fatalf("ListLatestHoldings: %v", err)
+	}
+	if len(holdings) != 0 {
+		t.Fatalf("expected 0 holdings after delete_data, got %d", len(holdings))
+	}
+	rules, err := st.ListRecurringRules(ctx)
+	if err != nil {
+		t.Fatalf("ListRecurringRules: %v", err)
+	}
+	if len(rules) != 0 {
+		t.Fatalf("expected 0 recurring rules after delete_data, got %d", len(rules))
+	}
+	runs, err := st.ListSyncRuns(ctx, connDelete.ID, 10)
+	if err != nil {
+		t.Fatalf("ListSyncRuns: %v", err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("expected 0 sync runs after delete_data, got %d", len(runs))
+	}
+
+	// Surviving account and transaction remain intact with cleared transfer_pair_id.
+	if _, err := st.GetAccount(ctx, accSurvive.ID); err != nil {
+		t.Fatalf("expected accSurvive intact: %v", err)
+	}
+	surviveTxnAfter, err := st.GetTransaction(ctx, txnSurviveTransferID)
+	if err != nil {
+		t.Fatalf("expected txnSurviveTransfer intact: %v", err)
+	}
+	if surviveTxnAfter.TransferPairID != nil {
+		t.Fatalf("expected surviving transfer_pair_id cleared to nil, got %q", *surviveTxnAfter.TransferPairID)
+	}
+
+	// 3. Non-existent connection returns 404.
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/connections/nonexistent?delete_data=true", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for nonexistent connection, got %d", resp.StatusCode)
+	}
+}
+
+func TestAutoCategorizeTransactionsEndpoint(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "autocat.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(ctx); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x33}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup status = %d", resp.StatusCode)
+	}
+
+	acc := &domain.Account{
+		Name:                "Checking",
+		Type:                "depository",
+		Subtype:             "checking",
+		Currency:            "USD",
+		CurrentBalanceCents: 200000,
+		IncludeInNetWorth:   true,
+		IncludeInBudget:     true,
+	}
+	if err := st.CreateAccount(ctx, acc); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+
+	groups, err := st.ListGroupsWithCategories(ctx)
+	if err != nil {
+		t.Fatalf("ListGroupsWithCategories: %v", err)
+	}
+	catByName := map[string]string{}
+	for _, g := range groups {
+		for _, c := range g.Categories {
+			catByName[c.Name] = c.ID
+		}
+	}
+	groceriesID := catByName["Groceries"]
+	shoppingID := catByName["Shopping"]
+
+	// User rule targeting a SimpleFIN-style txn with no merchant_name
+	rule := &domain.Rule{
+		Name:      "Custom Vendor",
+		Priority:  10,
+		IsEnabled: true,
+		Conditions: domain.RuleConditions{
+			MatchMode: "all",
+			Criteria:  []domain.RuleCondition{{Field: "merchant", Op: "contains", Value: "custom rule vendor"}},
+		},
+		Actions: domain.RuleActions{SetCategoryID: &shoppingID},
+	}
+	if err := st.CreateRule(ctx, rule); err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+
+	today := domain.TodayISO()
+	// Previously user-categorized transaction to seed merchant history
+	userMod := domain.NowUTC()
+	if err := st.CreateTransaction(ctx, &domain.Transaction{
+		AccountID:           acc.ID,
+		Date:                today,
+		AmountCents:         -2500,
+		Currency:            "USD",
+		OriginalDescription: "MYSTERY SHOP #10",
+		DisplayName:         "Mystery Shop",
+		CategoryID:          &groceriesID,
+		Status:              "posted",
+		Type:                "expense",
+		UserModifiedAt:      &userMod,
+	}); err != nil {
+		t.Fatalf("seed history txn: %v", err)
+	}
+
+	// Uncategorized unmodified transactions
+	_, txnRuleID, _ := st.UpsertSyncedTransaction(ctx, acc.ID, providers.ProviderTransaction{
+		ExternalID:          "ac-rule",
+		Date:                today,
+		AmountCents:         -3000,
+		Currency:            "USD",
+		OriginalDescription: "CUSTOM RULE VENDOR #1",
+	})
+	_, txnHistID, _ := st.UpsertSyncedTransaction(ctx, acc.ID, providers.ProviderTransaction{
+		ExternalID:          "ac-hist",
+		Date:                today,
+		AmountCents:         -2700,
+		Currency:            "USD",
+		OriginalDescription: "MYSTERY SHOP #22",
+	})
+	_, txnHeurUtilID, _ := st.UpsertSyncedTransaction(ctx, acc.ID, providers.ProviderTransaction{
+		ExternalID:          "ac-util",
+		Date:                today,
+		AmountCents:         -11000,
+		Currency:            "USD",
+		OriginalDescription: "City Electric Utility",
+	})
+	_, txnHeurCCID, _ := st.UpsertSyncedTransaction(ctx, acc.ID, providers.ProviderTransaction{
+		ExternalID:          "ac-cc",
+		Date:                today,
+		AmountCents:         -50000,
+		Currency:            "USD",
+		OriginalDescription: "CHASE CARD AUTOPAY",
+	})
+	// User-modified transaction left uncategorized -> MUST NOT be modified
+	_, txnLockedID, _ := st.UpsertSyncedTransaction(ctx, acc.ID, providers.ProviderTransaction{
+		ExternalID:          "ac-locked",
+		Date:                today,
+		AmountCents:         -4000,
+		Currency:            "USD",
+		OriginalDescription: "Comcast Xfinity",
+	})
+	lockedTxn, _ := st.GetTransaction(ctx, txnLockedID)
+	if err := st.UpdateTransaction(ctx, lockedTxn); err != nil {
+		t.Fatalf("lock txn with user_modified_at: %v", err)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions/auto-categorize", nil)
+	var res struct {
+		Scanned     int `json:"scanned"`
+		Categorized int `json:"categorized"`
+		ByRules     int `json:"by_rules"`
+		ByHistory   int `json:"by_history"`
+		ByHeuristic int `json:"by_heuristic"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		t.Fatalf("decode auto-categorize response: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("auto-categorize status = %d", resp.StatusCode)
+	}
+	if res.Scanned != 4 || res.Categorized != 4 || res.ByRules != 1 || res.ByHistory != 1 || res.ByHeuristic != 2 {
+		t.Fatalf("unexpected auto-categorize counts: %+v", res)
+	}
+
+	tRule, _ := st.GetTransaction(ctx, txnRuleID)
+	if tRule.CategoryID == nil || *tRule.CategoryID != shoppingID {
+		t.Fatalf("expected rule txn -> Shopping, got %+v", tRule.CategoryID)
+	}
+	tHist, _ := st.GetTransaction(ctx, txnHistID)
+	if tHist.CategoryID == nil || *tHist.CategoryID != groceriesID {
+		t.Fatalf("expected history txn -> Groceries, got %+v", tHist.CategoryID)
+	}
+	tUtil, _ := st.GetTransaction(ctx, txnHeurUtilID)
+	if tUtil.CategoryName == nil || *tUtil.CategoryName != "Utilities" {
+		t.Fatalf("expected util txn -> Utilities, got %v", tUtil.CategoryName)
+	}
+	tCC, _ := st.GetTransaction(ctx, txnHeurCCID)
+	if tCC.CategoryName == nil || *tCC.CategoryName != "Credit Card Payment" || tCC.Type != "transfer" {
+		t.Fatalf("expected cc txn -> Credit Card Payment (transfer), got cat=%v type=%s", tCC.CategoryName, tCC.Type)
+	}
+	tLocked, _ := st.GetTransaction(ctx, txnLockedID)
+	if tLocked.CategoryID != nil {
+		t.Fatalf("expected user-modified txn to remain uncategorized, got %v", *tLocked.CategoryID)
+	}
+}
+
+func TestConnectionPausePurgeAndRevokeEndpoints(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "connctl.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(ctx); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	removedCalls := 0
+	tsPlaid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/item/public_token/exchange":
+			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "access-api-1", "item_id": "item-api-1"})
+		case "/accounts/get":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"accounts": []map[string]any{
+					{
+						"account_id": "api-chk",
+						"name":       "API Checking",
+						"type":       "depository",
+						"subtype":    "checking",
+						"balances":   map[string]any{"current": 500.00, "iso_currency_code": "USD"},
+					},
+				},
+			})
+		case "/transactions/sync":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"added": []map[string]any{
+					{
+						"account_id":     "api-chk",
+						"transaction_id": "atx-1",
+						"amount":         12.34,
+						"date":           domain.TodayISO(),
+						"name":           "Snack",
+						"pending":        false,
+					},
+				},
+				"modified":    []any{},
+				"removed":     []any{},
+				"next_cursor": "cur-api-1",
+				"has_more":    false,
+			})
+		case "/item/remove":
+			removedCalls++
+			_ = json.NewEncoder(w).Encode(map[string]string{"request_id": "req-api-rm"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tsPlaid.Close()
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x55}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	pc := plaid.NewClient("cid", crypto.RedactedString("sec"), "sandbox", "")
+	pc.BaseURL = tsPlaid.URL
+	syncSvc := syncsvc.NewService(st, cipher, simplefin.NewClient(), pc, nil)
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, syncSvc, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Connect Plaid via API
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/connections/plaid/exchange", map[string]string{
+		"public_token":     "pub-api-1",
+		"institution_name": "Mock Plaid",
+	})
+	var exRes struct {
+		Connection domain.ProviderConnection `json:"connection"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&exRes); err != nil {
+		t.Fatalf("decode exchange: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || !exRes.Connection.SyncEnabled || exRes.Connection.AccountCount != 1 {
+		t.Fatalf("unexpected exchange response: status=%d conn=%+v", resp.StatusCode, exRes.Connection)
+	}
+	connID := exRes.Connection.ID
+
+	// Pause + delete_data via PATCH
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/connections/"+connID, map[string]any{
+		"sync_enabled": false,
+		"delete_data":  true,
+	})
+	var patchRes struct {
+		Connection      domain.ProviderConnection `json:"connection"`
+		DeletedAccounts int                       `json:"deleted_accounts"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&patchRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || patchRes.Connection.SyncEnabled || patchRes.DeletedAccounts != 1 || patchRes.Connection.AccountCount != 0 {
+		t.Fatalf("unexpected pause+purge response: status=%d body=%+v", resp.StatusCode, patchRes)
+	}
+
+	// Sync while paused returns 409 Conflict
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/connections/"+connID+"/sync", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 syncing paused connection, got %d", resp.StatusCode)
+	}
+
+	// Resume + sync_now via PATCH
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/connections/"+connID, map[string]any{
+		"sync_enabled": true,
+		"sync_now":     true,
+	})
+	var resumeRes struct {
+		Connection domain.ProviderConnection `json:"connection"`
+		SyncRun    *domain.SyncRun           `json:"sync_run"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&resumeRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !resumeRes.Connection.SyncEnabled || resumeRes.Connection.AccountCount != 1 || resumeRes.SyncRun == nil || resumeRes.SyncRun.AddedCount != 1 {
+		t.Fatalf("unexpected resume response: status=%d body=%+v", resp.StatusCode, resumeRes)
+	}
+
+	// Purge data explicitly while keeping connection
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/connections/"+connID+"/purge-data", nil)
+	var purgeRes struct {
+		OK              bool `json:"ok"`
+		DeletedAccounts int  `json:"deleted_accounts"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&purgeRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !purgeRes.OK || purgeRes.DeletedAccounts != 1 {
+		t.Fatalf("unexpected purge response: status=%d body=%+v", resp.StatusCode, purgeRes)
+	}
+
+	// Disconnect with delete_data=true&revoke_provider=true
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/connections/"+connID+"?delete_data=true&revoke_provider=true", nil)
+	var delRes struct {
+		OK              bool `json:"ok"`
+		DeletedData     bool `json:"deleted_data"`
+		ProviderRevoked bool `json:"provider_revoked"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&delRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !delRes.OK || !delRes.DeletedData || !delRes.ProviderRevoked || removedCalls != 1 {
+		t.Fatalf("unexpected disconnect+revoke response: status=%d body=%+v removedCalls=%d", resp.StatusCode, delRes, removedCalls)
+	}
+}
+
+func TestRealEstateValuationAndPartialOwnership(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "realestate.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(ctx); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	priceUSD := 700000.0
+	tsRC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/avm/value" || r.Header.Get("X-Api-Key") != "rc-test-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"price":          priceUSD,
+			"priceRangeLow":  priceUSD - 30000,
+			"priceRangeHigh": priceUSD + 30000,
+		})
+	}))
+	defer tsRC.Close()
+
+	rc := rentcast.NewClient(crypto.RedactedString("rc-test-key"))
+	rc.BaseURL = tsRC.URL
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x66}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:   cipher,
+		DataDir:  t.TempDir(),
+		RentCast: rc,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Create 50%-owned property with RentCast auto-fetch
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                 "Shared Home",
+		"type":                 "asset",
+		"subtype":              "real_estate",
+		"ownership_pct":        50,
+		"property_address":     "123 Main St, Austin, TX 78701",
+		"valuation_provider":   "rentcast",
+		"auto_fetch_valuation": true,
+		"include_in_net_worth": true,
+		"include_in_budget":    false,
+	})
+	var home domain.Account
+	if err := json.NewDecoder(resp.Body).Decode(&home); err != nil {
+		t.Fatalf("decode home: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create home status=%d", resp.StatusCode)
+	}
+	if home.CurrentBalanceCents != 70000000 || home.EffectiveBalanceCents != 35000000 || home.OwnershipPct != 50 {
+		t.Fatalf("unexpected home values: full=%d eff=%d pct=%v", home.CurrentBalanceCents, home.EffectiveBalanceCents, home.OwnershipPct)
+	}
+	if home.ValuationLowCents == nil || *home.ValuationLowCents != 67000000 || home.ValuationHighCents == nil || *home.ValuationHighCents != 73000000 {
+		t.Fatalf("unexpected valuation range: low=%v high=%v", home.ValuationLowCents, home.ValuationHighCents)
+	}
+
+	// Create a joint mortgage initially at 100%, then update ownership to 50% via PATCH
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                  "Shared Mortgage",
+		"type":                  "loan",
+		"subtype":               "mortgage",
+		"current_balance_cents": 40000000,
+		"include_in_net_worth":  true,
+		"include_in_budget":     false,
+	})
+	var mtg domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&mtg)
+	resp.Body.Close()
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/accounts/"+mtg.ID, map[string]any{
+		"ownership_pct": 50,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&mtg)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || mtg.OwnershipPct != 50 || mtg.EffectiveBalanceCents != 20000000 {
+		t.Fatalf("unexpected patched mortgage: status=%d pct=%v eff=%d", resp.StatusCode, mtg.OwnershipPct, mtg.EffectiveBalanceCents)
+	}
+
+	// Verify /accounts reports rentcast_configured=true
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/accounts", nil)
+	var listRes struct {
+		RentCastConfigured bool `json:"rentcast_configured"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listRes)
+	resp.Body.Close()
+	if !listRes.RentCastConfigured {
+		t.Fatal("expected rentcast_configured=true")
+	}
+
+	// Refresh valuation after appreciation to $740,000 -> 50% equity becomes $370k - $200k = $170k
+	priceUSD = 740000.0
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts/"+home.ID+"/valuation/refresh", nil)
+	var refreshRes struct {
+		Account domain.Account `json:"account"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&refreshRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || refreshRes.Account.CurrentBalanceCents != 74000000 || refreshRes.Account.EffectiveBalanceCents != 37000000 {
+		t.Fatalf("unexpected refresh response: status=%d acc=%+v", resp.StatusCode, refreshRes.Account)
+	}
+
+	// Dashboard reflects 50% ownership: $370k assets - $200k liabilities = $170k NW
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/dashboard", nil)
+	var dash domain.DashboardSummary
+	_ = json.NewDecoder(resp.Body).Decode(&dash)
+	resp.Body.Close()
+	if dash.TotalAssetsCents != 37000000 || dash.TotalLiabilitiesCents != 20000000 || dash.NetWorthCents != 17000000 {
+		t.Fatalf("unexpected dashboard totals: assets=%d liab=%d nw=%d",
+			dash.TotalAssetsCents, dash.TotalLiabilitiesCents, dash.NetWorthCents)
+	}
+
+	// Net worth history matches Dashboard
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/net-worth?range=1M", nil)
+	var nw domain.NetWorthHistory
+	_ = json.NewDecoder(resp.Body).Decode(&nw)
+	resp.Body.Close()
+	if nw.OtherAssetsCents != 37000000 || nw.LiabilitiesCents != 20000000 || nw.CurrentNetWorthCents != 17000000 {
+		t.Fatalf("unexpected net worth totals: other=%d liab=%d nw=%d",
+			nw.OtherAssetsCents, nw.LiabilitiesCents, nw.CurrentNetWorthCents)
+	}
+}
+
+func TestAllSevenEnhancements(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "enhancements.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(ctx); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x77}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Create checking, investment, mortgage, and linked real estate accounts.
+	var chk, inv, mtg, home domain.Account
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Checking", "type": "depository", "subtype": "checking", "current_balance_cents": 60000,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&chk)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Brokerage", "type": "investment", "subtype": "brokerage", "current_balance_cents": 1000000,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&inv)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Mortgage", "type": "loan", "subtype": "mortgage", "current_balance_cents": 30000000, "ownership_pct": 50,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&mtg)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Home", "type": "asset", "subtype": "real_estate", "current_balance_cents": 60000000,
+		"ownership_pct": 50, "linked_liability_account_id": mtg.ID,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&home)
+	resp.Body.Close()
+	if home.LinkedLiabilityAccountID == nil || *home.LinkedLiabilityAccountID != mtg.ID {
+		t.Fatalf("expected linked_liability_account_id=%q, got %v", mtg.ID, home.LinkedLiabilityAccountID)
+	}
+
+	// 2. apply_to_similar + create_rule on transaction categorization
+	groups, _ := st.ListGroupsWithCategories(ctx)
+	grocID := groups[1].Categories[2].ID
+	today := domain.TodayISO()
+	_, t1ID, _ := st.UpsertSyncedTransaction(ctx, chk.ID, providers.ProviderTransaction{
+		ExternalID: "sim-1", Date: today, AmountCents: -1500, Currency: "USD", OriginalDescription: "CORNER MARKET #10",
+	})
+	_, t2ID, _ := st.UpsertSyncedTransaction(ctx, chk.ID, providers.ProviderTransaction{
+		ExternalID: "sim-2", Date: today, AmountCents: -1500, Currency: "USD", OriginalDescription: "CORNER MARKET #22",
+	})
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/transactions/"+t1ID, map[string]any{
+		"category_id":      grocID,
+		"apply_to_similar": true,
+		"create_rule":      true,
+	})
+	var updRes struct {
+		SimilarUpdated int  `json:"similar_updated"`
+		RuleCreated    bool `json:"rule_created"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&updRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || updRes.SimilarUpdated != 1 || !updRes.RuleCreated {
+		t.Fatalf("unexpected apply_to_similar/create_rule result: status=%d res=%+v", resp.StatusCode, updRes)
+	}
+	t2, _ := st.GetTransaction(ctx, t2ID)
+	if t2.CategoryID == nil || *t2.CategoryID != grocID {
+		t.Fatalf("expected similar txn categorized to %q, got %v", grocID, t2.CategoryID)
+	}
+
+	// 7. min_amount_cents / max_amount_cents filtering
+	_, _, _ = st.UpsertSyncedTransaction(ctx, chk.ID, providers.ProviderTransaction{
+		ExternalID: "big-1", Date: today, AmountCents: -25000, Currency: "USD", OriginalDescription: "BIG PURCHASE",
+	})
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/transactions?min_amount_cents=10000&max_amount_cents=30000", nil)
+	var listTxnRes struct {
+		Total int `json:"total"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listTxnRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || listTxnRes.Total != 1 {
+		t.Fatalf("expected 1 txn in $100-$300 range, got status=%d total=%d", resp.StatusCode, listTxnRes.Total)
+	}
+
+	// 3. Budgets autofill from prior 3 months
+	prevMonth := time.Now().UTC().AddDate(0, -1, 0).Format("2006-01") + "-15"
+	_ = st.CreateTransaction(ctx, &domain.Transaction{
+		AccountID: chk.ID, Date: prevMonth, AmountCents: -30000, Currency: "USD",
+		OriginalDescription: "PRIOR GROCERY", DisplayName: "Prior Grocery", CategoryID: &grocID, Status: "posted", Type: "expense",
+	})
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/budgets/autofill", map[string]any{
+		"month": today[:7], "lookback_months": 3,
+	})
+	var afRes struct {
+		Updated int `json:"updated"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&afRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || afRes.Updated != 1 {
+		t.Fatalf("expected 1 budget autofilled, got status=%d res=%+v", resp.StatusCode, afRes)
+	}
+
+	// 4. Portfolio targets, history, and account summaries
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/investments/targets", map[string]any{
+		"targets": map[string]float64{"us_equity": 70, "intl_equity": 20, "fixed_income": 10},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("set allocation targets status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	var port domain.PortfolioSummary
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || port.AllocationTargets["us_equity"] != 70 || len(port.AccountSummaries) != 1 || len(port.PortfolioHistory) == 0 {
+		t.Fatalf("unexpected portfolio response: targets=%+v summaries=%d hist=%d", port.AllocationTargets, len(port.AccountSummaries), len(port.PortfolioHistory))
+	}
+
+	// 5. Dashboard alerts (low balance + duplicate + price hike)
+	_ = st.CreateRecurringRule(ctx, &domain.RecurringRule{
+		AccountID: chk.ID, Name: "Big Purchase", AmountCents: -18000, Type: "expense",
+		Frequency: "monthly", IntervalCount: 1, StartDate: today, NextDueDate: today, IsActive: true,
+	})
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/dashboard", nil)
+	var dash domain.DashboardSummary
+	_ = json.NewDecoder(resp.Body).Decode(&dash)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(dash.Alerts) == 0 {
+		t.Fatalf("expected dashboard alerts, got status=%d alerts=%+v", resp.StatusCode, dash.Alerts)
+	}
+	foundDup, foundHike := false, false
+	for _, al := range dash.Alerts {
+		if al.Kind == "duplicate" {
+			foundDup = true
+		}
+		if al.Kind == "price_hike" {
+			foundHike = true
+		}
+	}
+	if !foundDup || !foundHike {
+		t.Fatalf("expected duplicate and price_hike alerts, got %+v", dash.Alerts)
+	}
+
+	// 6. Goals CRUD (linked account + manual)
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/goals", map[string]any{
+		"name": "Emergency Fund", "target_cents": 100000, "account_id": chk.ID,
+	})
+	var goal domain.Goal
+	_ = json.NewDecoder(resp.Body).Decode(&goal)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || goal.ID == "" {
+		t.Fatalf("create goal status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/goals", nil)
+	var gList struct {
+		Goals []domain.Goal `json:"goals"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&gList)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(gList.Goals) != 1 || gList.Goals[0].EffectiveCents != 60000 {
+		t.Fatalf("unexpected goals list: status=%d goals=%+v", resp.StatusCode, gList.Goals)
+	}
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/goals/"+goal.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete goal status=%d", resp.StatusCode)
+	}
+}
+
+func TestWebPushNotificationsAPI(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "push_api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	pushSvc := push.NewService(st, cipher, "mailto:test@example.com", nil)
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+		Push:    pushSvc,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	var pushHits int
+	mockPush := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Encoding") != "aes128gcm" || !strings.HasPrefix(r.Header.Get("Authorization"), "vapid t=") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		pushHits++
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer mockPush.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// 1. Fetch initial notification status
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/notifications/status", nil)
+	var status struct {
+		VAPIDPublicKey string                   `json:"vapid_public_key"`
+		Prefs          domain.NotificationPrefs `json:"prefs"`
+		Subscriptions  []domain.PushSubscription `json:"subscriptions"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&status)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || status.VAPIDPublicKey == "" || !status.Prefs.PrivacyMode || len(status.Subscriptions) != 0 {
+		t.Fatalf("unexpected notification status: code=%d status=%+v", resp.StatusCode, status)
+	}
+
+	// 2. Test notification without subscribed devices returns 400
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/notifications/test", map[string]any{})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 when testing with 0 subscriptions, got %d", resp.StatusCode)
+	}
+
+	// 3. Update preferences
+	status.Prefs.LargeTransactionCents = 25000
+	status.Prefs.LargeTransactionDirection = "both"
+	status.Prefs.QuietHoursEnabled = true
+	status.Prefs.Timezone = "America/New_York"
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/notifications/prefs", status.Prefs)
+	var savedPrefs domain.NotificationPrefs
+	_ = json.NewDecoder(resp.Body).Decode(&savedPrefs)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || savedPrefs.LargeTransactionCents != 25000 || savedPrefs.LargeTransactionDirection != "both" || savedPrefs.Timezone != "America/New_York" {
+		t.Fatalf("unexpected saved prefs: code=%d prefs=%+v", resp.StatusCode, savedPrefs)
+	}
+
+	// 4. Subscribe a device
+	uaPriv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("gen key: %v", err)
+	}
+	authBytes := make([]byte, 16)
+	_, _ = rand.Read(authBytes)
+	endpoint := mockPush.URL + "/sub/1"
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/notifications/subscribe", map[string]any{
+		"endpoint": endpoint,
+		"keys": map[string]string{
+			"p256dh": base64.RawURLEncoding.EncodeToString(uaPriv.PublicKey().Bytes()),
+			"auth":   base64.RawURLEncoding.EncodeToString(authBytes),
+		},
+		"device_label": "iPhone PWA",
+	})
+	var sub domain.PushSubscription
+	_ = json.NewDecoder(resp.Body).Decode(&sub)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || sub.ID == "" || sub.DeviceLabel != "iPhone PWA" {
+		t.Fatalf("unexpected subscribe response: code=%d sub=%+v", resp.StatusCode, sub)
+	}
+
+	// 5. Send test notification
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/notifications/test", map[string]any{})
+	var testRes struct {
+		Sent   int `json:"sent"`
+		Failed int `json:"failed"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&testRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || testRes.Sent != 1 || testRes.Failed != 0 || pushHits != 1 {
+		t.Fatalf("unexpected test push response: code=%d res=%+v hits=%d", resp.StatusCode, testRes, pushHits)
+	}
+
+	// 6. Unsubscribe
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/notifications/unsubscribe", map[string]string{
+		"id": sub.ID,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unsubscribe status=%d", resp.StatusCode)
+	}
+}
+
+func TestInstitutionIconsAPI(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "icons_api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x55}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Seed a cached PNG icon directly in the store (8-byte PNG header + padding)
+	fakePNG := append([]byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, bytes.Repeat([]byte{0x01}, 96)...)
+	dom := "vanguard.com"
+	color := "#96151d"
+	if err := st.UpsertInstitutionIcon(ctx, &domain.InstitutionIcon{
+		CacheKey:    "domain_vanguard.com",
+		DisplayName: "Vanguard",
+		Domain:      &dom,
+		ContentType: "image/png",
+		DataBase64:  base64.StdEncoding.EncodeToString(fakePNG),
+		BrandColor:  &color,
+		Source:      "domain",
+		FetchedAt:   domain.NowUTC(),
+	}); err != nil {
+		t.Fatalf("UpsertInstitutionIcon: %v", err)
+	}
+
+	acc := &domain.Account{
+		ID: domain.NewID(), Name: "Brokerage", Type: "investment", Subtype: "brokerage",
+		Currency: "USD", OwnershipPct: 100,
+	}
+	_ = st.CreateAccount(ctx, acc)
+	key := "domain_vanguard.com"
+	inst := "Vanguard"
+	_ = st.UpdateAccountInstitution(ctx, acc.ID, &inst, &dom, &key, &color)
+
+	// Account list returns icon_url
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/accounts", nil)
+	var accRes struct {
+		Accounts []domain.Account `json:"accounts"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&accRes)
+	resp.Body.Close()
+	if len(accRes.Accounts) != 1 || accRes.Accounts[0].IconURL == nil || *accRes.Accounts[0].IconURL != "/api/v1/icons/domain_vanguard.com" {
+		t.Fatalf("expected icon_url on account, got %+v", accRes.Accounts)
+	}
+
+	// Fetch icon bytes + security headers
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/icons/domain_vanguard.com", nil)
+	body, _ := io.ReadAll(resp.Body)
+	etag := resp.Header.Get("ETag")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" || resp.Header.Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(body, fakePNG) {
+		t.Fatalf("unexpected icon response: status=%d headers=%v len=%d", resp.StatusCode, resp.Header, len(body))
+	}
+
+	// Conditional ETag returns 304 Not Modified
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/icons/domain_vanguard.com", nil)
+	req.Header.Set("If-None-Match", etag)
+	resp304, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("etag req: %v", err)
+	}
+	resp304.Body.Close()
+	if resp304.StatusCode != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified, got %d", resp304.StatusCode)
+	}
+}
+
+func TestMortgageEvaluationAPI(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "mortgage_api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	mockFRED := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("id") {
+		case "MORTGAGE30US":
+			_, _ = io.WriteString(w, "observation_date,MORTGAGE30US\n2026-12-17,6.35\n2026-12-24,6.25\n")
+		case "MORTGAGE15US":
+			_, _ = io.WriteString(w, "observation_date,MORTGAGE15US\n2026-12-17,5.60\n2026-12-24,5.50\n")
+		case "DGS10":
+			_, _ = io.WriteString(w, "observation_date,DGS10\n2026-12-23,4.05\n2026-12-24,4.02\n")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockFRED.Close()
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x61}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	mortgageSvc := mortgage.NewService(st, nil)
+	mortgageSvc.SetBaseURL(mockFRED.URL)
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:   cipher,
+		DataDir:  t.TempDir(),
+		Mortgage: mortgageSvc,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Seed linked Home (50% owned, $500k) and Mortgage 3455 (-$320k, 100% owned)
+	loan := &domain.Account{
+		ID: domain.NewID(), Name: "Mortgage 3455", Type: "loan", Subtype: "mortgage",
+		Currency: "USD", CurrentBalanceCents: -32000000, OwnershipPct: 100, IncludeInNetWorth: true,
+	}
+	if err := st.CreateAccount(ctx, loan); err != nil {
+		t.Fatalf("CreateAccount loan: %v", err)
+	}
+	home := &domain.Account{
+		ID: domain.NewID(), Name: "Home", Type: "asset", Subtype: "House",
+		Currency: "USD", CurrentBalanceCents: 50000000, OwnershipPct: 50,
+		LinkedLiabilityAccountID: &loan.ID, IncludeInNetWorth: true,
+	}
+	if err := st.CreateAccount(ctx, home); err != nil {
+		t.Fatalf("CreateAccount home: %v", err)
+	}
+
+	// 1. Fetch market rates
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/mortgage/market-rates", nil)
+	var rates mortgage.MarketRates
+	_ = json.NewDecoder(resp.Body).Decode(&rates)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || rates.Rate30Y.CurrentPct != 6.25 || rates.Rate15Y.CurrentPct != 5.50 {
+		t.Fatalf("unexpected market rates: status=%d rates=%+v", resp.StatusCode, rates)
+	}
+
+	// 2. Save & fetch profile
+	prof := mortgage.DefaultProfile(loan.ID)
+	prof.InterestRatePct = 7.50
+	prof.RemainingMonths = 340
+	prof.ClosingCostPct = 2.0
+	prof.StayYears = 7
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/mortgage/profile/"+loan.ID, prof)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("save profile status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/mortgage/profile/"+loan.ID, nil)
+	var profRes struct {
+		Profile mortgage.Profile `json:"profile"`
+		Saved   bool             `json:"saved"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&profRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !profRes.Saved || profRes.Profile.InterestRatePct != 7.50 {
+		t.Fatalf("unexpected get profile: status=%d res=%+v", resp.StatusCode, profRes)
+	}
+
+	// 3. Evaluate using auto-linked balance & property value
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/mortgage/evaluate", map[string]any{
+		"account_id": loan.ID,
+		"profile":    prof,
+	})
+	var ev mortgage.Evaluation
+	_ = json.NewDecoder(resp.Body).Decode(&ev)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("evaluate status=%d err=%s", resp.StatusCode, ev.Error)
+	}
+	if ev.BalanceCents != 32000000 || ev.PropertyValueCents != 50000000 || ev.LinkedPropertyName != "Home" || ev.PropertyOwnershipPct != 50 {
+		t.Fatalf("unexpected auto-linked values: %+v", ev)
+	}
+	if ev.Verdict != "refinance" || ev.Refi30Y == nil || ev.Refi15Y == nil {
+		t.Fatalf("expected refinance verdict with both scenarios, got %+v", ev)
+	}
+}
+
+func TestCashFlowReportDateFilters(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "reports_api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x72}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	chk := &domain.Account{
+		ID: domain.NewID(), Name: "Checking", Type: "depository", Subtype: "checking",
+		Currency: "USD", CurrentBalanceCents: 100000, OwnershipPct: 100, IncludeInNetWorth: true,
+	}
+	if err := st.CreateAccount(ctx, chk); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+
+	now := time.Now().UTC()
+	thisMonthDate := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	twoMonthsAgo := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -2, 0)
+	olderDate := twoMonthsAgo.Format("2006-01-02")
+	olderEnd := twoMonthsAgo.AddDate(0, 1, -1).Format("2006-01-02")
+
+	for _, tx := range []*domain.Transaction{
+		{AccountID: chk.ID, Date: thisMonthDate, AmountCents: -5000, Currency: "USD", OriginalDescription: "CURRENT SHOP", DisplayName: "Current Shop", Status: "posted", Type: "expense"},
+		{AccountID: chk.ID, Date: olderDate, AmountCents: -9000, Currency: "USD", OriginalDescription: "OLDER SHOP", DisplayName: "Older Shop", Status: "posted", Type: "expense"},
+	} {
+		if err := st.CreateTransaction(ctx, tx); err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+	}
+
+	// months=1 includes only Current Shop
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/cashflow?months=1", nil)
+	var rep1 domain.CashFlowReport
+	_ = json.NewDecoder(resp.Body).Decode(&rep1)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(rep1.TopMerchants) != 1 || rep1.TopMerchants[0].Merchant != "Current Shop" {
+		t.Fatalf("expected only Current Shop for months=1, got status=%d merchants=%+v", resp.StatusCode, rep1.TopMerchants)
+	}
+
+	// months=3 includes both
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/cashflow?months=3", nil)
+	var rep3 domain.CashFlowReport
+	_ = json.NewDecoder(resp.Body).Decode(&rep3)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(rep3.TopMerchants) != 2 {
+		t.Fatalf("expected 2 merchants for months=3, got status=%d merchants=%+v", resp.StatusCode, rep3.TopMerchants)
+	}
+
+	// Custom range includes only Older Shop
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/cashflow?start_date="+olderDate+"&end_date="+olderEnd, nil)
+	var repCustom domain.CashFlowReport
+	_ = json.NewDecoder(resp.Body).Decode(&repCustom)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(repCustom.TopMerchants) != 1 || repCustom.TopMerchants[0].Merchant != "Older Shop" {
+		t.Fatalf("expected only Older Shop for custom range, got status=%d merchants=%+v", resp.StatusCode, repCustom.TopMerchants)
+	}
+
+	// Invalid range (start > end) returns 400
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/cashflow?start_date="+thisMonthDate+"&end_date="+olderDate, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for inverted range, got %d", resp.StatusCode)
+	}
+}

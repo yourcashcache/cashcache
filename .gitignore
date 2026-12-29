@@ -1,0 +1,23 @@
+# Build artifacts
+bin/
+dist/
+web/dist/
+
+# Local data & SQLite files
+data/
+*.db
+*.db-wal
+*.db-shm
+.dev-encryption-key
+
+# Dependencies
+web/node_modules/
+
+# Environment & secrets
+.env
+*.pem
+*.key
+
+# OS / Editor
+.DS_Store
+*.swp

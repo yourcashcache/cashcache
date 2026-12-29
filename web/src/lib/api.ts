@@ -1,0 +1,414 @@
+import type {
+  Account,
+  AuthStatus,
+  BackupInfo,
+  BackupsResponse,
+  CashFlowReport,
+  Category,
+  CategoryGroup,
+  ConnectionsResponse,
+  CSVImportResult,
+  DashboardSummary,
+  Goal,
+  MonthlyBudgetSummary,
+  MortgageEvaluation,
+  MortgageMarketRates,
+  MortgageProfile,
+  NetWorthHistory,
+  NotificationPrefs,
+  NotificationStatusResponse,
+  OFXImportResult,
+  PortfolioSummary,
+  ProjectionSummary,
+  ProviderConnection,
+  PushSubscriptionInfo,
+  RecurringRule,
+  RecurringSuggestion,
+  Rule,
+  RuleApplyResult,
+  SyncRun,
+  Tag,
+  TOTPSetupResponse,
+  Transaction,
+  TransactionSplit,
+  User
+} from './types';
+
+export class ApiError extends Error {
+  totpRequired?: boolean;
+  constructor(message: string, totpRequired?: boolean) {
+    super(message);
+    this.totpRequired = totpRequired;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'fetch');
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const res = await fetch(`/api/v1${path}`, {
+    ...init,
+    headers,
+    credentials: 'same-origin'
+  });
+
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    let totpRequired = false;
+    try {
+      const data = (await res.json()) as { error?: string; totp_required?: boolean };
+      if (data.error) msg = data.error;
+      if (data.totp_required) totpRequired = true;
+    } catch {
+      // ignore non-JSON errors
+    }
+    throw new ApiError(msg, totpRequired);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  authStatus: () => request<AuthStatus>('/auth/status'),
+  setup: (username: string, password: string) =>
+    request<User>('/auth/setup', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  login: (username: string, password: string, totp_code = '') =>
+    request<User>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, totp_code })
+    }),
+  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ ok: boolean }>('/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password, new_password })
+    }),
+  setupTOTP: () => request<TOTPSetupResponse>('/auth/totp/setup', { method: 'POST' }),
+  enableTOTP: (secret: string, code: string) =>
+    request<{ totp_enabled: boolean }>('/auth/totp/enable', {
+      method: 'POST',
+      body: JSON.stringify({ secret, code })
+    }),
+  disableTOTP: (password: string, code: string) =>
+    request<{ totp_enabled: boolean }>('/auth/totp/disable', {
+      method: 'POST',
+      body: JSON.stringify({ password, code })
+    }),
+
+  listUsers: () => request<{ users: User[] }>('/users'),
+  createUser: (username: string, password: string, role: string) =>
+    request<User>('/users', { method: 'POST', body: JSON.stringify({ username, password, role }) }),
+  deleteUser: (id: string) => request<{ ok: boolean }>(`/users/${id}`, { method: 'DELETE' }),
+
+  listBackups: () => request<BackupsResponse>('/system/backups'),
+  createBackup: () => request<BackupInfo>('/system/backups', { method: 'POST' }),
+
+  dashboard: () => request<DashboardSummary>('/dashboard'),
+
+  listAccounts: () =>
+    request<{ accounts: Account[]; rentcast_configured?: boolean }>('/accounts'),
+  createAccount: (body: {
+    name: string;
+    type: Account['type'];
+    subtype: string;
+    current_balance_cents: number;
+    mask?: string;
+    institution_name?: string;
+    institution_domain?: string;
+    ownership_pct?: number;
+    property_address?: string;
+    valuation_provider?: 'manual' | 'rentcast';
+    linked_liability_account_id?: string;
+    auto_fetch_valuation?: boolean;
+    include_in_net_worth: boolean;
+    include_in_budget: boolean;
+  }) => request<Account>('/accounts', { method: 'POST', body: JSON.stringify(body) }),
+  updateAccount: (id: string, body: Record<string, unknown>) =>
+    request<Account>(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  refreshAccountValuation: (id: string) =>
+    request<{
+      account: Account;
+      valuation: {
+        price_cents: number;
+        price_low_cents?: number;
+        price_high_cents?: number;
+        evaluated_at: string;
+      };
+    }>(`/accounts/${id}/valuation/refresh`, { method: 'POST' }),
+  updateBalance: (id: string, balance_cents: number, snapshot_date: string) =>
+    request(`/accounts/${id}/balance`, {
+      method: 'POST',
+      body: JSON.stringify({ balance_cents, snapshot_date })
+    }),
+  deleteAccount: (id: string) => request<{ ok: boolean }>(`/accounts/${id}`, { method: 'DELETE' }),
+
+  listCategories: () => request<{ groups: CategoryGroup[] }>('/categories'),
+
+  listTransactions: (params: Record<string, string>) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v) qs.set(k, v);
+    }
+    return request<{ transactions: Transaction[]; total: number }>(`/transactions?${qs.toString()}`);
+  },
+  createTransaction: (body: {
+    account_id: string;
+    date: string;
+    amount_cents: number;
+    display_name: string;
+    category_id?: string;
+    type: Transaction['type'];
+    notes?: string;
+  }) => request<Transaction>('/transactions', { method: 'POST', body: JSON.stringify(body) }),
+  updateTransaction: (id: string, body: Record<string, unknown>) =>
+    request<Transaction & { similar_updated?: number; rule_created?: boolean }>(
+      `/transactions/${id}`,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    ),
+  deleteTransaction: (id: string) =>
+    request<{ ok: boolean }>(`/transactions/${id}`, { method: 'DELETE' }),
+  bulkUpdateTransactions: (body: {
+    ids: string[];
+    category_id?: string | null;
+    clear_category?: boolean;
+    add_tag_id?: string;
+    type?: Transaction['type'];
+    is_excluded_from_budget?: boolean;
+  }) =>
+    request<{ updated: number }>('/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  autoCategorizeTransactions: () =>
+    request<{
+      scanned: number;
+      categorized: number;
+      by_rules: number;
+      by_history: number;
+      by_heuristic: number;
+    }>('/transactions/auto-categorize', { method: 'POST' }),
+  cashFlowReport: (opts: number | { months?: number; start_date?: string; end_date?: string } = 6) => {
+    if (typeof opts === 'number') {
+      return request<CashFlowReport>(`/reports/cashflow?months=${opts}`);
+    }
+    const qs = new URLSearchParams();
+    if (opts.start_date && opts.end_date) {
+      qs.set('start_date', opts.start_date);
+      qs.set('end_date', opts.end_date);
+    } else {
+      qs.set('months', String(opts.months ?? 6));
+    }
+    return request<CashFlowReport>(`/reports/cashflow?${qs.toString()}`);
+  },
+  importCSV: (form: FormData) =>
+    request<CSVImportResult>('/transactions/import/csv', { method: 'POST', body: form }),
+  importOFX: (form: FormData) =>
+    request<OFXImportResult>('/transactions/import/ofx', { method: 'POST', body: form }),
+
+  listRecurring: () => request<{ rules: RecurringRule[] }>('/recurring'),
+  createRecurring: (body: Record<string, unknown>) =>
+    request<RecurringRule>('/recurring', { method: 'POST', body: JSON.stringify(body) }),
+  deleteRecurring: (id: string) =>
+    request<{ ok: boolean }>(`/recurring/${id}`, { method: 'DELETE' }),
+  skipRecurring: (id: string, due_date: string) =>
+    request(`/recurring/${id}/skip`, { method: 'POST', body: JSON.stringify({ due_date }) }),
+  postRecurring: (id: string, due_date: string) =>
+    request(`/recurring/${id}/post`, { method: 'POST', body: JSON.stringify({ due_date }) }),
+  projections: (days = 90) => request<ProjectionSummary>(`/projections?days=${days}`),
+
+  listConnections: () => request<ConnectionsResponse>('/connections'),
+  connectSimpleFIN: (setup_token: string, label: string) =>
+    request<{ connection: ProviderConnection; sync_run: SyncRun | null }>('/connections/simplefin', {
+      method: 'POST',
+      body: JSON.stringify({ setup_token, label })
+    }),
+  createPlaidLinkToken: (connection_id = '') =>
+    request<{ link_token: string }>('/connections/plaid/link-token', {
+      method: 'POST',
+      body: JSON.stringify({ connection_id })
+    }),
+  exchangePlaidToken: (public_token: string, institution_name: string) =>
+    request<{ connection: ProviderConnection; sync_run: SyncRun | null }>('/connections/plaid/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ public_token, institution_name })
+    }),
+  syncConnection: (id: string, fullHistory = false) =>
+    request<SyncRun>(`/connections/${id}/sync${fullHistory ? '?full_history=true' : ''}`, {
+      method: 'POST'
+    }),
+  listSyncRuns: (id: string) =>
+    request<{ runs: SyncRun[] }>(`/connections/${id}/runs`),
+  updateConnection: (
+    id: string,
+    body: { sync_enabled: boolean; delete_data?: boolean; sync_now?: boolean }
+  ) =>
+    request<{
+      connection: ProviderConnection;
+      deleted_accounts: number;
+      sync_run?: SyncRun | null;
+      sync_error?: string;
+    }>(`/connections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  purgeConnectionData: (id: string) =>
+    request<{ ok: boolean; deleted_accounts: number }>(`/connections/${id}/purge-data`, {
+      method: 'POST'
+    }),
+  deleteConnection: (id: string, opts: { deleteData?: boolean; revokeProvider?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.deleteData) qs.set('delete_data', 'true');
+    if (opts.revokeProvider) qs.set('revoke_provider', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{
+      ok: boolean;
+      deleted_data?: boolean;
+      deleted_accounts?: number;
+      provider_revoked?: boolean;
+    }>(`/connections/${id}${suffix}`, { method: 'DELETE' });
+  },
+
+  getBudgets: (month: string) =>
+    request<MonthlyBudgetSummary>(`/budgets?month=${encodeURIComponent(month)}`),
+  autofillBudgets: (month: string, lookback_months = 3, overwrite_existing = false) =>
+    request<{ month: string; updated: number }>('/budgets/autofill', {
+      method: 'POST',
+      body: JSON.stringify({ month, lookback_months, overwrite_existing })
+    }),
+  createCategoryGroup: (body: { name: string; kind: 'income' | 'expense' | 'transfer' }) =>
+    request<CategoryGroup>('/category-groups', { method: 'POST', body: JSON.stringify(body) }),
+  listGoals: () => request<{ goals: Goal[] }>('/goals'),
+  createGoal: (body: Record<string, unknown>) =>
+    request<Goal>('/goals', { method: 'POST', body: JSON.stringify(body) }),
+  updateGoal: (id: string, body: Record<string, unknown>) =>
+    request<Goal>(`/goals/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteGoal: (id: string) => request<{ ok: boolean }>(`/goals/${id}`, { method: 'DELETE' }),
+  upsertBudget: (
+    category_id: string,
+    month: string,
+    body: {
+      budgeted_cents: number;
+      rollover_override_cents?: number | null;
+      clear_rollover_override?: boolean;
+      notes?: string;
+    }
+  ) =>
+    request(`/budgets/${category_id}/${month}`, { method: 'PUT', body: JSON.stringify(body) }),
+  createCategory: (body: {
+    group_id: string;
+    name: string;
+    color?: string;
+    rollover_enabled?: boolean;
+    rollover_allow_negative?: boolean;
+    rollover_cap_cents?: number | null;
+  }) => request<Category>('/categories', { method: 'POST', body: JSON.stringify(body) }),
+  updateCategory: (id: string, body: Record<string, unknown>) =>
+    request<Category>(`/categories/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  listTags: () => request<{ tags: Tag[] }>('/tags'),
+  createTag: (name: string, color: string) =>
+    request<Tag>('/tags', { method: 'POST', body: JSON.stringify({ name, color }) }),
+  deleteTag: (id: string) => request<{ ok: boolean }>(`/tags/${id}`, { method: 'DELETE' }),
+
+  replaceSplits: (txnID: string, splits: TransactionSplit[]) =>
+    request<Transaction>(`/transactions/${txnID}/splits`, {
+      method: 'PUT',
+      body: JSON.stringify({ splits })
+    }),
+  replaceTransactionTags: (txnID: string, tag_ids: string[]) =>
+    request<Transaction>(`/transactions/${txnID}/tags`, {
+      method: 'PUT',
+      body: JSON.stringify({ tag_ids })
+    }),
+
+  listRules: () => request<{ rules: Rule[] }>('/rules'),
+  createRule: (body: Record<string, unknown>) =>
+    request<Rule>('/rules', { method: 'POST', body: JSON.stringify(body) }),
+  updateRule: (id: string, body: Record<string, unknown>) =>
+    request<Rule>(`/rules/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteRule: (id: string) => request<{ ok: boolean }>(`/rules/${id}`, { method: 'DELETE' }),
+  applyRules: (body: { rule_id?: string; dry_run: boolean; overwrite_existing?: boolean }) =>
+    request<RuleApplyResult>('/rules/apply', { method: 'POST', body: JSON.stringify(body) }),
+
+  recurringSuggestions: () =>
+    request<{ suggestions: RecurringSuggestion[]; scanned_count?: number; lookback_days?: number }>(
+      '/recurring/suggestions'
+    ),
+
+  getPortfolio: () => request<PortfolioSummary>('/investments/portfolio'),
+  setAllocationTargets: (targets: Record<string, number>) =>
+    request<{ targets: Record<string, number> }>('/investments/targets', {
+      method: 'PUT',
+      body: JSON.stringify({ targets })
+    }),
+  createHolding: (body: Record<string, unknown>) =>
+    request('/investments/holdings', { method: 'POST', body: JSON.stringify(body) }),
+  deleteHolding: (id: string) =>
+    request<{ ok: boolean }>(`/investments/holdings/${id}`, { method: 'DELETE' }),
+  updateSecurity: (id: string, body: { asset_class?: string; security_type?: string }) =>
+    request<{ ok: boolean }>(`/investments/securities/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body)
+    }),
+  createInvestmentTxn: (body: Record<string, unknown>) =>
+    request('/investments/transactions', { method: 'POST', body: JSON.stringify(body) }),
+
+  getNetWorth: (range = '6M') =>
+    request<NetWorthHistory>(`/net-worth?range=${encodeURIComponent(range)}`),
+  backfillNetWorth: () =>
+    request<{ inserted: number }>('/net-worth/backfill', { method: 'POST' }),
+
+  notificationStatus: () =>
+    request<NotificationStatusResponse>('/notifications/status'),
+  updateNotificationPrefs: (prefs: NotificationPrefs) =>
+    request<NotificationPrefs>('/notifications/prefs', {
+      method: 'PUT',
+      body: JSON.stringify(prefs)
+    }),
+  subscribePush: (body: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label: string;
+  }) =>
+    request<PushSubscriptionInfo>('/notifications/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  unsubscribePush: (body: { id?: string; endpoint?: string }) =>
+    request<{ ok: boolean }>('/notifications/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  sendTestNotification: () =>
+    request<{ sent: number; failed: number; detail?: string }>('/notifications/test', {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
+
+  refreshIcons: () =>
+    request<{ refreshed: number }>('/icons/refresh', {
+      method: 'POST'
+    }),
+
+  getMortgageMarketRates: (refresh = false) =>
+    request<MortgageMarketRates>(`/mortgage/market-rates${refresh ? '?refresh=true' : ''}`),
+  getMortgageProfile: (accountID: string) =>
+    request<{ profile: MortgageProfile; saved: boolean }>(
+      `/mortgage/profile/${encodeURIComponent(accountID)}`
+    ),
+  saveMortgageProfile: (accountID: string, profile: MortgageProfile) =>
+    request<{ profile: MortgageProfile; saved: boolean }>(
+      `/mortgage/profile/${encodeURIComponent(accountID)}`,
+      { method: 'PUT', body: JSON.stringify(profile) }
+    ),
+  evaluateMortgage: (body: {
+    account_id?: string;
+    balance_cents?: number;
+    property_value_cents?: number;
+    profile: MortgageProfile;
+    refresh_market?: boolean;
+  }) =>
+    request<MortgageEvaluation>('/mortgage/evaluate', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    })
+};

@@ -1,0 +1,19 @@
+# Dependencies & build outputs
+web/node_modules
+web/dist
+bin
+dist
+
+# Local data & databases
+data
+*.db
+*.db-wal
+*.db-shm
+.dev-encryption-key
+
+# Secrets & VCS
+.env
+*.pem
+*.key
+.git
+.DS_Store

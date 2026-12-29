@@ -1,0 +1,934 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import {
+    Bell,
+    BellOff,
+    Database,
+    Download,
+    Eye,
+    EyeOff,
+    HardDrive,
+    KeyRound,
+    Monitor,
+    Moon,
+    Send,
+    ShieldCheck,
+    Smartphone,
+    Sun,
+    Trash2,
+    Users
+  } from 'lucide-svelte';
+  import { api } from '../lib/api';
+  import type {
+    BackupInfo,
+    NotificationPrefs,
+    PushSubscriptionInfo,
+    TOTPSetupResponse,
+    User
+  } from '../lib/types';
+  import { ui, type ThemeMode } from '../lib/ui.svelte';
+
+  let { user, onUserUpdate }: { user: User; onUserUpdate: (u: User) => void } = $props();
+
+  let engine = $state<'sqlite' | 'postgres'>('sqlite');
+  let backups = $state<BackupInfo[]>([]);
+  let household = $state<User[]>([]);
+  let error = $state('');
+  let notice = $state('');
+
+  // Web Push notifications state
+  let pushSupported = $state(false);
+  let iosNeedsInstall = $state(false);
+  let vapidPublicKey = $state('');
+  let subscriptions = $state<PushSubscriptionInfo[]>([]);
+  let currentEndpoint = $state('');
+  let pushBusy = $state(false);
+  let savingPrefs = $state(false);
+  let detectedTimezone = $state('UTC');
+
+  let prefs = $state<NotificationPrefs>({
+    enabled: true,
+    privacy_mode: true,
+    large_transaction_enabled: true,
+    large_transaction_cents: 50000,
+    large_transaction_direction: 'outflows',
+    low_balance_enabled: true,
+    low_balance_cents: 50000,
+    low_balance_days: 30,
+    upcoming_bills_enabled: true,
+    upcoming_bills_days: 2,
+    sync_errors_enabled: true,
+    duplicates_enabled: true,
+    price_hikes_enabled: true,
+    uncategorized_enabled: false,
+    uncategorized_min_count: 3,
+    quiet_hours_enabled: false,
+    quiet_start_hour: 22,
+    quiet_end_hour: 7,
+    timezone: 'UTC'
+  });
+
+  // Dollar inputs bound to numeric fields
+  let largeTxnDollars = $state(500);
+  let lowBalanceDollars = $state(500);
+
+  let thisDeviceSubscribed = $derived(
+    currentEndpoint !== '' && subscriptions.some((s) => s.endpoint === currentEndpoint)
+  );
+
+  let curPass = $state('');
+  let newPass = $state('');
+
+  let totpSetup = $state<TOTPSetupResponse | null>(null);
+  let totpCode = $state('');
+  let disablePass = $state('');
+  let disableCode = $state('');
+
+  let newUsername = $state('');
+  let newUserPass = $state('');
+  let newUserRole = $state('member');
+  let backingUp = $state(false);
+
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function inferDeviceLabel(): string {
+    const ua = navigator.userAgent || '';
+    if (/iPhone/i.test(ua)) return 'iPhone';
+    if (/iPad/i.test(ua)) return 'iPad';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac Browser';
+    if (/Windows/i.test(ua)) return 'Windows Browser';
+    if (/Linux/i.test(ua)) return 'Linux Browser';
+    return 'Browser Device';
+  }
+
+  function urlBase64ToUint8Array(base64String: string): Uint8Array {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  function uint8ArrayToBase64Url(buf: ArrayBuffer | null): string {
+    if (!buf) return '';
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  async function loadNotifications() {
+    detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    iosNeedsInstall = isIOS && !isStandalone;
+    pushSupported =
+      'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+    try {
+      const nRes = await api.notificationStatus();
+      vapidPublicKey = nRes.vapid_public_key;
+      subscriptions = nRes.subscriptions ?? [];
+      prefs = {
+        ...nRes.prefs,
+        timezone:
+          nRes.prefs.timezone && nRes.prefs.timezone !== 'UTC'
+            ? nRes.prefs.timezone
+            : detectedTimezone
+      };
+      largeTxnDollars = Math.round((prefs.large_transaction_cents || 0) / 100);
+      lowBalanceDollars = Math.round((prefs.low_balance_cents || 0) / 100);
+    } catch {
+      // Non-fatal if push service unavailable
+    }
+
+    if (pushSupported) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const existing = await reg?.pushManager.getSubscription();
+        currentEndpoint = existing?.endpoint ?? '';
+      } catch {
+        currentEndpoint = '';
+      }
+    }
+  }
+
+  async function handleEnablePush() {
+    if (!pushSupported || !vapidPublicKey) return;
+    pushBusy = true;
+    error = '';
+    notice = '';
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        error =
+          permission === 'denied'
+            ? 'Notification permission is blocked in your browser/device settings.'
+            : 'Notification permission was dismissed.';
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const appServerKey = urlBase64ToUint8Array(vapidPublicKey);
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey.buffer as ArrayBuffer
+        });
+      }
+      const p256dh = uint8ArrayToBase64Url(sub.getKey('p256dh'));
+      const auth = uint8ArrayToBase64Url(sub.getKey('auth'));
+      await api.subscribePush({
+        endpoint: sub.endpoint,
+        keys: { p256dh, auth },
+        device_label: inferDeviceLabel()
+      });
+      currentEndpoint = sub.endpoint;
+      notice = 'Push notifications enabled on this device.';
+      await loadNotifications();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed enabling push notifications';
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  async function handleDisableThisDevice() {
+    pushBusy = true;
+    error = '';
+    notice = '';
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager.getSubscription();
+      const endpoint = sub?.endpoint || currentEndpoint;
+      if (sub) {
+        await sub.unsubscribe().catch(() => {});
+      }
+      if (endpoint) {
+        await api.unsubscribePush({ endpoint }).catch(() => {});
+      }
+      currentEndpoint = '';
+      notice = 'Push notifications disabled on this device.';
+      await loadNotifications();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed disabling push notifications';
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  async function handleRemoveSubscription(sub: PushSubscriptionInfo) {
+    error = '';
+    notice = '';
+    try {
+      await api.unsubscribePush({ id: sub.id });
+      if (sub.endpoint === currentEndpoint) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const existing = await reg?.pushManager.getSubscription();
+        if (existing?.endpoint === sub.endpoint) {
+          await existing.unsubscribe().catch(() => {});
+        }
+        currentEndpoint = '';
+      }
+      notice = 'Removed notification device.';
+      await loadNotifications();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed removing device';
+    }
+  }
+
+  async function handleSendTest() {
+    pushBusy = true;
+    error = '';
+    notice = '';
+    try {
+      const res = await api.sendTestNotification();
+      if (res.sent > 0) {
+        const msg = `Sent test notification to ${res.sent} device(s)${res.failed > 0 ? ` (${res.failed} failed${res.detail ? `: ${res.detail}` : ''})` : ''}.`;
+        notice = msg;
+        ui.toast.success(msg);
+      } else {
+        const msg = `Test notification could not be delivered (${res.failed} failed)${res.detail ? `: ${res.detail}` : ''}.`;
+        error = msg;
+        ui.toast.error(msg);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed sending test notification';
+      error = msg;
+      ui.toast.error(msg);
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  async function handleSavePrefs(e: Event) {
+    e.preventDefault();
+    savingPrefs = true;
+    error = '';
+    notice = '';
+    try {
+      const payload: NotificationPrefs = {
+        ...prefs,
+        large_transaction_cents: Math.max(100, Math.round((Number(largeTxnDollars) || 0) * 100)),
+        low_balance_cents: Math.max(0, Math.round((Number(lowBalanceDollars) || 0) * 100)),
+        low_balance_days: Math.min(90, Math.max(7, Math.round(Number(prefs.low_balance_days) || 30))),
+        upcoming_bills_days: Math.min(14, Math.max(1, Math.round(Number(prefs.upcoming_bills_days) || 2))),
+        uncategorized_min_count: Math.min(
+          50,
+          Math.max(1, Math.round(Number(prefs.uncategorized_min_count) || 3))
+        ),
+        quiet_start_hour: Math.min(23, Math.max(0, Math.round(Number(prefs.quiet_start_hour) || 0))),
+        quiet_end_hour: Math.min(23, Math.max(0, Math.round(Number(prefs.quiet_end_hour) || 0))),
+        timezone: prefs.timezone || detectedTimezone
+      };
+      const saved = await api.updateNotificationPrefs(payload);
+      prefs = saved;
+      largeTxnDollars = Math.round(saved.large_transaction_cents / 100);
+      lowBalanceDollars = Math.round(saved.low_balance_cents / 100);
+      notice = 'Notification settings saved.';
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed saving notification settings';
+    } finally {
+      savingPrefs = false;
+    }
+  }
+
+  async function load() {
+    error = '';
+    try {
+      const bRes = await api.listBackups();
+      engine = bRes.engine;
+      backups = bRes.backups;
+      if (user.role === 'owner') {
+        const uRes = await api.listUsers();
+        household = uRes.users;
+      }
+      await loadNotifications();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed loading settings';
+    }
+  }
+
+  async function handleChangePassword(e: Event) {
+    e.preventDefault();
+    error = '';
+    notice = '';
+    try {
+      await api.changePassword(curPass, newPass);
+      curPass = '';
+      newPass = '';
+      notice = 'Password updated successfully.';
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to change password';
+    }
+  }
+
+  async function startTOTP() {
+    error = '';
+    try {
+      totpSetup = await api.setupTOTP();
+      totpCode = '';
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to start 2FA setup';
+    }
+  }
+
+  async function confirmTOTP(e: Event) {
+    e.preventDefault();
+    if (!totpSetup) return;
+    error = '';
+    notice = '';
+    try {
+      await api.enableTOTP(totpSetup.secret, totpCode);
+      totpSetup = null;
+      totpCode = '';
+      onUserUpdate({ ...user, totp_enabled: true });
+      notice = 'Two-factor authentication (TOTP) enabled.';
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Invalid verification code';
+    }
+  }
+
+  async function handleDisableTOTP(e: Event) {
+    e.preventDefault();
+    error = '';
+    notice = '';
+    try {
+      await api.disableTOTP(disablePass, disableCode);
+      disablePass = '';
+      disableCode = '';
+      onUserUpdate({ ...user, totp_enabled: false });
+      notice = 'Two-factor authentication disabled.';
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to disable 2FA';
+    }
+  }
+
+  async function handleAddUser(e: Event) {
+    e.preventDefault();
+    error = '';
+    notice = '';
+    try {
+      await api.createUser(newUsername, newUserPass, newUserRole);
+      newUsername = '';
+      newUserPass = '';
+      notice = 'Household member added.';
+      await load();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed adding user';
+    }
+  }
+
+  async function handleDeleteUser(u: User) {
+    const ok = await ui.confirmDialog({
+      title: 'Remove household member',
+      message: `Remove user "${u.username}" from this instance?`,
+      confirmLabel: 'Remove',
+      destructive: true
+    });
+    if (!ok) return;
+    try {
+      await api.deleteUser(u.id);
+      ui.toast.success(`Removed "${u.username}"`);
+      await load();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed removing user';
+    }
+  }
+
+  async function handleBackupNow() {
+    backingUp = true;
+    error = '';
+    notice = '';
+    try {
+      const info = await api.createBackup();
+      notice = `Created backup ${info.name} (${formatBytes(info.size_bytes)}).`;
+      await load();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Backup failed';
+    } finally {
+      backingUp = false;
+    }
+  }
+
+  onMount(load);
+</script>
+
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-2xl font-semibold text-white">Settings</h2>
+      <p class="text-sm text-slate-400">Security, household users, backups &amp; data export</p>
+    </div>
+    <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300">
+      <Database class="h-3.5 w-3.5 text-emerald-400" />
+      Database: <strong class="uppercase text-white">{engine}</strong>
+    </span>
+  </div>
+
+  {#if error}
+    <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
+  {/if}
+  {#if notice}
+    <div class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">{notice}</div>
+  {/if}
+
+  <!-- Appearance & Display -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-sm font-semibold text-white">
+        <Monitor class="h-4 w-4 text-sky-400" />
+        Appearance &amp; Display
+      </div>
+      <div class="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+        {#each [
+          { id: 'dark', label: 'Dark', icon: Moon },
+          { id: 'light', label: 'Light', icon: Sun },
+          { id: 'system', label: 'System', icon: Monitor }
+        ] as opt}
+          <button
+            type="button"
+            onclick={() => {
+              ui.setTheme(opt.id as ThemeMode);
+              ui.toast.info(`Theme: ${opt.label}`);
+            }}
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition {ui.themeMode === opt.id
+              ? 'bg-emerald-500 text-slate-950'
+              : 'text-slate-400 hover:text-white'}"
+          >
+            <opt.icon class="h-3.5 w-3.5" />
+            {opt.label}
+          </button>
+        {/each}
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+      <div class="text-xs">
+        <div class="font-semibold text-white">Hide Balances (Privacy Mask)</div>
+        <div class="text-slate-400">
+          Mask dollar figures with <code class="rounded bg-slate-800 px-1">••••</code> across the app. Shortcut: <kbd class="rounded border border-slate-700 px-1 text-[10px]">Shift+P</kbd>
+        </div>
+      </div>
+      <button
+        type="button"
+        onclick={() => {
+          const masked = ui.togglePrivacyMask();
+          ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+        }}
+        class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition {ui.privacyMask
+          ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+          : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}"
+      >
+        {#if ui.privacyMask}
+          <EyeOff class="h-3.5 w-3.5" /> Masked
+        {:else}
+          <Eye class="h-3.5 w-3.5" /> Visible
+        {/if}
+      </button>
+    </div>
+  </div>
+
+  <!-- Push Notifications & Configurable Alerts -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-sm font-semibold text-white">
+        <Bell class="h-4 w-4 text-emerald-400" />
+        Push Notifications &amp; Alerts
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if thisDeviceSubscribed}
+          <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+            Active on this device
+          </span>
+          <button
+            type="button"
+            onclick={handleSendTest}
+            disabled={pushBusy}
+            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+          >
+            <Send class="h-3.5 w-3.5" /> Send Test
+          </button>
+          <button
+            type="button"
+            onclick={handleDisableThisDevice}
+            disabled={pushBusy}
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+          >
+            <BellOff class="h-3.5 w-3.5" /> Disable Device
+          </button>
+        {:else if pushSupported}
+          <button
+            type="button"
+            onclick={handleEnablePush}
+            disabled={pushBusy || !vapidPublicKey}
+            class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          >
+            <Bell class="h-3.5 w-3.5" /> {pushBusy ? 'Enabling...' : 'Enable on This Device'}
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    {#if iosNeedsInstall}
+      <div class="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+        On iPhone/iPad, tap <strong>Share → Add to Home Screen</strong>, then open the installed Money app to enable background push notifications (iOS 16.4+).
+      </div>
+    {:else if !pushSupported}
+      <div class="mb-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-400">
+        This browser context does not support Web Push notifications. Use HTTPS in Chrome, Firefox, Edge, Safari, or an installed Home Screen PWA.
+      </div>
+    {/if}
+
+    {#if subscriptions.length > 0}
+      <div class="mb-5 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2">
+        <div class="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+          Subscribed Devices ({subscriptions.length})
+        </div>
+        <div class="divide-y divide-slate-800/70 text-xs">
+          {#each subscriptions as sub}
+            <div class="flex items-center justify-between gap-2 py-1.5">
+              <div class="flex min-w-0 items-center gap-2">
+                <Smartphone class="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span class="truncate text-slate-200">{sub.device_label || 'Registered device'}</span>
+                {#if sub.endpoint === currentEndpoint}
+                  <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">This device</span>
+                {/if}
+                {#if sub.last_used_at}
+                  <span class="hidden text-[11px] text-slate-500 sm:inline">
+                    Last sent {new Date(sub.last_used_at).toLocaleDateString()}
+                  </span>
+                {/if}
+              </div>
+              <button
+                type="button"
+                onclick={() => handleRemoveSubscription(sub)}
+                aria-label="Remove device"
+                class="rounded p-1 text-slate-500 hover:text-rose-400"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <form onsubmit={handleSavePrefs} class="space-y-4">
+      <!-- Master + Privacy Mode -->
+      <div class="grid gap-3 md:grid-cols-2">
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <input type="checkbox" bind:checked={prefs.enabled} class="mt-0.5 h-4 w-4 accent-emerald-500" />
+          <div class="text-xs">
+            <div class="font-semibold text-white">Enable Background Notifications</div>
+            <div class="text-slate-400">Master toggle for all push alerts on your subscribed devices.</div>
+          </div>
+        </label>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3">
+          <input type="checkbox" bind:checked={prefs.privacy_mode} class="mt-0.5 h-4 w-4 accent-emerald-500" />
+          <div class="text-xs">
+            <div class="flex items-center gap-1.5 font-semibold text-emerald-200">
+              <EyeOff class="h-3.5 w-3.5" /> Lock-Screen Privacy Mode
+            </div>
+            <div class="text-slate-400">Hide dollar amounts, merchant names, and account names from push payloads.</div>
+          </div>
+        </label>
+      </div>
+
+      <!-- Configurable Alert Rules -->
+      <div class="grid gap-3 md:grid-cols-2">
+        <!-- Large Transactions -->
+        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
+            <input type="checkbox" bind:checked={prefs.large_transaction_enabled} class="h-4 w-4 accent-emerald-500" />
+            Large Transactions
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="notif-large-amt" class="mb-1 block text-[11px] text-slate-400">Threshold ($)</label>
+              <input
+                id="notif-large-amt"
+                type="number"
+                min="1"
+                step="1"
+                bind:value={largeTxnDollars}
+                disabled={!prefs.large_transaction_enabled}
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+              />
+            </div>
+            <div>
+              <label for="notif-large-dir" class="mb-1 block text-[11px] text-slate-400">Direction</label>
+              <select
+                id="notif-large-dir"
+                bind:value={prefs.large_transaction_direction}
+                disabled={!prefs.large_transaction_enabled}
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
+              >
+                <option value="outflows">Outflows only</option>
+                <option value="both">Outflows &amp; deposits</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Low Projected Balance -->
+        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
+            <input type="checkbox" bind:checked={prefs.low_balance_enabled} class="h-4 w-4 accent-emerald-500" />
+            Low Projected Balance
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="notif-low-bal" class="mb-1 block text-[11px] text-slate-400">Alert below ($)</label>
+              <input
+                id="notif-low-bal"
+                type="number"
+                min="0"
+                step="1"
+                bind:value={lowBalanceDollars}
+                disabled={!prefs.low_balance_enabled}
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+              />
+            </div>
+            <div>
+              <label for="notif-low-days" class="mb-1 block text-[11px] text-slate-400">Lookahead (days)</label>
+              <input
+                id="notif-low-days"
+                type="number"
+                min="7"
+                max="90"
+                bind:value={prefs.low_balance_days}
+                disabled={!prefs.low_balance_enabled}
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Upcoming Bills -->
+        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
+            <input type="checkbox" bind:checked={prefs.upcoming_bills_enabled} class="h-4 w-4 accent-emerald-500" />
+            Upcoming Bills Due
+          </label>
+          <div>
+            <label for="notif-bill-days" class="mb-1 block text-[11px] text-slate-400">Remind days before due (1–14)</label>
+            <input
+              id="notif-bill-days"
+              type="number"
+              min="1"
+              max="14"
+              bind:value={prefs.upcoming_bills_days}
+              disabled={!prefs.upcoming_bills_enabled}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+            />
+          </div>
+        </div>
+
+        <!-- Uncategorized Digest -->
+        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
+            <input type="checkbox" bind:checked={prefs.uncategorized_enabled} class="h-4 w-4 accent-emerald-500" />
+            New Uncategorized Transactions
+          </label>
+          <div>
+            <label for="notif-uncat-min" class="mb-1 block text-[11px] text-slate-400">Minimum count per sync (1–50)</label>
+            <input
+              id="notif-uncat-min"
+              type="number"
+              min="1"
+              max="50"
+              bind:value={prefs.uncategorized_min_count}
+              disabled={!prefs.uncategorized_enabled}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Simple toggles + Quiet Hours -->
+      <div class="grid gap-3 md:grid-cols-2">
+        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-xs">
+          <div class="font-semibold text-white">Account &amp; Anomaly Alerts</div>
+          <label class="flex cursor-pointer items-center gap-2 text-slate-300">
+            <input type="checkbox" bind:checked={prefs.sync_errors_enabled} class="h-4 w-4 accent-emerald-500" />
+            Bank sync errors &amp; re-authentication required
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-slate-300">
+            <input type="checkbox" bind:checked={prefs.duplicates_enabled} class="h-4 w-4 accent-emerald-500" />
+            Possible duplicate charges
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-slate-300">
+            <input type="checkbox" bind:checked={prefs.price_hikes_enabled} class="h-4 w-4 accent-emerald-500" />
+            Recurring bill price increases (&gt;10% &amp; &ge;$2)
+          </label>
+        </div>
+
+        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
+              <input type="checkbox" bind:checked={prefs.quiet_hours_enabled} class="h-4 w-4 accent-emerald-500" />
+              Quiet Hours
+            </label>
+            <span class="text-[10px] text-slate-500">{prefs.timezone || detectedTimezone}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="notif-q-start" class="mb-1 block text-[11px] text-slate-400">Start hour (0–23)</label>
+              <input
+                id="notif-q-start"
+                type="number"
+                min="0"
+                max="23"
+                bind:value={prefs.quiet_start_hour}
+                disabled={!prefs.quiet_hours_enabled}
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+              />
+            </div>
+            <div>
+              <label for="notif-q-end" class="mb-1 block text-[11px] text-slate-400">End hour (0–23)</label>
+              <input
+                id="notif-q-end"
+                type="number"
+                min="0"
+                max="23"
+                bind:value={prefs.quiet_end_hour}
+                disabled={!prefs.quiet_hours_enabled}
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end">
+        <button
+          type="submit"
+          disabled={savingPrefs}
+          class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+        >
+          {savingPrefs ? 'Saving...' : 'Save Notification Settings'}
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <div class="grid gap-6 lg:grid-cols-2">
+    <!-- Password -->
+    <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
+        <KeyRound class="h-4 w-4 text-emerald-400" />
+        Change Password
+      </div>
+      <form onsubmit={handleChangePassword} class="space-y-3">
+        <div>
+          <label for="cur-pw" class="mb-1 block text-xs text-slate-300">Current Password</label>
+          <input id="cur-pw" type="password" required bind:value={curPass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label for="new-pw" class="mb-1 block text-xs text-slate-300">New Password (8+ characters)</label>
+          <input id="new-pw" type="password" required minlength="8" bind:value={newPass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+        </div>
+        <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400">
+          Update Password
+        </button>
+      </form>
+    </div>
+
+    <!-- TOTP 2FA -->
+    <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="mb-4 flex items-center justify-between">
+        <div class="flex items-center gap-2 text-sm font-semibold text-white">
+          <ShieldCheck class="h-4 w-4 text-sky-400" />
+          Two-Factor Authentication (TOTP)
+        </div>
+        <span class="rounded-full px-2 py-0.5 text-[11px] font-medium {user.totp_enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+          {user.totp_enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      </div>
+
+      {#if user.totp_enabled}
+        <form onsubmit={handleDisableTOTP} class="space-y-3">
+          <p class="text-xs text-slate-400">Enter your password and a current 6-digit authenticator code to disable 2FA.</p>
+          <input type="password" required placeholder="Password" bind:value={disablePass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+          <input type="text" inputmode="numeric" maxlength="6" required placeholder="6-digit code" bind:value={disableCode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          <button type="submit" class="rounded-lg border border-rose-500/50 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20">
+            Disable 2FA
+          </button>
+        </form>
+      {:else if totpSetup}
+        <form onsubmit={confirmTOTP} class="space-y-3">
+          <p class="text-xs text-slate-400">Add this key to your authenticator app (1Password, Bitwarden, Authy, Google Authenticator):</p>
+          <div class="break-all rounded-lg bg-slate-950 p-2.5 font-mono text-xs text-emerald-300">{totpSetup.secret}</div>
+          <div class="break-all text-[10px] text-slate-500">{totpSetup.otpauth_uri}</div>
+          <input type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit code to verify" bind:value={totpCode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          <div class="flex gap-2">
+            <button type="button" onclick={() => (totpSetup = null)} class="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300">Cancel</button>
+            <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950">Verify &amp; Enable</button>
+          </div>
+        </form>
+      {:else}
+        <p class="mb-4 text-xs text-slate-400">Protect your self-hosted ledger with RFC 6238 time-based one-time passwords.</p>
+        <button onclick={startTOTP} class="rounded-lg bg-sky-500/20 px-4 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/30">
+          Set Up 2FA
+        </button>
+      {/if}
+    </div>
+  </div>
+
+  <!-- Household Users (owner only) -->
+  {#if user.role === 'owner'}
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
+        <Users class="h-4 w-4 text-indigo-400" />
+        Household Users
+      </div>
+
+      <div class="mb-4 divide-y divide-slate-800/70 text-sm">
+        {#each household as u}
+          <div class="flex items-center justify-between py-2.5">
+            <div class="flex items-center gap-2">
+              <span class="font-medium text-white">{u.username}</span>
+              <span class="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-slate-300">{u.role}</span>
+              {#if u.totp_enabled}
+                <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">2FA</span>
+              {/if}
+            </div>
+            {#if u.id !== user.id}
+              <button onclick={() => handleDeleteUser(u)} class="rounded p-1 text-slate-500 hover:text-rose-400">
+                <Trash2 class="h-4 w-4" />
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+
+      <form onsubmit={handleAddUser} class="grid gap-2 sm:grid-cols-4">
+        <input required placeholder="Username" bind:value={newUsername} class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+        <input type="password" required minlength="8" placeholder="Password (8+)" bind:value={newUserPass} class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+        <select bind:value={newUserRole} class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+          <option value="member">Member</option>
+          <option value="owner">Owner</option>
+        </select>
+        <button type="submit" class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Add Member</button>
+      </form>
+    </div>
+  {/if}
+
+  <!-- Backups & Exports -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-sm font-semibold text-white">
+        <HardDrive class="h-4 w-4 text-emerald-400" />
+        Backups &amp; Data Export
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a href="/api/v1/export/json" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">
+          <Download class="h-3.5 w-3.5" /> Export JSON
+        </a>
+        <a href="/api/v1/export/transactions.csv" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">
+          <Download class="h-3.5 w-3.5" /> Export CSV
+        </a>
+        {#if engine === 'sqlite'}
+          <button onclick={handleBackupNow} disabled={backingUp} class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60">
+            {backingUp ? 'Backing up...' : 'Backup Now'}
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    {#if engine === 'sqlite'}
+      {#if backups.length === 0}
+        <p class="text-xs text-slate-500">No backups saved yet. Scheduled backups run daily automatically (14-day retention).</p>
+      {:else}
+        <div class="divide-y divide-slate-800/70 text-xs">
+          {#each backups as b}
+            <div class="flex items-center justify-between py-2">
+              <div>
+                <span class="font-mono text-slate-200">{b.name}</span>
+                <span class="ml-2 text-slate-500">{formatBytes(b.size_bytes)}</span>
+              </div>
+              <a href="/api/v1/system/backups/{b.name}/download" class="text-emerald-400 hover:underline">Download</a>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {:else}
+      <p class="text-xs text-slate-400">
+        Running on PostgreSQL — use <code class="rounded bg-slate-800 px-1">pg_dump</code> for binary backups, or use the JSON/CSV exports above.
+      </p>
+    {/if}
+  </div>
+</div>

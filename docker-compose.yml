@@ -1,0 +1,38 @@
+services:
+  money:
+    build: .
+    image: money:local
+    container_name: money
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      APP_ENV: production
+      PORT: "8080"
+      DATA_DIR: /data
+      # Generate a 32-byte hex key with: openssl rand -hex 32
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Optional: trust reverse-proxy auth header (e.g. Remote-User)
+      # AUTH_TRUSTED_HEADER: Remote-User
+      # Optional future PostgreSQL DSN (Phase 5):
+      # DATABASE_URL: postgres://money:money@postgres:5432/money?sslmode=disable
+    volumes:
+      # Named volume preserves distroless nonroot (65532:65532) ownership automatically.
+      # If using a host bind mount (./data:/data), first run: chown -R 65532:65532 ./data
+      - money_data:/data
+
+  # Future PostgreSQL option (Phase 5):
+  # postgres:
+  #   image: postgres:17-alpine
+  #   restart: unless-stopped
+  #   environment:
+  #     POSTGRES_DB: money
+  #     POSTGRES_USER: money
+  #     POSTGRES_PASSWORD: change-me
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  money_data:
+  # postgres_data:

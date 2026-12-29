@@ -1,0 +1,167 @@
+package simplefin
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestClaimAndSync(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/claim":
+			if r.Method != http.MethodPost {
+				t.Fatalf("expected POST /claim, got %s", r.Method)
+			}
+			accessURL := strings.Replace(ts.URL, "http://", "http://user123:secretpass@", 1) + "/simplefin"
+			_, _ = w.Write([]byte(accessURL))
+		case "/simplefin/accounts":
+			u, p, ok := r.BasicAuth()
+			if !ok || u != "user123" || p != "secretpass" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"errors": []string{},
+				"accounts": []map[string]any{
+					{
+						"org":               map[string]string{"name": "Demo Bank"},
+						"id":                "sfin-chk-1",
+						"name":              "Checking",
+						"currency":          "USD",
+						"balance":           "1250.50",
+						"available-balance": "1200.00",
+						"balance-date":      1766793600,
+						"transactions": []map[string]any{
+							{
+								"id":          "tx-1",
+								"posted":      1766707200,
+								"amount":      "-45.25",
+								"description": "Grocery Store",
+								"payee":       "Whole Foods",
+								"pending":     false,
+							},
+							{
+								"id":            "tx-2",
+								"transacted_at": 1766793600,
+								"amount":        "-12.00",
+								"description":   "Coffee Shop",
+								"pending":       true,
+							},
+						},
+					},
+					{
+						"org":      map[string]string{"name": "Demo Broker"},
+						"id":       "sfin-inv-1",
+						"name":     "Taxable Brokerage",
+						"currency": "USD",
+						"balance":  "10000.00",
+						"holdings": []map[string]any{
+							{
+								"id":           "h-1",
+								"symbol":       "VTI",
+								"description":  "Vanguard Total Stock Market ETF",
+								"shares":       "35.5",
+								"market_value": "10000.00",
+								"cost_basis":   "8500.00",
+							},
+						},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	client := NewClient()
+	token := base64.StdEncoding.EncodeToString([]byte(ts.URL + "/claim"))
+	accessURL, err := client.ClaimSetupToken(t.Context(), token)
+	if err != nil {
+		t.Fatalf("ClaimSetupToken: %v", err)
+	}
+	if accessURL.String() != "[REDACTED]" {
+		t.Fatalf("expected redacted accessURL string")
+	}
+
+	batch, err := client.Sync(t.Context(), accessURL.Reveal(), "")
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if batch.NeedsReauth {
+		t.Fatal("unexpected NeedsReauth")
+	}
+	if len(batch.Accounts) != 2 {
+		t.Fatalf("got %d accounts, want 2", len(batch.Accounts))
+	}
+	if batch.Accounts[0].CurrentBalanceCents != 125050 {
+		t.Fatalf("got balance %d, want 125050", batch.Accounts[0].CurrentBalanceCents)
+	}
+	if batch.Accounts[1].Type != "investment" {
+		t.Fatalf("expected investment account, got %s", batch.Accounts[1].Type)
+	}
+	if len(batch.Transactions) != 2 || batch.Transactions[0].AmountCents != -4525 || !batch.Transactions[1].Pending {
+		t.Fatalf("unexpected transactions: %+v", batch.Transactions)
+	}
+	if len(batch.Holdings) != 1 || batch.Holdings[0].QuantityMicros != 35500000 || batch.Holdings[0].MarketValueCents != 1000000 {
+		t.Fatalf("unexpected holdings: %+v", batch.Holdings)
+	}
+}
+
+func TestSync403NeedsReauthAndNoSecretLeak(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer ts.Close()
+
+	client := NewClient()
+	accessURL := strings.Replace(ts.URL, "http://", "http://alice:topsecret@", 1)
+	batch, err := client.Sync(t.Context(), accessURL, "")
+	if err != nil {
+		if strings.Contains(err.Error(), "topsecret") {
+			t.Fatalf("secret leaked in error: %v", err)
+		}
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !batch.NeedsReauth {
+		t.Fatal("expected NeedsReauth=true on 403")
+	}
+
+	// Unreachable host must also never leak embedded credentials.
+	_, err = client.Sync(t.Context(), "http://alice:topsecret@127.0.0.1:1", "")
+	if err == nil {
+		t.Fatal("expected error for unreachable host")
+	}
+	if strings.Contains(err.Error(), "topsecret") {
+		t.Fatalf("secret leaked in connection error: %v", err)
+	}
+}
+
+func TestInferAccountTypeCreditCards(t *testing.T) {
+	cases := []struct {
+		name        string
+		hasHoldings bool
+		wantType    string
+		wantSub     string
+	}{
+		{"American Express Blue Cash Preferred® (2001)", false, "credit", "credit_card"},
+		{"American Express High Yield Savings", false, "depository", "savings"},
+		{"Chase Sapphire Reserve", false, "credit", "credit_card"},
+		{"Citi Double Cash", false, "credit", "credit_card"},
+		{"Capital One Checking", false, "depository", "checking"},
+		{"Vanguard Brokerage", true, "investment", "brokerage"},
+		{"Home Mortgage", false, "loan", "mortgage"},
+	}
+	for _, tc := range cases {
+		gotType, gotSub := inferAccountType(tc.name, tc.hasHoldings)
+		if gotType != tc.wantType || gotSub != tc.wantSub {
+			t.Errorf("inferAccountType(%q, %v) = (%q, %q), want (%q, %q)",
+				tc.name, tc.hasHoldings, gotType, gotSub, tc.wantType, tc.wantSub)
+		}
+	}
+}

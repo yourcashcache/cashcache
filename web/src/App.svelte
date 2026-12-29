@@ -1,0 +1,830 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { registerSW } from 'virtual:pwa-register';
+  import {
+    BarChart3,
+    CalendarClock,
+    ChevronLeft,
+    CreditCard,
+    Eye,
+    EyeOff,
+    LayoutDashboard,
+    LineChart,
+    Link2,
+    LogOut,
+    Monitor,
+    Moon,
+    MoreHorizontal,
+    PieChart,
+    Plus,
+    Receipt,
+    Search,
+    Settings as SettingsIcon,
+    Sparkles,
+    Sun,
+    Target,
+    TrendingUp,
+    Wallet,
+    WifiOff
+  } from 'lucide-svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import QuickAddModal from './components/QuickAddModal.svelte';
+  import ToastStack from './components/ToastStack.svelte';
+  import { api } from './lib/api';
+  import type { User } from './lib/types';
+  import { ui } from './lib/ui.svelte';
+  import Accounts from './views/Accounts.svelte';
+  import Budgets from './views/Budgets.svelte';
+  import Connections from './views/Connections.svelte';
+  import Dashboard from './views/Dashboard.svelte';
+  import Goals from './views/Goals.svelte';
+  import Investments from './views/Investments.svelte';
+  import NetWorth from './views/NetWorth.svelte';
+  import Recurring from './views/Recurring.svelte';
+  import Reports from './views/Reports.svelte';
+  import Rules from './views/Rules.svelte';
+  import Settings from './views/Settings.svelte';
+  import SetupOrLogin from './views/SetupOrLogin.svelte';
+  import Transactions from './views/Transactions.svelte';
+
+  const TAB_TO_PATH: Record<string, string> = {
+    dashboard: '/',
+    budgets: '/budgets',
+    transactions: '/transactions',
+    networth: '/net-worth',
+    reports: '/reports',
+    investments: '/investments',
+    accounts: '/accounts',
+    goals: '/goals',
+    recurring: '/recurring',
+    connections: '/connections',
+    rules: '/rules',
+    settings: '/settings',
+    'more-hub': '/more'
+  };
+
+  const PATH_TO_TAB: Record<string, string> = {
+    '/': 'dashboard',
+    '/dashboard': 'dashboard',
+    '/budgets': 'budgets',
+    '/transactions': 'transactions',
+    '/net-worth': 'networth',
+    '/networth': 'networth',
+    '/reports': 'reports',
+    '/investments': 'investments',
+    '/accounts': 'accounts',
+    '/goals': 'goals',
+    '/recurring': 'recurring',
+    '/connections': 'connections',
+    '/rules': 'rules',
+    '/settings': 'settings',
+    '/more': 'more-hub'
+  };
+
+  const TAB_TITLES: Record<string, string> = {
+    dashboard: 'Money — Dashboard',
+    budgets: 'Money — Budgets',
+    transactions: 'Money — Transactions',
+    networth: 'Money — Net Worth',
+    reports: 'Money — Reports',
+    investments: 'Money — Investments',
+    accounts: 'Money — Accounts',
+    goals: 'Money — Goals & Equity',
+    recurring: 'Money — Recurring',
+    connections: 'Money — Connections',
+    rules: 'Money — Rules & Tags',
+    settings: 'Money — Settings',
+    'more-hub': 'Money — More'
+  };
+
+  const TAB_SHORT_LABELS: Record<string, string> = {
+    dashboard: 'Home',
+    budgets: 'Budgets',
+    transactions: 'Transactions',
+    networth: 'Net Worth',
+    reports: 'Reports',
+    investments: 'Investments',
+    accounts: 'Accounts',
+    goals: 'Goals',
+    recurring: 'Recurring',
+    connections: 'Connections',
+    rules: 'Rules',
+    settings: 'Settings',
+    'more-hub': 'More'
+  };
+
+  function parseLocation(loc: Location) {
+    let p = loc.pathname.replace(/\/+$/, '');
+    if (p === '') p = '/';
+    const tab = p.startsWith('/connect/plaid') ? 'connections' : (PATH_TO_TAB[p] ?? 'dashboard');
+    const qs = new URLSearchParams(loc.search);
+    return {
+      tab,
+      account: tab === 'transactions' ? (qs.get('account') ?? '') : '',
+      category: tab === 'transactions' ? (qs.get('category') ?? '') : '',
+      month: tab === 'transactions' ? (qs.get('month') ?? '') : '',
+      start: tab === 'transactions' ? (qs.get('start') ?? '') : '',
+      end: tab === 'transactions' ? (qs.get('end') ?? '') : '',
+      search: tab === 'transactions' ? (qs.get('search') ?? '') : ''
+    };
+  }
+
+  const initialRoute = parseLocation(window.location);
+
+  let loadingAuth = $state(true);
+  let initialized = $state(false);
+  let user = $state<User | null>(null);
+  let activeTab = $state(initialRoute.tab);
+  let navIndex = $state(0);
+  let navTrail = $state<Record<number, string>>({
+    0: TAB_SHORT_LABELS[initialRoute.tab] ?? 'Back'
+  });
+  let canGoBack = $derived(navIndex > 0);
+  let backLabel = $derived(navTrail[navIndex - 1] ?? 'Back');
+  let offline = $state(false);
+  let needRefresh = $state(false);
+  let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
+
+  let txnInitAcc = $state(initialRoute.account);
+  let txnInitCat = $state(initialRoute.category);
+  let txnInitMonth = $state(initialRoute.month);
+  let txnInitStart = $state(initialRoute.start);
+  let txnInitEnd = $state(initialRoute.end);
+  let txnInitSearch = $state(initialRoute.search);
+  let txnRouteKey = $state(0);
+  let rulePrefill = $state('');
+
+  function navigate(tab: string, opts?: { replace?: boolean; query?: Record<string, string> }) {
+    const resolvedTab = tab === 'more' ? 'more-hub' : (TAB_TO_PATH[tab] ? tab : 'dashboard');
+    const basePath = TAB_TO_PATH[resolvedTab] ?? '/';
+    const qs = new URLSearchParams();
+    if (opts?.query) {
+      for (const [k, v] of Object.entries(opts.query)) {
+        if (v) qs.set(k, v);
+      }
+    }
+    const search = qs.toString() ? `?${qs.toString()}` : '';
+    const nextURL = `${basePath}${search}`;
+
+    activeTab = resolvedTab;
+    document.title = TAB_TITLES[resolvedTab] ?? 'Money';
+
+    if (resolvedTab === 'transactions') {
+      txnInitAcc = opts?.query?.account ?? '';
+      txnInitCat = opts?.query?.category ?? '';
+      txnInitMonth = opts?.query?.month ?? '';
+      txnInitStart = opts?.query?.start ?? '';
+      txnInitEnd = opts?.query?.end ?? '';
+      txnInitSearch = opts?.query?.search ?? '';
+      txnRouteKey++;
+    }
+
+    const currentURL = `${window.location.pathname}${window.location.search}`;
+    if (opts?.replace) {
+      navTrail = { ...navTrail, [navIndex]: TAB_SHORT_LABELS[resolvedTab] ?? 'Back' };
+      window.history.replaceState({ tab: resolvedTab, navIndex }, '', nextURL);
+    } else if (nextURL !== currentURL) {
+      const nextIdx = navIndex + 1;
+      navIndex = nextIdx;
+      navTrail = { ...navTrail, [nextIdx]: TAB_SHORT_LABELS[resolvedTab] ?? 'Back' };
+      window.history.pushState({ tab: resolvedTab, navIndex: nextIdx }, '', nextURL);
+    }
+  }
+
+  function goBack() {
+    if (canGoBack) {
+      window.history.back();
+    }
+  }
+
+  const mobileNavItems = [
+    { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+    { id: 'budgets', label: 'Budgets', icon: PieChart },
+    { id: 'transactions', label: 'Ledger', icon: Receipt },
+    { id: 'networth', label: 'Net Worth', icon: LineChart },
+    { id: 'more-hub', label: 'More', icon: MoreHorizontal }
+  ];
+
+  const desktopNavGroups = [
+    {
+      label: 'Overview',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'networth', label: 'Net Worth', icon: LineChart },
+        { id: 'reports', label: 'Reports', icon: BarChart3 }
+      ]
+    },
+    {
+      label: 'Day-to-Day',
+      items: [
+        { id: 'budgets', label: 'Budgets', icon: PieChart },
+        { id: 'transactions', label: 'Transactions', icon: Receipt },
+        { id: 'recurring', label: 'Recurring', icon: CalendarClock }
+      ]
+    },
+    {
+      label: 'Wealth',
+      items: [
+        { id: 'accounts', label: 'Accounts', icon: CreditCard },
+        { id: 'investments', label: 'Investments', icon: TrendingUp },
+        { id: 'goals', label: 'Goals & Equity', icon: Target }
+      ]
+    },
+    {
+      label: 'System',
+      items: [
+        { id: 'connections', label: 'Connections', icon: Link2 },
+        { id: 'rules', label: 'Rules & Tags', icon: Sparkles },
+        { id: 'settings', label: 'Settings', icon: SettingsIcon }
+      ]
+    }
+  ];
+
+  async function refreshBadges() {
+    try {
+      const d = await api.dashboard();
+      ui.setBadges({
+        uncategorized: d.uncategorized_count,
+        unhealthyConnections: d.unhealthy_connections
+      });
+    } catch {
+      // ignore badge fetch errors
+    }
+  }
+
+  async function checkAuth() {
+    loadingAuth = true;
+    try {
+      const status = await api.authStatus();
+      initialized = status.initialized;
+      user = status.user;
+      if (user && activeTab !== 'dashboard') {
+        void refreshBadges();
+      }
+    } catch {
+      user = null;
+    } finally {
+      loadingAuth = false;
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await api.logout();
+    } finally {
+      user = null;
+      initialized = true;
+    }
+  }
+
+  onMount(() => {
+    document.title = TAB_TITLES[activeTab] ?? 'Money';
+    offline = !navigator.onLine;
+    const stopTheme = ui.initThemeListener();
+
+    // Seed history.state with navIndex so in-app Back button tracks depth accurately
+    const initialState = window.history.state as { navIndex?: number } | null;
+    if (typeof initialState?.navIndex === 'number' && initialState.navIndex >= 0) {
+      navIndex = initialState.navIndex;
+    } else {
+      window.history.replaceState(
+        { ...(initialState ?? {}), tab: activeTab, navIndex },
+        '',
+        `${window.location.pathname}${window.location.search}${window.location.hash}`
+      );
+    }
+    navTrail = { ...navTrail, [navIndex]: TAB_SHORT_LABELS[activeTab] ?? 'Back' };
+    let swReg: ServiceWorkerRegistration | undefined;
+    let lastUpdateCheck = 0;
+
+    const checkSWUpdate = () => {
+      if (!swReg || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastUpdateCheck < 15_000) return;
+      lastUpdateCheck = now;
+      void swReg.update().catch(() => {});
+    };
+
+    const onOnline = () => {
+      offline = false;
+      checkSWUpdate();
+    };
+    const onOffline = () => (offline = true);
+    const onFocus = () => checkSWUpdate();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkSWUpdate();
+    };
+    const onPopState = (e: PopStateEvent) => {
+      const next = parseLocation(window.location);
+      const st = e.state as { navIndex?: number } | null;
+      if (typeof st?.navIndex === 'number' && st.navIndex >= 0) {
+        navIndex = st.navIndex;
+      } else {
+        navIndex = Math.max(0, navIndex - 1);
+      }
+      navTrail = { ...navTrail, [navIndex]: TAB_SHORT_LABELS[next.tab] ?? 'Back' };
+      activeTab = next.tab;
+      document.title = TAB_TITLES[next.tab] ?? 'Money';
+      if (next.tab === 'transactions') {
+        txnInitAcc = next.account;
+        txnInitCat = next.category;
+        txnInitMonth = next.month;
+        txnInitStart = next.start;
+        txnInitEnd = next.end;
+        txnInitSearch = next.search;
+        txnRouteKey++;
+      }
+    };
+    const onSWMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'NAVIGATE' && typeof event.data.url === 'string') {
+        try {
+          const parsed = new URL(event.data.url, window.location.origin);
+          const nextURL = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+          const nextLoc = parseLocation({ pathname: parsed.pathname, search: parsed.search } as Location);
+          const nextIdx = navIndex + 1;
+          navIndex = nextIdx;
+          navTrail = { ...navTrail, [nextIdx]: TAB_SHORT_LABELS[nextLoc.tab] ?? 'Back' };
+          window.history.pushState({ tab: nextLoc.tab, navIndex: nextIdx }, '', nextURL);
+          activeTab = nextLoc.tab;
+          document.title = TAB_TITLES[nextLoc.tab] ?? 'Money';
+          if (nextLoc.tab === 'transactions') {
+            txnInitAcc = nextLoc.account;
+            txnInitCat = nextLoc.category;
+            txnInitMonth = nextLoc.month;
+            txnInitStart = nextLoc.start;
+            txnInitEnd = nextLoc.end;
+            txnInitSearch = nextLoc.search;
+            txnRouteKey++;
+          }
+        } catch {
+          // Ignore malformed navigation message
+        }
+      }
+    };
+    const onKeydown = (e: KeyboardEvent) => {
+      if (!user) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        ui.commandPaletteOpen = !ui.commandPaletteOpen;
+        return;
+      }
+      const el = document.activeElement as HTMLElement | null;
+      const typing =
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          el.isContentEditable);
+      if (!typing && !e.metaKey && !e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        const masked = ui.togglePrivacyMask();
+        ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('keydown', onKeydown);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    navigator.serviceWorker?.addEventListener('message', onSWMessage);
+    const updateTimer = window.setInterval(checkSWUpdate, 5 * 60 * 1000);
+    updateSW = registerSW({
+      onRegisteredSW(_swUrl, registration) {
+        swReg = registration;
+        checkSWUpdate();
+      },
+      onNeedRefresh() {
+        needRefresh = true;
+      }
+    });
+    checkAuth();
+    return () => {
+      stopTheme();
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('keydown', onKeydown);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      navigator.serviceWorker?.removeEventListener('message', onSWMessage);
+      window.clearInterval(updateTimer);
+    };
+  });
+</script>
+
+{#if offline}
+  <div class="sticky top-0 z-50 flex items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
+    <WifiOff class="h-3.5 w-3.5" />
+    Offline — financial data requires connectivity
+  </div>
+{/if}
+
+{#if loadingAuth}
+  <div class="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">
+    Loading...
+  </div>
+{:else if !user}
+  <SetupOrLogin
+    {initialized}
+    onAuthenticated={(u) => {
+      initialized = true;
+      user = u;
+      if (activeTab !== 'dashboard') void refreshBadges();
+    }}
+  />
+{:else}
+  <div class="flex min-h-screen bg-slate-950 text-slate-100">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70 p-3.5 md:flex xl:w-60">
+      <div class="mb-4 flex items-center gap-2.5 px-2">
+        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+          <Wallet class="h-5 w-5" />
+        </div>
+        <div>
+          <div class="text-sm font-semibold text-white">Money</div>
+          <div class="text-[11px] text-slate-500">Personal Finance</div>
+        </div>
+      </div>
+
+      <!-- Sidebar Quick Actions -->
+      <div class="mb-4 flex gap-1.5 px-1">
+        <button
+          type="button"
+          onclick={() => (ui.commandPaletteOpen = true)}
+          class="flex flex-1 items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+          title="Command Palette (⌘K)"
+        >
+          <Search class="h-3.5 w-3.5 shrink-0" />
+          <span class="truncate">Search</span>
+          <kbd class="ml-auto hidden rounded border border-slate-700 px-1 text-[10px] text-slate-500 lg:inline">⌘K</kbd>
+        </button>
+        <button
+          type="button"
+          onclick={() => (ui.quickAddOpen = true)}
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 transition hover:bg-emerald-400"
+          title="Quick Add Transaction"
+          aria-label="Quick Add Transaction"
+        >
+          <Plus class="h-4 w-4" />
+        </button>
+      </div>
+
+      <nav class="flex-1 space-y-4 overflow-y-auto px-1">
+        {#each desktopNavGroups as group}
+          <div>
+            <div class="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              {group.label}
+            </div>
+            <div class="space-y-0.5">
+              {#each group.items as item}
+                <button
+                  onclick={() => navigate(item.id)}
+                  class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition {activeTab === item.id
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'}"
+                >
+                  <item.icon class="h-4 w-4 shrink-0" />
+                  <span class="truncate">{item.label}</span>
+                  {#if item.id === 'transactions' && ui.badges.uncategorized > 0}
+                    <span class="ml-auto rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 tabular-nums">
+                      {ui.badges.uncategorized > 99 ? '99+' : ui.badges.uncategorized}
+                    </span>
+                  {:else if item.id === 'connections' && ui.badges.unhealthyConnections > 0}
+                    <span class="ml-auto h-2 w-2 rounded-full bg-amber-400" title="Connection needs attention"></span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </nav>
+
+      <div class="mt-4 border-t border-slate-800 pt-3">
+        <div class="mb-2 flex items-center justify-between gap-2 px-1">
+          <div class="min-w-0 truncate text-xs text-slate-400">
+            <strong class="text-slate-200">{user.username}</strong>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onclick={() => {
+                const masked = ui.togglePrivacyMask();
+                ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+              }}
+              class="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white {ui.privacyMask ? 'bg-amber-500/15 text-amber-300' : ''}"
+              title={ui.privacyMask ? 'Show Balances (Shift+P)' : 'Hide Balances (Shift+P)'}
+              aria-label="Toggle balance privacy"
+            >
+              {#if ui.privacyMask}
+                <EyeOff class="h-3.5 w-3.5" />
+              {:else}
+                <Eye class="h-3.5 w-3.5" />
+              {/if}
+            </button>
+            <button
+              type="button"
+              onclick={() => {
+                ui.cycleTheme();
+                ui.toast.info(`Theme: ${ui.themeMode}`);
+              }}
+              class="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              title="Theme: {ui.themeMode} (click to cycle)"
+              aria-label="Toggle theme"
+            >
+              {#if ui.themeMode === 'system'}
+                <Monitor class="h-3.5 w-3.5" />
+              {:else if ui.resolvedTheme === 'light'}
+                <Sun class="h-3.5 w-3.5" />
+              {:else}
+                <Moon class="h-3.5 w-3.5" />
+              {/if}
+            </button>
+          </div>
+        </div>
+        <button
+          onclick={handleLogout}
+          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+        >
+          <LogOut class="h-4 w-4" />
+          Sign Out
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="min-w-0 flex-1 overflow-x-clip px-4 pt-0 pb-24 sm:px-6 md:pt-5 lg:px-8 lg:pb-8">
+      <div class="mx-auto max-w-7xl">
+        <!-- Mobile Sticky Frosted Header -->
+        <div class="safe-top-bar sticky top-0 z-30 -mx-4 mb-5 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/85 px-4 pb-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
+          {#if canGoBack}
+            <button
+              type="button"
+              onclick={goBack}
+              class="-ml-1.5 inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-sm font-medium text-emerald-400 active:bg-slate-800/70"
+              aria-label="Go back to {backLabel}"
+            >
+              <ChevronLeft class="h-5 w-5 shrink-0" />
+              <span class="truncate max-w-[140px]">{backLabel}</span>
+            </button>
+          {:else}
+            <div class="flex items-center gap-2">
+              <Wallet class="h-5 w-5 text-emerald-400" />
+              <span class="font-semibold text-white">Money</span>
+            </div>
+          {/if}
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              onclick={() => (ui.commandPaletteOpen = true)}
+              class="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white"
+              aria-label="Search"
+            >
+              <Search class="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onclick={() => {
+                const masked = ui.togglePrivacyMask();
+                ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+              }}
+              class="rounded-lg border border-slate-800 p-1.5 {ui.privacyMask ? 'text-amber-300' : 'text-slate-400'}"
+              aria-label="Toggle privacy mask"
+            >
+              {#if ui.privacyMask}
+                <EyeOff class="h-4 w-4" />
+              {:else}
+                <Eye class="h-4 w-4" />
+              {/if}
+            </button>
+            <button
+              type="button"
+              onclick={() => ui.cycleTheme()}
+              class="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white"
+              aria-label="Cycle theme"
+            >
+              {#if ui.themeMode === 'system'}
+                <Monitor class="h-4 w-4" />
+              {:else if ui.resolvedTheme === 'light'}
+                <Sun class="h-4 w-4" />
+              {:else}
+                <Moon class="h-4 w-4" />
+              {/if}
+            </button>
+            <button
+              type="button"
+              onclick={() => (ui.quickAddOpen = true)}
+              class="rounded-lg bg-emerald-500 p-1.5 text-slate-950"
+              aria-label="Quick add transaction"
+            >
+              <Plus class="h-4 w-4" />
+            </button>
+            <button
+              onclick={handleLogout}
+              class="rounded-lg border border-slate-800 p-1.5 text-slate-400"
+              aria-label="Sign out"
+            >
+              <LogOut class="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {#if canGoBack}
+          <div class="mb-3 hidden md:flex">
+            <button
+              type="button"
+              onclick={goBack}
+              class="-ml-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-slate-800/70 hover:text-emerald-300"
+              aria-label="Go back to {backLabel}"
+            >
+              <ChevronLeft class="h-4 w-4 shrink-0" />
+              <span>Back to {backLabel}</span>
+            </button>
+          </div>
+        {/if}
+
+        {#if activeTab === 'dashboard'}
+          <Dashboard
+            onNavigate={(t) => navigate(t)}
+            onFilterAccount={(accID) => {
+              navigate('transactions', { query: { account: accID } });
+            }}
+            onFilterUncategorized={() => {
+              navigate('transactions', { query: { category: 'uncategorized' } });
+            }}
+          />
+        {:else if activeTab === 'budgets'}
+          <Budgets
+            onFilterTransactions={(catID, month) => {
+              navigate('transactions', { query: { category: catID, month } });
+            }}
+          />
+        {:else if activeTab === 'networth'}
+          <NetWorth />
+        {:else if activeTab === 'reports'}
+          <Reports
+            onFilterCategory={(catID, startDate, endDate) => {
+              navigate('transactions', { query: { category: catID, start: startDate, end: endDate } });
+            }}
+            onFilterMerchant={(merchant, startDate, endDate) => {
+              navigate('transactions', { query: { search: merchant, start: startDate, end: endDate } });
+            }}
+          />
+        {:else if activeTab === 'investments'}
+          <Investments />
+        {:else if activeTab === 'accounts'}
+          <Accounts
+            onFilterAccount={(accID) => {
+              navigate('transactions', { query: { account: accID } });
+            }}
+          />
+        {:else if activeTab === 'goals'}
+          <Goals />
+        {:else if activeTab === 'transactions'}
+          {#key txnRouteKey}
+            <Transactions
+              initialAccountID={txnInitAcc}
+              initialCategoryID={txnInitCat}
+              initialMonth={txnInitMonth}
+              initialStartDate={txnInitStart}
+              initialEndDate={txnInitEnd}
+              initialSearch={txnInitSearch}
+              onClearInitialFilters={() => {
+                txnInitAcc = '';
+                txnInitCat = '';
+                txnInitMonth = '';
+                txnInitStart = '';
+                txnInitEnd = '';
+                txnInitSearch = '';
+              }}
+              onCreateRuleFromTxn={(pattern) => {
+                rulePrefill = pattern;
+                navigate('rules');
+              }}
+            />
+          {/key}
+        {:else if activeTab === 'recurring'}
+          <Recurring />
+        {:else if activeTab === 'connections'}
+          <Connections onNavigate={(t) => navigate(t)} />
+        {:else if activeTab === 'rules'}
+          <Rules prefillPattern={rulePrefill} onClearPrefill={() => (rulePrefill = '')} />
+        {:else if activeTab === 'more-hub'}
+          <div class="space-y-4">
+            <h2 class="text-2xl font-semibold text-white">More</h2>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <button onclick={() => navigate('reports')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <BarChart3 class="h-5 w-5 text-sky-400" />
+                <div>
+                  <div class="font-medium text-white">Reports</div>
+                  <div class="text-xs text-slate-400">Cash flow, savings rate &amp; merchants</div>
+                </div>
+              </button>
+              <button onclick={() => navigate('investments')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <TrendingUp class="h-5 w-5 text-emerald-400" />
+                <div>
+                  <div class="font-medium text-white">Investments</div>
+                  <div class="text-xs text-slate-400">Holdings, allocation &amp; dividends</div>
+                </div>
+              </button>
+              <button onclick={() => navigate('recurring')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <CalendarClock class="h-5 w-5 text-sky-400" />
+                <div>
+                  <div class="font-medium text-white">Recurring</div>
+                  <div class="text-xs text-slate-400">Bills &amp; 90-day projections</div>
+                </div>
+              </button>
+              <button onclick={() => navigate('accounts')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <CreditCard class="h-5 w-5 text-indigo-400" />
+                <div>
+                  <div class="font-medium text-white">Accounts</div>
+                  <div class="text-xs text-slate-400">Balances &amp; snapshots</div>
+                </div>
+              </button>
+              <button onclick={() => navigate('goals')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <Target class="h-5 w-5 text-emerald-400" />
+                <div>
+                  <div class="font-medium text-white">Goals &amp; Equity</div>
+                  <div class="text-xs text-slate-400">Savings targets &amp; mortgage payoff</div>
+                </div>
+              </button>
+              <button onclick={() => navigate('connections')} class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <div class="flex items-center gap-3">
+                  <Link2 class="h-5 w-5 text-cyan-400" />
+                  <div>
+                    <div class="font-medium text-white">Connections</div>
+                    <div class="text-xs text-slate-400">SimpleFIN &amp; Plaid sync</div>
+                  </div>
+                </div>
+                {#if ui.badges.unhealthyConnections > 0}
+                  <span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
+                {/if}
+              </button>
+              <button onclick={() => navigate('rules')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <Sparkles class="h-5 w-5 text-amber-400" />
+                <div>
+                  <div class="font-medium text-white">Rules &amp; Tags</div>
+                  <div class="text-xs text-slate-400">Auto-categorization engine</div>
+                </div>
+              </button>
+              <button onclick={() => navigate('settings')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
+                <SettingsIcon class="h-5 w-5 text-slate-300" />
+                <div>
+                  <div class="font-medium text-white">Settings</div>
+                  <div class="text-xs text-slate-400">Appearance, push, 2FA &amp; backups</div>
+                </div>
+              </button>
+            </div>
+          </div>
+        {:else if activeTab === 'settings'}
+          <Settings {user} onUserUpdate={(u) => (user = u)} />
+        {/if}
+      </div>
+    </main>
+
+    <!-- Mobile Fixed Bottom Navigation -->
+    <nav class="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur md:hidden">
+      <div class="grid grid-cols-5">
+        {#each mobileNavItems as item}
+          <button
+            onclick={() => navigate(item.id)}
+            class="relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition active:scale-95 {activeTab === item.id
+              ? 'text-emerald-400'
+              : 'text-slate-400'}"
+          >
+            <span class="relative rounded-full px-3 py-0.5 {activeTab === item.id ? 'bg-emerald-500/15' : ''}">
+              <item.icon class="h-5 w-5" />
+              {#if item.id === 'transactions' && ui.badges.uncategorized > 0}
+                <span class="absolute top-0 right-1.5 h-2 w-2 rounded-full bg-amber-400"></span>
+              {:else if item.id === 'more-hub' && ui.badges.unhealthyConnections > 0}
+                <span class="absolute top-0 right-1.5 h-2 w-2 rounded-full bg-amber-400"></span>
+              {/if}
+            </span>
+            {item.label}
+          </button>
+        {/each}
+      </div>
+    </nav>
+  </div>
+
+  <CommandPalette onNavigate={(t, q) => navigate(t, q ? { query: q } : undefined)} />
+  <QuickAddModal />
+{/if}
+
+<ToastStack />
+<ConfirmDialog />
+
+{#if needRefresh}
+  <div class="fixed right-4 bottom-20 z-50 flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl md:bottom-4">
+    <span>A new version of Money is available.</span>
+    <button
+      onclick={() => updateSW?.(true)}
+      class="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400"
+    >
+      Reload
+    </button>
+    <button onclick={() => (needRefresh = false)} class="text-slate-400 hover:text-white">Later</button>
+  </div>
+{/if}

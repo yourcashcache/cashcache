@@ -2633,7 +2633,9 @@ func TestWebAuthnPasskeyAndAppLockAPI(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("login/begin status=%d", resp.StatusCode)
 	}
-	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/login/finish", signAssertion(loginOpts.Challenge, loginOpts.RPID))
+	loginAssertion := signAssertion(loginOpts.Challenge, loginOpts.RPID)
+	loginAssertion["response"].(map[string]string)["userHandle"] = "dXNlci1oYW5kbGU"
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/login/finish", loginAssertion)
 	var loggedIn domain.User
 	_ = json.NewDecoder(resp.Body).Decode(&loggedIn)
 	resp.Body.Close()

@@ -412,6 +412,7 @@ type passkeyAssertionRequest struct {
 		ClientDataJSON    string `json:"clientDataJSON"`
 		AuthenticatorData string `json:"authenticatorData"`
 		Signature         string `json:"signature"`
+		UserHandle        string `json:"userHandle"`
 	} `json:"response"`
 }
 

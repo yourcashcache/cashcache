@@ -56,6 +56,12 @@
   let activeChip = $state<'all' | 'uncategorized' | 'pending' | 'month' | '30d'>('all');
   let showFilters = $state(false);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  const PAGE_SIZE = 50;
+  let fetchSeq = 0;
+  let isDesktopTable = $state(
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+  let loadMoreSentinel = $state<HTMLDivElement | null>(null);
   let lastDataVer = ui.dataVersion;
   let lastCatAction = $state<{ txn: Transaction; categoryID: string; categoryName: string } | null>(null);
   let catTxn = $state<Transaction | null>(null);
@@ -236,7 +242,37 @@
     if (!ofxAccountID && accounts.length > 0) ofxAccountID = accounts[0].id;
   }
 
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    isDesktopTable = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => {
+      isDesktopTable = e.matches;
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  });
+
+  $effect(() => {
+    const el = loadMoreSentinel;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !loading && !loadingMore && transactions.length < total) {
+          void loadTxns(true);
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  });
+
   async function loadTxns(append = false) {
+    if (append && (loadingMore || loading || transactions.length >= total)) {
+      return;
+    }
+    const seq = ++fetchSeq;
     const nextOffset = append ? transactions.length : 0;
     const minCents = filterMinAmt.trim() ? String(Math.round(Math.abs(Number(filterMinAmt)) * 100)) : '';
     const maxCents = filterMaxAmt.trim() ? String(Math.round(Math.abs(Number(filterMaxAmt)) * 100)) : '';
@@ -252,7 +288,7 @@
       max_amount_cents: maxCents && Number.isFinite(Number(maxCents)) ? maxCents : '',
       status: filterStatus,
       sort: sortBy,
-      limit: '100',
+      limit: String(PAGE_SIZE),
       offset: String(nextOffset)
     };
     const qs = new URLSearchParams();
@@ -277,15 +313,25 @@
     error = '';
     try {
       const res = await api.listTransactions(params);
-      transactions = append ? [...transactions, ...res.transactions] : res.transactions;
-      if (!append) selectedIDs = [];
+      if (seq !== fetchSeq) return;
+      if (append) {
+        const seen = new Set(transactions.map((t) => t.id));
+        const fresh = res.transactions.filter((t) => !seen.has(t.id));
+        transactions = [...transactions, ...fresh];
+      } else {
+        transactions = res.transactions;
+        selectedIDs = [];
+      }
       total = res.total;
       offset = transactions.length;
     } catch (err) {
+      if (seq !== fetchSeq) return;
       error = err instanceof Error ? err.message : 'Failed to load transactions';
     } finally {
-      loading = false;
-      loadingMore = false;
+      if (seq === fetchSeq) {
+        loading = false;
+        loadingMore = false;
+      }
     }
   }
 
@@ -1015,8 +1061,9 @@
     {:else if transactions.length === 0}
       <div class="p-10 text-center text-sm text-slate-500">No transactions match your filters.</div>
     {:else}
+      {#if !isDesktopTable}
       <!-- Mobile / Tablet Stacked Cards -->
-      <div class="lg:hidden">
+      <div>
         {#if isDateSorted}
           {#each groupedTransactions as group (group.date)}
             <div class="sticky top-[calc(3.25rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur">
@@ -1027,7 +1074,7 @@
             </div>
             <div class="divide-y divide-slate-800/70 px-4">
               {#each group.items as txn (txn.id)}
-                <div class="space-y-2 py-3">
+                <div class="txn-card-row space-y-2 py-3">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0 flex-1">
                       <div class="truncate text-sm font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
@@ -1103,7 +1150,7 @@
         {:else}
           <div class="divide-y divide-slate-800/70 px-4 py-1">
             {#each transactions as txn (txn.id)}
-              <div class="space-y-2 py-3">
+              <div class="txn-card-row space-y-2 py-3">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0 flex-1">
                     <div class="truncate text-sm font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
@@ -1178,8 +1225,9 @@
         {/if}
       </div>
 
+      {:else}
       <!-- Laptop / Desktop Table -->
-      <div class="hidden overflow-x-auto lg:block">
+      <div class="overflow-x-auto">
         <table class="w-full min-w-[860px] text-left text-sm">
           <thead class="border-b border-slate-800 text-xs text-slate-400">
             <tr>
@@ -1195,8 +1243,8 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
-            {#each transactions as txn}
-              <tr class="hover:bg-slate-800/30 {selectedIDs.includes(txn.id) ? 'bg-emerald-500/5' : ''}">
+            {#each transactions as txn (txn.id)}
+              <tr class="txn-table-row hover:bg-slate-800/30 {selectedIDs.includes(txn.id) ? 'bg-emerald-500/5' : ''}">
                 <td class="w-10 py-2.5 pr-2 pl-5">
                   <input type="checkbox" checked={selectedIDs.includes(txn.id)} onchange={() => toggleSelect(txn.id)} aria-label="Select {txn.display_name}" />
                 </td>
@@ -1304,15 +1352,16 @@
           </tbody>
         </table>
       </div>
+      {/if}
 
       {#if transactions.length < total}
-        <div class="flex justify-center border-t border-slate-800 p-4">
+        <div bind:this={loadMoreSentinel} class="flex justify-center border-t border-slate-800 p-4">
           <button
             onclick={() => loadTxns(true)}
             disabled={loadingMore}
             class="rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-60"
           >
-            {loadingMore ? 'Loading...' : `Load More (${transactions.length} of ${total})`}
+            {loadingMore ? 'Loading more...' : `Load More (${transactions.length} of ${total})`}
           </button>
         </div>
       {/if}

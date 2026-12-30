@@ -18,7 +18,7 @@
   import RetirementPlanner from '../components/RetirementPlanner.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { dollarsToCents, formatMoney } from '../lib/format';
+  import { dollarsToCents, formatMoney, trimInput } from '../lib/format';
   import type {
     Account,
     Goal,
@@ -131,28 +131,29 @@
   });
 
   function buildProfile(): MortgageProfile {
-    const num = (s: string, fallback = 0) => {
+    const num = (s: string | number | null | undefined, fallback = 0) => {
+      if (trimInput(s) === '') return fallback;
       const v = Number(s);
       return Number.isFinite(v) && v >= 0 ? v : fallback;
     };
     return {
       account_id: selectedLoanID || 'manual',
       interest_rate_pct: num(simRate, 6.5),
-      monthly_pi_cents: simPayment.trim() ? Math.max(0, dollarsToCents(simPayment)) : 0,
-      monthly_escrow_cents: simEscrow.trim() ? Math.max(0, dollarsToCents(simEscrow)) : 0,
+      monthly_pi_cents: trimInput(simPayment) ? Math.max(0, dollarsToCents(simPayment)) : 0,
+      monthly_escrow_cents: trimInput(simEscrow) ? Math.max(0, dollarsToCents(simEscrow)) : 0,
       remaining_months: Math.max(0, Math.round(num(simRemMonths, 360))),
       original_term_months: 360,
-      origination_date: simOrigDate.trim(),
-      maturity_date: simMatDate.trim(),
-      monthly_pmi_cents: simPMI.trim() ? Math.max(0, dollarsToCents(simPMI)) : 0,
-      extra_monthly_cents: simExtra.trim() ? Math.max(0, dollarsToCents(simExtra)) : 0,
+      origination_date: trimInput(simOrigDate),
+      maturity_date: trimInput(simMatDate),
+      monthly_pmi_cents: trimInput(simPMI) ? Math.max(0, dollarsToCents(simPMI)) : 0,
+      extra_monthly_cents: trimInput(simExtra) ? Math.max(0, dollarsToCents(simExtra)) : 0,
       closing_cost_pct: num(simClosingPct, 2.5),
-      closing_cost_cents: simClosingFlat.trim() ? Math.max(0, dollarsToCents(simClosingFlat)) : 0,
+      closing_cost_cents: trimInput(simClosingFlat) ? Math.max(0, dollarsToCents(simClosingFlat)) : 0,
       stay_years: Math.max(1, Math.min(40, Math.round(num(simStayYears, 7)))),
       expected_invest_return_pct: num(simInvestReturn, 7.0),
       marginal_tax_rate_pct: num(simTaxRate, 0),
-      custom_refi_30_pct: simCustom30.trim() ? num(simCustom30, 0) : 0,
-      custom_refi_15_pct: simCustom15.trim() ? num(simCustom15, 0) : 0
+      custom_refi_30_pct: trimInput(simCustom30) ? num(simCustom30, 0) : 0,
+      custom_refi_15_pct: trimInput(simCustom15) ? num(simCustom15, 0) : 0
     };
   }
 

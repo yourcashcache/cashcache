@@ -3,7 +3,7 @@
   import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { dollarsToCents, formatAccountType, formatMoney, todayISO } from '../lib/format';
+  import { dollarsToCents, formatAccountType, formatMoney, todayISO, trimInput } from '../lib/format';
   import type { Account, MortgageProfile } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -232,25 +232,26 @@
         }
       }
       // Persist mortgage/loan terms when entered for a loan or liability account
-      if ((editType === 'loan' || editType === 'liability') && (editLoanRate.trim() || editLoanPI.trim() || editLoanMatDate.trim() || editLoanOrigDate.trim() || editLoanEscrow.trim())) {
+      if ((editType === 'loan' || editType === 'liability') && (trimInput(editLoanRate) || trimInput(editLoanPI) || trimInput(editLoanMatDate) || trimInput(editLoanOrigDate) || trimInput(editLoanEscrow))) {
         const existing = mortgageProfiles[editAcc.id];
-        const num = (s: string, fallback = 0) => {
+        const num = (s: string | number | null | undefined, fallback = 0) => {
+          if (trimInput(s) === '') return fallback;
           const v = Number(s);
           return Number.isFinite(v) && v >= 0 ? v : fallback;
         };
         const merged: MortgageProfile = {
           account_id: editAcc.id,
           interest_rate_pct: num(editLoanRate, existing?.interest_rate_pct ?? 6.5),
-          monthly_pi_cents: editLoanPI.trim() ? Math.max(0, dollarsToCents(editLoanPI)) : (existing?.monthly_pi_cents ?? 0),
-          monthly_escrow_cents: editLoanEscrow.trim() ? Math.max(0, dollarsToCents(editLoanEscrow)) : 0,
-          remaining_months: editLoanRemMonths.trim() ? Math.max(0, Math.round(num(editLoanRemMonths, 0))) : (existing?.remaining_months ?? 360),
+          monthly_pi_cents: trimInput(editLoanPI) ? Math.max(0, dollarsToCents(editLoanPI)) : (existing?.monthly_pi_cents ?? 0),
+          monthly_escrow_cents: trimInput(editLoanEscrow) ? Math.max(0, dollarsToCents(editLoanEscrow)) : 0,
+          remaining_months: trimInput(editLoanRemMonths) ? Math.max(0, Math.round(num(editLoanRemMonths, 0))) : (existing?.remaining_months ?? 360),
           original_term_months: existing?.original_term_months ?? 360,
-          origination_date: editLoanOrigDate.trim(),
-          maturity_date: editLoanMatDate.trim(),
+          origination_date: trimInput(editLoanOrigDate),
+          maturity_date: trimInput(editLoanMatDate),
           loan_type: existing?.loan_type ?? 'fixed',
           lender_name: existing?.lender_name ?? '',
-          monthly_pmi_cents: editLoanPMI.trim() ? Math.max(0, dollarsToCents(editLoanPMI)) : 0,
-          extra_monthly_cents: editLoanExtra.trim() ? Math.max(0, dollarsToCents(editLoanExtra)) : 0,
+          monthly_pmi_cents: trimInput(editLoanPMI) ? Math.max(0, dollarsToCents(editLoanPMI)) : 0,
+          extra_monthly_cents: trimInput(editLoanExtra) ? Math.max(0, dollarsToCents(editLoanExtra)) : 0,
           closing_cost_pct: existing?.closing_cost_pct ?? 2.5,
           closing_cost_cents: existing?.closing_cost_cents ?? 0,
           stay_years: existing?.stay_years ?? 7,

@@ -27,7 +27,7 @@
     formatZoomedAxisDollars,
     scrollableLegend
   } from '../lib/charts';
-  import { dollarsToCents, formatCompactDollars, formatMoney } from '../lib/format';
+  import { dollarsToCents, formatCompactDollars, formatMoney, trimInput } from '../lib/format';
   import type {
     RetirementChildProfile,
     RetirementContributionStep,
@@ -230,17 +230,18 @@
     }
   }
 
-  function num(s: string, fallback: number, min = -Infinity, max = Infinity): number {
+  function num(s: string | number | null | undefined, fallback: number, min = -Infinity, max = Infinity): number {
+    if (trimInput(s) === '') return fallback;
     const v = Number(s);
     if (!Number.isFinite(v)) return fallback;
     return Math.min(max, Math.max(min, v));
   }
 
-  function cents(s: string): number {
+  function cents(s: string | number | null | undefined): number {
     return Math.max(0, dollarsToCents(s));
   }
 
-  function signedCents(s: string): number {
+  function signedCents(s: string | number | null | undefined): number {
     return dollarsToCents(s);
   }
 
@@ -291,31 +292,31 @@
     const retAge = Math.round(num(fRetireAge, Math.max(curAge, 60), curAge, 95));
     const lifeAge = Math.round(num(fLifeAge, Math.max(retAge + 1, 92), retAge + 1, 110));
     const children: RetirementChildProfile[] = fChildren
-      .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.birth_date.trim()))
+      .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(trimInput(c.birth_date)))
       .map((c) => ({
         id: c.id,
-        name: c.name.trim() || 'Child',
-        birth_date: c.birth_date.trim(),
-        annual_expense_override_cents: c.expense_override.trim() ? cents(c.expense_override) : 0,
+        name: trimInput(c.name) || 'Child',
+        birth_date: trimInput(c.birth_date),
+        annual_expense_override_cents: trimInput(c.expense_override) ? cents(c.expense_override) : 0,
         include_college: c.include_college,
-        annual_college_cents: c.college_cost.trim() ? cents(c.college_cost) : 0
+        annual_college_cents: trimInput(c.college_cost) ? cents(c.college_cost) : 0
       }));
     const milestones: RetirementMilestoneEvent[] = fMilestones
-      .filter((m) => m.age.trim() !== '')
+      .filter((m) => trimInput(m.age) !== '')
       .map((m) => ({
         id: m.id,
-        label: m.label.trim() || 'Milestone',
+        label: trimInput(m.label) || 'Milestone',
         age: Math.round(num(m.age, retAge, 18, 110)),
         amount_cents: signedCents(m.amount)
       }));
 
     return {
-      birth_date: fBirthDate.trim(),
+      birth_date: trimInput(fBirthDate),
       current_age: curAge,
       retirement_age: retAge,
       life_expectancy_age: lifeAge,
       has_partner: fHasPartner,
-      partner_birth_date: fPartnerBirthDate.trim(),
+      partner_birth_date: trimInput(fPartnerBirthDate),
       partner_current_age: Math.round(num(fPartnerAge, curAge, 18, 95)),
       partner_retirement_age: Math.round(num(fPartnerRetireAge, retAge, 18, 95)),
       partner_working: fPartnerWorking,
@@ -325,8 +326,8 @@
       filing_status: fFilingStatus,
       annual_gross_income_cents: cents(fGrossIncome),
       state_tax_rate_pct: num(fStateTax, 5, 0, 60),
-      retirement_state_tax_rate_pct: fRetStateTax.trim() ? num(fRetStateTax, 0, 0, 60) : null,
-      retirement_effective_tax_pct: fRetEffTax.trim() ? num(fRetEffTax, 0, 0, 60) : 0,
+      retirement_state_tax_rate_pct: trimInput(fRetStateTax) ? num(fRetStateTax, 0, 0, 60) : null,
+      retirement_effective_tax_pct: trimInput(fRetEffTax) ? num(fRetEffTax, 0, 0, 60) : 0,
       hsa_eligible: fHSAEligible,
       hsa_coverage: fHSACoverage,
       has_mega_backdoor: fMegaBackdoor,
@@ -1315,7 +1316,7 @@
           </label>
           <input id="ret-dob" type="date" bind:value={fBirthDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
         </div>
-        {#if !fBirthDate.trim()}
+        {#if !trimInput(fBirthDate)}
           <div>
             <label for="ret-cur-age" class="mb-1 block text-xs text-slate-400">Current Age</label>
             <input id="ret-cur-age" type="number" min="18" max="90" bind:value={fCurrentAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />

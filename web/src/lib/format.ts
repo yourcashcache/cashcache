@@ -74,8 +74,16 @@ export function formatDateHeading(isoDate: string): string {
   }).format(d);
 }
 
-export function dollarsToCents(input: string): number {
-  const cleaned = input.replace(/[$,\s]/g, '').trim();
+export function trimInput(v: string | number | null | undefined): string {
+  return v == null ? '' : String(v).trim();
+}
+
+export function dollarsToCents(input: string | number | null | undefined): number {
+  if (input == null) return 0;
+  if (typeof input === 'number') {
+    return Number.isFinite(input) ? Math.round(input * 100) : 0;
+  }
+  const cleaned = String(input).replace(/[$,\s]/g, '').trim();
   if (!cleaned) return 0;
   const neg = cleaned.startsWith('-');
   const absStr = neg ? cleaned.slice(1) : cleaned;

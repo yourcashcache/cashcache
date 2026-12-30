@@ -1932,8 +1932,8 @@ func buildTaxGuidance(
 	hsaTaxSave := int64(0)
 	hsaDetail := "Enable HSA Eligible in Tax & Market settings if enrolled in a qualifying High-Deductible Health Plan (HDHP)."
 	if p.HSAEligible {
-		hsaRem = maxInt64(0, hsaLimit-p.AnnualHSAContribCents)
-		hsaTaxSave = safeInt64(float64(minInt64(hsaLimit, p.AnnualHSAContribCents)) * ((tp.combinedMarginalPct + 7.65) / 100.0))
+		hsaRem = max(0, hsaLimit-p.AnnualHSAContribCents)
+		hsaTaxSave = safeInt64(float64(min(hsaLimit, p.AnnualHSAContribCents)) * ((tp.combinedMarginalPct + 7.65) / 100.0))
 		if p.AnnualHSAContribCents >= hsaLimit {
 			hsaStatus = "complete"
 		} else if p.AnnualHSAContribCents > 0 {
@@ -1960,8 +1960,8 @@ func buildTaxGuidance(
 		Detail:                   hsaDetail,
 	})
 
-	rothPlanned := minInt64(iraLimit, p.AnnualRothContribCents)
-	rothRem := maxInt64(0, iraLimit-rothPlanned)
+	rothPlanned := min(iraLimit, p.AnnualRothContribCents)
+	rothRem := max(0, iraLimit-rothPlanned)
 	rothStatus := "opportunity"
 	if rothPlanned >= iraLimit {
 		rothStatus = "complete"
@@ -1997,8 +1997,8 @@ func buildTaxGuidance(
 		Warning:            proRataWarning,
 	})
 
-	kPlanned := minInt64(k401Limit, p.AnnualPreTaxContribCents)
-	kRem := maxInt64(0, k401Limit-kPlanned)
+	kPlanned := min(k401Limit, p.AnnualPreTaxContribCents)
+	kRem := max(0, k401Limit-kPlanned)
 	kStatus := "opportunity"
 	if kPlanned >= k401Limit {
 		kStatus = "complete"
@@ -2019,7 +2019,7 @@ func buildTaxGuidance(
 		Detail:                   fmt.Sprintf("Each additional $1,000 pre-tax saves ~%s in current combined federal + state tax.", fmtUSD(safeInt64(100_000*(tp.combinedMarginalPct/100.0)))),
 	})
 
-	megaRoom := maxInt64(0, totalSec415-kPlanned-p.AnnualEmployerMatchCents)
+	megaRoom := max(0, totalSec415-kPlanned-p.AnnualEmployerMatchCents)
 	megaStatus := "not_applicable"
 	megaDetail := "Optional: check if your 401(k) allows after-tax contributions plus in-plan Roth conversions (2026 §415(c) cap $72,000/earner excl. catch-up)."
 	if p.HasMegaBackdoor && megaRoom > 0 {
@@ -2413,20 +2413,6 @@ func round4(v float64) float64 {
 		return 0
 	}
 	return math.Round(v*10000) / 10000
-}
-
-func minInt64(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 func fmtUSD(cents int64) string {

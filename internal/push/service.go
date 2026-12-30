@@ -201,15 +201,11 @@ func (s *Service) PublicKey(ctx context.Context) (string, error) {
 // GetPrefs loads a user's notification preferences, falling back to safe defaults.
 func (s *Service) GetPrefs(ctx context.Context, userID string) (domain.NotificationPrefs, error) {
 	def := DefaultPrefs()
-	raw, err := s.store.GetAppSetting(ctx, prefsKeyPrefix+userID)
-	if errors.Is(err, store.ErrNotFound) {
+	p, ok, err := store.LoadSettingJSON(ctx, s.store, prefsKeyPrefix+userID, def)
+	if err != nil {
 		return def, nil
 	}
-	if err != nil {
-		return def, err
-	}
-	p := def
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+	if !ok {
 		return def, nil
 	}
 	return NormalizePrefs(p), nil
@@ -218,11 +214,7 @@ func (s *Service) GetPrefs(ctx context.Context, userID string) (domain.Notificat
 // SavePrefs validates, persists, and returns a user's notification preferences.
 func (s *Service) SavePrefs(ctx context.Context, userID string, p domain.NotificationPrefs) (domain.NotificationPrefs, error) {
 	norm := NormalizePrefs(p)
-	b, err := json.Marshal(norm)
-	if err != nil {
-		return norm, err
-	}
-	if err := s.store.SetAppSetting(ctx, prefsKeyPrefix+userID, string(b)); err != nil {
+	if err := store.SetSettingJSON(ctx, s.store, prefsKeyPrefix+userID, norm); err != nil {
 		return norm, err
 	}
 	return norm, nil

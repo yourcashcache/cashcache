@@ -941,7 +941,6 @@ type TaxLossCandidate struct {
 	CostBasisCents       int64    `json:"cost_basis_cents"`
 	UnrealizedLossCents  int64    `json:"unrealized_loss_cents"`
 	LossPct              float64  `json:"loss_pct"`
-	EstTaxSavings24Cents int64    `json:"est_tax_savings_24_cents"`
 	EffectiveTaxRatePct  float64  `json:"effective_tax_rate_pct"`
 	EstTaxSavingsCents   int64    `json:"est_tax_savings_cents"`
 	HoldingPeriod        string   `json:"holding_period"` // short_term | long_term | mixed | unknown
@@ -1206,9 +1205,8 @@ type PortfolioSummary struct {
 	AllocationTargets            map[string]float64          `json:"allocation_targets"`
 	PortfolioHistory             []DailyBalancePoint         `json:"portfolio_history"`
 	AccountSummaries             []InvestmentAccountSummary  `json:"account_summaries"`
-	MonthlyDividends             []MonthlyAmountPoint        `json:"monthly_dividends"`
-	RecentActivity               []InvestmentTransactionView `json:"recent_activity"`
-	Analytics                    *InvestmentAnalytics        `json:"analytics,omitempty"`
+	MonthlyDividends             []MonthlyAmountPoint       `json:"monthly_dividends"`
+	Analytics                    *InvestmentAnalytics       `json:"analytics,omitempty"`
 }
 
 type Goal struct {

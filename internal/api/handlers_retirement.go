@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"math"
 	"net/http"
 	"strings"
@@ -13,7 +11,6 @@ import (
 	"money/internal/auth"
 	"money/internal/domain"
 	"money/internal/mortgage"
-	"money/internal/providers"
 	"money/internal/retirement"
 	"money/internal/store"
 	"money/internal/taxprofile"
@@ -64,12 +61,7 @@ func (s *Server) handleSaveRetirementProfile(w http.ResponseWriter, r *http.Requ
 	}
 
 	req.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	raw, err := json.Marshal(req)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to encode retirement profile")
-		return
-	}
-	if err := s.store.SetAppSetting(r.Context(), retirementProfileKeyPrefix+user.ID, string(raw)); err != nil {
+	if err := store.SetSettingJSON(r.Context(), s.store, retirementProfileKeyPrefix+user.ID, req); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save retirement profile")
 		return
 	}
@@ -110,11 +102,14 @@ func (s *Server) handleEvaluateRetirement(w http.ResponseWriter, r *http.Request
 
 func (s *Server) loadRetirementProfile(ctx context.Context, userID string, snap retirement.Snapshot) (retirement.Profile, bool) {
 	def := retirement.DefaultProfile(snap)
-	raw, err := s.store.GetAppSetting(ctx, retirementProfileKeyPrefix+userID)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		if err != nil && !errors.Is(err, store.ErrNotFound) && s.logger != nil {
+	p, ok, err := store.LoadSettingJSON(ctx, s.store, retirementProfileKeyPrefix+userID, def)
+	if err != nil {
+		if s.logger != nil {
 			s.logger.Warn("failed loading retirement profile", "error", err)
 		}
+		return def, false
+	}
+	if !ok {
 		if tp, ok := s.loadTaxProfile(ctx, userID); ok {
 			res := taxprofile.Resolve(tp)
 			if res.EffectiveStateRatePct > 0 || tp.StateTaxRateOverridePct != nil {
@@ -124,10 +119,6 @@ func (s *Server) loadRetirementProfile(ctx context.Context, userID string, snap 
 				def.FilingStatus = tp.FilingStatus
 			}
 		}
-		return def, false
-	}
-	p := def
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return def, false
 	}
 	if p.GlideStartYearsBefore <= 0 {
@@ -157,12 +148,12 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 	today := now.Format("2006-01-02")
 
 	var (
-		accounts     []domain.Account
-		accErr       error
-		holdings     []domain.HoldingView
-		rawOverrides string
-		invTxns      []domain.InvestmentTransactionView
-		postedTxns   []domain.Transaction
+		accounts   []domain.Account
+		accErr     error
+		holdings   []domain.HoldingView
+		overrides  map[string]int64
+		invTxns    []domain.InvestmentTransactionView
+		postedTxns []domain.Transaction
 	)
 
 	var wg sync.WaitGroup
@@ -177,7 +168,7 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 	}()
 	go func() {
 		defer wg.Done()
-		rawOverrides, _ = s.store.GetAppSetting(ctx, costBasisOverridesKey)
+		overrides = s.loadCostBasisOverrides(ctx)
 	}()
 	go func() {
 		defer wg.Done()
@@ -193,34 +184,19 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 		return retirement.Snapshot{}, accErr
 	}
 
-	overrides := make(map[string]int64)
-	if rawOverrides != "" {
-		_ = json.Unmarshal([]byte(rawOverrides), &overrides)
-	}
-
 	var snap retirement.Snapshot
 	var realEstateAssets, realEstateLoans int64
 	accBucketByID := make(map[string]string, len(accounts))
-	accOwnByID := make(map[string]float64, len(accounts))
+	accByID := make(map[string]domain.Account, len(accounts))
 	loanAccounts := make([]domain.Account, 0)
-	linkedLoanIDs := make(map[string]bool)
-
-	for _, a := range accounts {
-		if a.Type == "asset" && a.LinkedLiabilityAccountID != nil && *a.LinkedLiabilityAccountID != "" {
-			linkedLoanIDs[*a.LinkedLiabilityAccountID] = true
-		}
-	}
+	_, linkedLoanIDs, _ := collectMortgageAccounts(accounts)
 
 	for _, a := range accounts {
 		if !a.IncludeInNetWorth {
 			continue
 		}
 		eff := a.ApplyOwnership(a.CurrentBalanceCents)
-		ownPct := a.OwnershipPct
-		if ownPct <= 0 || ownPct > 100 {
-			ownPct = 100
-		}
-		accOwnByID[a.ID] = ownPct
+		accByID[a.ID] = a
 
 		subLower := strings.ToLower(a.Subtype)
 		switch a.Type {
@@ -275,23 +251,14 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 	snap.HomeEquityCents = realEstateAssets - realEstateLoans
 
 	// Process holdings for asset-class weights, tax location breakdown, cost basis, and TLH candidates
+	enrichHoldings(holdings, overrides, nil, accByID)
 	assetClassTotals := make(map[string]int64)
 	for _, h := range holdings {
 		if h.MarketValueCents <= 0 {
 			continue
 		}
-		ownPct := accOwnByID[h.AccountID]
-		if ownPct <= 0 {
-			ownPct = 100
-		}
-		mv := int64(math.Round(float64(h.MarketValueCents) * (ownPct / 100.0)))
-
+		mv := h.MarketValueCents
 		cls := h.AssetClass
-		if cls == "" || cls == "unclassified" {
-			if guessed := providers.ClassifyAssetClass(h.Ticker, h.SecurityName, h.SecurityType); guessed != "" && guessed != "unclassified" {
-				cls = guessed
-			}
-		}
 		if cls != "" && cls != "unclassified" {
 			assetClassTotals[cls] += mv
 		}
@@ -317,21 +284,8 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 				snap.TaxableUSEquityCents += mv
 			}
 
-			// Cost basis override > provider > cash par
-			var cb int64
-			hasCB := false
-			ovKey := h.AccountID + ":" + h.SecurityID
-			if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
-				cb = int64(math.Round(float64(ovCents) * (ownPct / 100.0)))
-				hasCB = true
-			} else if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
-				cb = int64(math.Round(float64(*h.CostBasisCents) * (ownPct / 100.0)))
-				hasCB = true
-			} else if isCash {
-				cb = mv
-				hasCB = true
-			}
-			if hasCB {
+			if h.CostBasisCents != nil {
+				cb := *h.CostBasisCents
 				snap.TaxableTrackedMVCents += mv
 				snap.TaxableCostBasisCents += cb
 				gain := mv - cb
@@ -429,10 +383,7 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 		if absBal <= 0 {
 			continue
 		}
-		ownPct := ln.OwnershipPct
-		if ownPct <= 0 || ownPct > 100 {
-			ownPct = 100
-		}
+		ownPct := ln.NormalizedOwnershipPct()
 		scaleOwn := ownPct / 100.0
 		ms := retirement.MortgageSummary{
 			AccountID:        ln.ID,
@@ -456,7 +407,7 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 
 			pmt := prof.MonthlyPICents
 			if pmt <= 0 && prof.InterestRatePct > 0 && remMonths > 0 {
-				pmt = standardAmortPaymentCents(absBal, prof.InterestRatePct, remMonths)
+				pmt = mortgage.MonthlyPayment(absBal, prof.InterestRatePct, remMonths)
 			}
 			effMonths := remMonths
 			if prof.ExtraMonthlyCents > 0 && pmt > 0 {
@@ -488,16 +439,4 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 	}
 
 	return snap, nil
-}
-
-func standardAmortPaymentCents(principalCents int64, annualRatePct float64, months int) int64 {
-	if principalCents <= 0 || months <= 0 {
-		return 0
-	}
-	r := (annualRatePct / 100.0) / 12.0
-	if r <= 0 {
-		return int64(math.Round(float64(principalCents) / float64(months)))
-	}
-	pow := math.Pow(1.0+r, float64(months))
-	return int64(math.Round(float64(principalCents) * (r * pow) / (pow - 1.0)))
 }

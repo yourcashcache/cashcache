@@ -3,7 +3,6 @@ package mortgage
 import (
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -93,15 +92,6 @@ func (s *Service) SetBaseURL(u string) {
 	}
 }
 
-// SetHTTPClient overrides the HTTP client (primarily for tests).
-func (s *Service) SetHTTPClient(c *http.Client) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c != nil {
-		s.client = c
-	}
-}
-
 // GetMarketRates returns cached Freddie Mac PMMS 30Y/15Y and 10Y Treasury rates,
 // refreshing from FRED when the 12-hour cache has expired or forceRefresh is true (respecting a 5-min cooldown).
 // Network I/O runs without holding s.mu to prevent blocking concurrent readers.
@@ -152,27 +142,21 @@ func (s *Service) GetMarketRates(ctx context.Context, forceRefresh bool) (*Marke
 		return nil, fmt.Errorf("fetch market mortgage rates: %w", err)
 	}
 
-	if raw, mErr := json.Marshal(fresh); mErr == nil {
-		if sErr := s.store.SetAppSetting(ctx, marketCacheKey, string(raw)); sErr != nil && s.logger != nil {
-			s.logger.Warn("failed caching mortgage market rates", "error", sErr)
-		}
+	if sErr := store.SetSettingJSON(ctx, s.store, marketCacheKey, fresh); sErr != nil && s.logger != nil {
+		s.logger.Warn("failed caching mortgage market rates", "error", sErr)
 	}
 	return fresh, nil
 }
 
 func (s *Service) loadCachedRates(ctx context.Context) *MarketRates {
-	raw, err := s.store.GetAppSetting(ctx, marketCacheKey)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		if err != nil && !errors.Is(err, store.ErrNotFound) && s.logger != nil {
+	out, ok, err := store.GetSettingJSON[MarketRates](ctx, s.store, marketCacheKey)
+	if err != nil {
+		if s.logger != nil {
 			s.logger.Warn("failed reading cached mortgage market rates", "error", err)
 		}
 		return nil
 	}
-	var out MarketRates
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil
-	}
-	if out.Rate30Y.CurrentPct <= 0 {
+	if !ok || out.Rate30Y.CurrentPct <= 0 {
 		return nil
 	}
 	return &out

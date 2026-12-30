@@ -60,6 +60,33 @@ func (s *Server) ensureUserDEK(ctx context.Context, user *domain.User) (string, 
 	return *wrapped, nil
 }
 
+// verifyAndConsumeTOTP decrypts the user's TOTP secret, validates code, and consumes the time step to prevent replay.
+// Returns (reason, errMsg); empty reason indicates success.
+func (s *Server) verifyAndConsumeTOTP(ctx context.Context, user *domain.User, code string) (reason, errMsg string) {
+	wrappedDEK := ""
+	if user.EncryptedDEK != nil {
+		wrappedDEK = *user.EncryptedDEK
+	}
+	secret, decErr := crypto.DecryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, *user.TOTPSecretEncrypted)
+	step, valid := int64(0), false
+	if decErr == nil {
+		step, valid = auth.VerifyTOTPStep(secret, code, time.Now().UTC())
+	}
+	if !valid {
+		return "bad_totp", "invalid two-factor authentication code"
+	}
+	consumed, cErr := s.store.ConsumeTOTPStep(ctx, user.ID, step)
+	if cErr != nil || !consumed {
+		return "totp_replay", "two-factor code already used — wait for the next code"
+	}
+	return "", ""
+}
+
+func (s *Server) rotateAllUserSessions(ctx context.Context, w http.ResponseWriter, userID string) error {
+	_ = s.auth.InvalidateUserSessions(ctx, userID)
+	return s.auth.CreateSession(ctx, w, userID)
+}
+
 func (s *Server) storePendingTOTP(userID, secret string) {
 	now := time.Now().UTC()
 	s.pendingTOTPMu.Lock()
@@ -294,28 +321,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusTooManyRequests, "too many two-factor attempts, please wait")
 			return
 		}
-		wrappedDEK := ""
-		if user.EncryptedDEK != nil {
-			wrappedDEK = *user.EncryptedDEK
-		}
-		secret, decErr := crypto.DecryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, *user.TOTPSecretEncrypted)
-		step, ok := int64(0), false
-		if decErr == nil {
-			step, ok = auth.VerifyTOTPStep(secret, req.TOTPCode, time.Now().UTC())
-		}
-		if !ok {
-			s.auditLog(r, "auth.login_failed", "user_id", user.ID, "reason", "bad_totp")
+		if reason, errMsg := s.verifyAndConsumeTOTP(r.Context(), user, req.TOTPCode); reason != "" {
+			s.auditLog(r, "auth.login_failed", "user_id", user.ID, "reason", reason)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
-				"error":         "invalid two-factor authentication code",
-				"totp_required": true,
-			})
-			return
-		}
-		consumed, cErr := s.store.ConsumeTOTPStep(r.Context(), user.ID, step)
-		if cErr != nil || !consumed {
-			s.auditLog(r, "auth.login_failed", "user_id", user.ID, "reason", "totp_replay")
-			writeJSON(w, http.StatusUnauthorized, map[string]any{
-				"error":         "two-factor code already used — wait for the next code",
+				"error":         errMsg,
 				"totp_required": true,
 			})
 			return
@@ -462,8 +471,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Revoke ALL sessions in DB and issue a fresh rotated session for the active caller.
-	_ = s.auth.InvalidateUserSessions(r.Context(), user.ID)
-	if err := s.auth.CreateSession(r.Context(), w, user.ID); err != nil {
+	if err := s.rotateAllUserSessions(r.Context(), w, user.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "password updated, but failed creating new session")
 		return
 	}
@@ -555,8 +563,10 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.store.ConsumeTOTPStep(r.Context(), user.ID, step)
 	_, _ = s.takePendingTOTP(user.ID, true)
 	// Revoke all pre-2FA sessions in DB and issue a fresh session for the caller.
-	_ = s.auth.InvalidateUserSessions(r.Context(), user.ID)
-	_ = s.auth.CreateSession(r.Context(), w, user.ID)
+	if err := s.rotateAllUserSessions(r.Context(), w, user.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "two-factor enabled, but failed creating new session")
+		return
+	}
 	s.auditLog(r, "auth.totp_enabled", "user_id", user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": true})
 }
@@ -592,30 +602,18 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "encryption cipher unavailable")
 		return
 	}
-	wrappedDEK := ""
-	if user.EncryptedDEK != nil {
-		wrappedDEK = *user.EncryptedDEK
-	}
-	secret, err := crypto.DecryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, *user.TOTPSecretEncrypted)
-	step, valid := int64(0), false
-	if err == nil {
-		step, valid = auth.VerifyTOTPStep(secret, req.Code, time.Now().UTC())
-	}
-	if !valid {
-		writeError(w, http.StatusBadRequest, "invalid two-factor code")
-		return
-	}
-	consumed, cErr := s.store.ConsumeTOTPStep(r.Context(), user.ID, step)
-	if cErr != nil || !consumed {
-		writeError(w, http.StatusBadRequest, "two-factor code already used — wait for the next code")
+	if reason, errMsg := s.verifyAndConsumeTOTP(r.Context(), user, req.Code); reason != "" {
+		writeError(w, http.StatusBadRequest, errMsg)
 		return
 	}
 	if err := s.store.UpdateUserTOTP(r.Context(), user.ID, nil); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed disabling TOTP")
 		return
 	}
-	_ = s.auth.InvalidateUserSessions(r.Context(), user.ID)
-	_ = s.auth.CreateSession(r.Context(), w, user.ID)
+	if err := s.rotateAllUserSessions(r.Context(), w, user.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "two-factor disabled, but failed creating new session")
+		return
+	}
 	s.auditLog(r, "auth.totp_disabled", "user_id", user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": false})
 }

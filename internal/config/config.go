@@ -42,11 +42,6 @@ type Config struct {
 	BackupRetentionDays    int
 }
 
-// IsProduction reports whether the server is running in production mode.
-func (c Config) IsProduction() bool {
-	return strings.EqualFold(c.AppEnv, "production")
-}
-
 // Load reads environment variables and validates required settings.
 func Load(logger *slog.Logger) (Config, error) {
 	port := envOr("PORT", "8080")

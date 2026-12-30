@@ -716,7 +716,7 @@ func (s *Server) handleReportsAnalytics(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 5. Budget Variance & Month-End Forecast (current UTC month)
-	forecast := s.buildBudgetForecast(ctx, accounts, rules)
+	forecast := s.buildBudgetForecast(ctx, groups, accounts, rules)
 
 	// 6. Financial Health, Runway & FIRE
 	health := buildFinancialHealth(accounts, holdings, curIncome, curExpense, housingCents, rng.months)
@@ -947,7 +947,7 @@ func buildSankeyFlow(
 	return domain.SankeyFlow{Nodes: nodes, Links: links}
 }
 
-func (s *Server) buildBudgetForecast(ctx context.Context, accounts []domain.Account, rules []domain.RecurringRule) domain.BudgetForecastSummary {
+func (s *Server) buildBudgetForecast(ctx context.Context, groups []domain.CategoryGroup, accounts []domain.Account, rules []domain.RecurringRule) domain.BudgetForecastSummary {
 	now := time.Now().UTC()
 	curMonth := now.Format("2006-01")
 	daysInMonth := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
@@ -964,9 +964,12 @@ func (s *Server) buildBudgetForecast(ctx context.Context, accounts []domain.Acco
 		Categories:  make([]domain.BudgetForecastRow, 0),
 	}
 
-	groups, err := s.store.ListGroupsWithCategories(ctx)
-	if err != nil {
-		return out
+	if groups == nil {
+		var err error
+		groups, err = s.store.ListGroupsWithCategories(ctx)
+		if err != nil {
+			return out
+		}
 	}
 	periods, err := s.store.ListBudgetPeriodsUpTo(ctx, curMonth)
 	if err != nil {

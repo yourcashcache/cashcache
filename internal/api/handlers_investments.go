@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -26,6 +25,92 @@ const (
 	costBasisOverridesKey = "holding_cost_basis_overrides_v1"
 )
 
+func (s *Server) loadCostBasisOverrides(ctx context.Context) map[string]int64 {
+	overrides, ok, err := store.GetSettingJSON[map[string]int64](ctx, s.store, costBasisOverridesKey)
+	if err != nil || !ok || overrides == nil {
+		return make(map[string]int64)
+	}
+	return overrides
+}
+
+// enrichHoldings normalizes asset classifications, optionally scales market values and cost basis
+// by account ownership (when accByID is non-nil), resolves cost basis precedence, computes unrealized
+// gains, and optionally attaches expense ratio/annual fee metadata (when expenseOverrides is non-nil).
+// Returns a map of securityID -> newly inferred assetClass for best-effort persistence.
+func enrichHoldings(holdings []domain.HoldingView, overrides map[string]int64, expenseOverrides map[string]float64, accByID map[string]domain.Account) map[string]string {
+	reclassified := make(map[string]string)
+	for i := range holdings {
+		h := &holdings[i]
+		acc, hasAcc := accByID[h.AccountID]
+		scale := func(cents int64) int64 {
+			if !hasAcc {
+				return cents
+			}
+			return acc.ApplyOwnership(cents)
+		}
+
+		if hasAcc {
+			h.MarketValueCents = scale(h.MarketValueCents)
+		}
+
+		// Automatically reclassify previously unclassified securities when smarter rules match.
+		if h.AssetClass == "" || h.AssetClass == "unclassified" {
+			if cls := providers.ClassifyAssetClass(h.Ticker, h.SecurityName, h.SecurityType); cls != "" && cls != "unclassified" {
+				h.AssetClass = cls
+				reclassified[h.SecurityID] = cls
+			}
+		}
+
+		// Cost basis precedence: manual override > provider/manual snapshot > cash par > missing
+		ovKey := h.AccountID + ":" + h.SecurityID
+		if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
+			cb := scale(ovCents)
+			h.CostBasisCents = &cb
+			h.CostBasisSource = "manual_override"
+		} else if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
+			cb := scale(*h.CostBasisCents)
+			h.CostBasisCents = &cb
+			if h.Source == "provider" {
+				h.CostBasisSource = "plaid"
+			} else {
+				h.CostBasisSource = "manual"
+			}
+		} else if h.SecurityType == "cash" || h.AssetClass == "cash" {
+			cb := h.MarketValueCents
+			h.CostBasisCents = &cb
+			h.CostBasisSource = "cash_par"
+		} else {
+			h.CostBasisCents = nil
+			h.CostBasisSource = "missing"
+		}
+
+		if h.CostBasisCents != nil {
+			gain := h.MarketValueCents - *h.CostBasisCents
+			h.UnrealizedGainCents = &gain
+			if *h.CostBasisCents > 0 {
+				pct := math.Round((float64(gain)/float64(*h.CostBasisCents))*1000) / 10
+				h.UnrealizedGainPct = &pct
+			}
+		}
+
+		if expenseOverrides != nil {
+			tickerStr := ""
+			if h.Ticker != nil {
+				tickerStr = strings.ToUpper(strings.TrimSpace(*h.Ticker))
+			}
+			if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, tickerStr, h.SecurityType, h.AssetClass, expenseOverrides); erKnown {
+				v := erPct
+				h.ExpenseRatioPct = &v
+				h.ExpenseRatioSource = erSrc
+				if h.MarketValueCents > 0 {
+					h.AnnualFeeCents = int64(math.Round(float64(h.MarketValueCents) * (erPct / 100.0)))
+				}
+			}
+		}
+	}
+	return reclassified
+}
+
 func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	histRange := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("range")))
@@ -41,9 +126,11 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var totalInvAccounts int64
+	invAccByID := make(map[string]domain.Account)
 	for _, a := range accounts {
 		if a.Type == "investment" {
-			totalInvAccounts += a.CurrentBalanceCents
+			totalInvAccounts += a.ApplyOwnership(a.CurrentBalanceCents)
+			invAccByID[a.ID] = a
 		}
 	}
 
@@ -53,11 +140,9 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	overrides := make(map[string]int64)
-	if rawOv, err := s.store.GetAppSetting(ctx, costBasisOverridesKey); err == nil && rawOv != "" {
-		_ = json.Unmarshal([]byte(rawOv), &overrides)
-	}
+	overrides := s.loadCostBasisOverrides(ctx)
 	expenseOverrides := s.loadExpenseRatioOverrides(ctx)
+	reclassified := enrichHoldings(holdings, overrides, expenseOverrides, invAccByID)
 
 	var totalHoldings, totalTrackedMV, totalCost, totalGain int64
 	var missingCBCount int
@@ -68,69 +153,19 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 	byAssetClass := make(map[string]int64)
 	bySecType := make(map[string]int64)
 	byTaxBucket := make(map[string]int64)
-	reclassified := make(map[string]string)
 
 	for i := range holdings {
 		h := &holdings[i]
-		// Automatically reclassify previously unclassified securities when smarter rules match.
-		if h.AssetClass == "" || h.AssetClass == "unclassified" {
-			if cls := providers.ClassifyAssetClass(h.Ticker, h.SecurityName, h.SecurityType); cls != "" && cls != "unclassified" {
-				h.AssetClass = cls
-				reclassified[h.SecurityID] = cls
-			}
-		}
-
 		if totalHoldings > 0 {
 			h.WeightPct = math.Round((float64(h.MarketValueCents)/float64(totalHoldings))*1000) / 10
 		}
-
-		// Cost basis precedence: manual override > provider/manual snapshot > cash par > missing
-		ovKey := h.AccountID + ":" + h.SecurityID
-		if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
-			cb := ovCents
-			h.CostBasisCents = &cb
-			h.CostBasisSource = "manual_override"
-		} else if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
-			if h.Source == "provider" {
-				h.CostBasisSource = "plaid"
-			} else {
-				h.CostBasisSource = "manual"
-			}
-		} else if h.SecurityType == "cash" || h.AssetClass == "cash" {
-			cb := h.MarketValueCents
-			h.CostBasisCents = &cb
-			h.CostBasisSource = "cash_par"
-		} else {
-			h.CostBasisCents = nil
-			h.CostBasisSource = "missing"
-			if h.MarketValueCents > 100 {
-				missingCBCount++
-			}
+		if h.CostBasisSource == "missing" && h.MarketValueCents > 100 {
+			missingCBCount++
 		}
-
-		tickerStr := ""
-		if h.Ticker != nil {
-			tickerStr = *h.Ticker
-		}
-		if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, tickerStr, h.SecurityType, h.AssetClass, expenseOverrides); erKnown {
-			v := erPct
-			h.ExpenseRatioPct = &v
-			h.ExpenseRatioSource = erSrc
-			if h.MarketValueCents > 0 {
-				h.AnnualFeeCents = int64(math.Round(float64(h.MarketValueCents) * (erPct / 100.0)))
-			}
-		}
-
 		if h.CostBasisCents != nil {
 			totalTrackedMV += h.MarketValueCents
 			totalCost += *h.CostBasisCents
-			gain := h.MarketValueCents - *h.CostBasisCents
-			totalGain += gain
-			h.UnrealizedGainCents = &gain
-			if *h.CostBasisCents > 0 {
-				pct := math.Round((float64(gain)/float64(*h.CostBasisCents))*1000) / 10
-				h.UnrealizedGainPct = &pct
-			}
+			totalGain += h.MarketValueCents - *h.CostBasisCents
 		}
 		byAssetClass[h.AssetClass] += h.MarketValueCents
 		bySecType[h.SecurityType] += h.MarketValueCents
@@ -147,11 +182,6 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load dividend income")
 		return
 	}
-	activity, err := s.store.ListInvestmentTransactions(ctx, 50)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load investment activity")
-		return
-	}
 	now := time.Now().UTC()
 	fifteenMonthsAgo := now.AddDate(0, -15, 0).Format("2006-01-02")
 	prevYearStart := fmt.Sprintf("%04d-01-01", now.Year()-1)
@@ -161,9 +191,9 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 	}
 	allRecentTxns, _ := s.store.ListInvestmentTransactionsSince(ctx, txnSince)
 
-	targets := make(map[string]float64)
-	if rawTargets, err := s.store.GetAppSetting(ctx, allocationTargetsKey); err == nil && rawTargets != "" {
-		_ = json.Unmarshal([]byte(rawTargets), &targets)
+	targets, okTargets, _ := store.GetSettingJSON[map[string]float64](ctx, s.store, allocationTargetsKey)
+	if !okTargets || targets == nil {
+		targets = make(map[string]float64)
 	}
 
 	var tp taxprofile.Profile
@@ -249,7 +279,6 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		PortfolioHistory:             portfolioHistory,
 		AccountSummaries:             accountSummaries,
 		MonthlyDividends:             divs,
-		RecentActivity:               activity,
 		Analytics:                    &analytics,
 	})
 }
@@ -285,10 +314,7 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 
 	s.costBasisMu.Lock()
 	defer s.costBasisMu.Unlock()
-	overrides := make(map[string]int64)
-	if rawOv, err := s.store.GetAppSetting(r.Context(), costBasisOverridesKey); err == nil && rawOv != "" {
-		_ = json.Unmarshal([]byte(rawOv), &overrides)
-	}
+	overrides := s.loadCostBasisOverrides(r.Context())
 	key := req.AccountID + ":" + req.SecurityID
 	if req.CostBasisCents == nil || *req.CostBasisCents == 0 {
 		delete(overrides, key)
@@ -299,12 +325,7 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 		}
 		overrides[key] = *req.CostBasisCents
 	}
-	raw, err := json.Marshal(overrides)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed encoding cost basis overrides")
-		return
-	}
-	if err := s.store.SetAppSetting(r.Context(), costBasisOverridesKey, string(raw)); err != nil {
+	if err := store.SetSettingJSON(r.Context(), s.store, costBasisOverridesKey, overrides); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed saving cost basis override")
 		return
 	}
@@ -312,9 +333,9 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) loadExpenseRatioOverrides(ctx context.Context) map[string]float64 {
-	overrides := make(map[string]float64)
-	if rawOv, err := s.store.GetAppSetting(ctx, expenseRatioOverridesKey); err == nil && rawOv != "" {
-		_ = json.Unmarshal([]byte(rawOv), &overrides)
+	overrides, ok, err := store.GetSettingJSON[map[string]float64](ctx, s.store, expenseRatioOverridesKey)
+	if err != nil || !ok || overrides == nil {
+		return make(map[string]float64)
 	}
 	return overrides
 }
@@ -370,12 +391,7 @@ func (s *Server) handleSetExpenseRatioOverride(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	raw, err := json.Marshal(overrides)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed encoding expense ratio overrides")
-		return
-	}
-	if err := s.store.SetAppSetting(r.Context(), expenseRatioOverridesKey, string(raw)); err != nil {
+	if err := store.SetSettingJSON(r.Context(), s.store, expenseRatioOverridesKey, overrides); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed saving expense ratio override")
 		return
 	}
@@ -513,11 +529,9 @@ func (s *Server) handleGetHoldingDetail(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "failed to load holdings")
 		return
 	}
-	overrides := make(map[string]int64)
-	if rawOv, err := s.store.GetAppSetting(ctx, costBasisOverridesKey); err == nil && rawOv != "" {
-		_ = json.Unmarshal([]byte(rawOv), &overrides)
-	}
+	overrides := s.loadCostBasisOverrides(ctx)
 	expenseOverrides := s.loadExpenseRatioOverrides(ctx)
+	enrichHoldings(holdings, overrides, expenseOverrides, nil)
 
 	var totalPortfolioMV int64
 	matched := make([]domain.HoldingView, 0)
@@ -528,54 +542,10 @@ func (s *Server) handleGetHoldingDetail(w http.ResponseWriter, r *http.Request) 
 		totalPortfolioMV += h.MarketValueCents
 		accBucketByID[h.AccountID] = classifyTaxBucket(h.AccountSubtype)
 
-		if h.AssetClass == "" || h.AssetClass == "unclassified" {
-			if cls := providers.ClassifyAssetClass(h.Ticker, h.SecurityName, h.SecurityType); cls != "" && cls != "unclassified" {
-				h.AssetClass = cls
-			}
-		}
-
-		// Apply cost basis override precedence
-		ovKey := h.AccountID + ":" + h.SecurityID
-		if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
-			cb := ovCents
-			h.CostBasisCents = &cb
-			h.CostBasisSource = "manual_override"
-		} else if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
-			if h.Source == "provider" {
-				h.CostBasisSource = "plaid"
-			} else {
-				h.CostBasisSource = "manual"
-			}
-		} else if h.SecurityType == "cash" || h.AssetClass == "cash" {
-			cb := h.MarketValueCents
-			h.CostBasisCents = &cb
-			h.CostBasisSource = "cash_par"
-		} else {
-			h.CostBasisCents = nil
-			h.CostBasisSource = "missing"
-		}
-		if h.CostBasisCents != nil {
-			gain := h.MarketValueCents - *h.CostBasisCents
-			h.UnrealizedGainCents = &gain
-			if *h.CostBasisCents > 0 {
-				pct := math.Round((float64(gain)/float64(*h.CostBasisCents))*1000) / 10
-				h.UnrealizedGainPct = &pct
-			}
-		}
-
 		hTicker := ""
 		if h.Ticker != nil {
 			hTicker = strings.ToUpper(strings.TrimSpace(*h.Ticker))
 		}
-		if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, hTicker, h.SecurityType, h.AssetClass, expenseOverrides); erKnown {
-			v := erPct
-			h.ExpenseRatioPct = &v
-			h.ExpenseRatioSource = erSrc
-			if h.MarketValueCents > 0 {
-				h.AnnualFeeCents = int64(math.Round(float64(h.MarketValueCents) * (erPct / 100.0)))
-			}
-		}
-
 		if accID != "" && h.AccountID != accID {
 			continue
 		}
@@ -751,14 +721,21 @@ func pluralS(n int) string {
 }
 
 func formatCompactUSD(cents int64) string {
-	d := float64(cents) / 100.0
-	if d >= 1_000_000 {
-		return fmt.Sprintf("$%.2fM", d/1_000_000)
+	neg := cents < 0
+	abs := math.Abs(float64(cents) / 100.0)
+	var s string
+	switch {
+	case abs >= 1_000_000:
+		s = fmt.Sprintf("$%.2fM", abs/1_000_000)
+	case abs >= 1_000:
+		s = fmt.Sprintf("$%.1fk", abs/1_000)
+	default:
+		s = fmt.Sprintf("$%.0f", abs)
 	}
-	if d >= 1_000 {
-		return fmt.Sprintf("$%.1fk", d/1_000)
+	if neg {
+		return "-" + s
 	}
-	return fmt.Sprintf("$%.0f", d)
+	return s
 }
 
 func (s *Server) handleSetAllocationTargets(w http.ResponseWriter, r *http.Request) {
@@ -794,12 +771,7 @@ func (s *Server) handleSetAllocationTargets(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "target percentages cannot exceed 100%")
 		return
 	}
-	raw, err := json.Marshal(clean)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed encoding targets")
-		return
-	}
-	if err := s.store.SetAppSetting(r.Context(), allocationTargetsKey, string(raw)); err != nil {
+	if err := store.SetSettingJSON(r.Context(), s.store, allocationTargetsKey, clean); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed saving targets")
 		return
 	}

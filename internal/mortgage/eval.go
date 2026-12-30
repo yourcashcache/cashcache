@@ -2,8 +2,6 @@ package mortgage
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -137,16 +135,13 @@ func (s *Service) GetProfile(ctx context.Context, accountID string) (Profile, bo
 	if id == "" {
 		id = "manual"
 	}
-	raw, err := s.store.GetAppSetting(ctx, profileKeyPrefix+id)
+	def := DefaultProfile(id)
+	p, ok, err := store.LoadSettingJSON(ctx, s.store, profileKeyPrefix+id, def)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return DefaultProfile(id), false, nil
-		}
-		return DefaultProfile(id), false, err
+		return def, false, nil
 	}
-	p := DefaultProfile(id)
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return DefaultProfile(id), false, nil
+	if !ok {
+		return def, false, nil
 	}
 	p.AccountID = id
 	return p, true, nil
@@ -188,11 +183,7 @@ func (s *Service) SaveProfile(ctx context.Context, accountID string, p Profile) 
 	p.LoanType = strings.ToLower(strings.TrimSpace(p.LoanType))
 	p.LenderName = strings.TrimSpace(p.LenderName)
 	p.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return p, err
-	}
-	if err := s.store.SetAppSetting(ctx, profileKeyPrefix+id, string(raw)); err != nil {
+	if err := store.SetSettingJSON(ctx, s.store, profileKeyPrefix+id, p); err != nil {
 		return p, err
 	}
 	return p, nil
@@ -314,7 +305,7 @@ func SimulateAmortization(balanceCents int64, aprPct float64, monthlyPaymentCent
 // SimulateHorizon computes interest paid and ending balance after horizonMonths.
 func SimulateHorizon(balanceCents int64, aprPct float64, monthlyPaymentCents int64, horizonMonths int) (int64, int64, int, bool) {
 	if balanceCents <= 0 || monthlyPaymentCents <= 0 || horizonMonths <= 0 {
-		return 0, maxInt64(0, balanceCents), 0, false
+		return 0, max(0, balanceCents), 0, false
 	}
 	r := math.Max(0, aprPct/100.0) / 12.0
 	bal := float64(balanceCents)
@@ -356,7 +347,7 @@ func Evaluate(balanceCents, propertyValueCents int64, profile Profile, market *M
 		BalanceCents:           bal,
 		PropertyValueCents:     propVal,
 		CurrentRatePct:         round2(math.Max(0, profile.InterestRatePct)),
-		CurrentMonthlyPMICents: maxInt64(0, profile.MonthlyPMICents),
+		CurrentMonthlyPMICents: max(0, profile.MonthlyPMICents),
 		StayYears:              stayYears,
 		Market:                 market,
 		LoanOwnershipPct:       100,
@@ -480,7 +471,7 @@ func Evaluate(balanceCents, propertyValueCents int64, profile Profile, market *M
 
 	targetStr := ""
 	if eval.TargetRefi30RatePct > 0 {
-		targetStr = fmt.Sprintf(" Watch for 30Y rates near %.2f%% or lower to break even within %d years.", eval.TargetRefi30RatePct, minInt(3, stayYears))
+		targetStr = fmt.Sprintf(" Watch for 30Y rates near %.2f%% or lower to break even within %d years.", eval.TargetRefi30RatePct, min(3, stayYears))
 	}
 
 	if best != nil && best.RateSpreadPct >= 0.65 && best.StayHorizonNetSavingsCents > 0 && best.InterestBreakevenMonths > 0 && best.InterestBreakevenMonths <= stayMonths {
@@ -558,12 +549,12 @@ func buildRefiScenario(
 		newPMI = 0
 	}
 
-	_, newTotalInt, _ := SimulateAmortization(bal, newRatePct, newPI, maxInt(termMonths+12, 600))
+	_, newTotalInt, _ := SimulateAmortization(bal, newRatePct, newPI, max(termMonths+12, 600))
 	curIntStay, _, _, _ := SimulateHorizon(bal, curRatePct, curPI, stayMonths)
 	refiIntStay, refiEndStay, _, _ := SimulateHorizon(bal, newRatePct, newPI, stayMonths)
 
-	curPMIStayMonths := minInt(stayMonths, curMonths)
-	newPMIStayMonths := minInt(stayMonths, termMonths)
+	curPMIStayMonths := min(stayMonths, curMonths)
+	newPMIStayMonths := min(stayMonths, termMonths)
 	curPMIStay := curPMI * int64(curPMIStayMonths)
 	newPMIStay := newPMI * int64(newPMIStayMonths)
 	curPMITotal := curPMI * int64(curMonths)
@@ -613,7 +604,7 @@ func computeInterestBreakevenMonths(
 	if closingCosts <= 0 {
 		return 1
 	}
-	maxM := maxInt(curMonths, newMonths)
+	maxM := max(curMonths, newMonths)
 	if maxM > 600 {
 		maxM = 600
 	}
@@ -653,7 +644,7 @@ func solveTargetRefi30Rate(
 	if curRate <= 0.5 {
 		return 0
 	}
-	targetBE := minInt(36, stayMonths)
+	targetBE := min(36, stayMonths)
 	if targetBE <= 0 {
 		targetBE = 36
 	}
@@ -689,7 +680,7 @@ func evaluatePayoffVsInvest(
 	stayMonths int,
 	profile Profile,
 ) PayoffVsInvest {
-	extra := maxInt64(0, profile.ExtraMonthlyCents)
+	extra := max(0, profile.ExtraMonthlyCents)
 	taxRate := math.Max(0, math.Min(60, profile.MarginalTaxRatePct))
 	effAPR := round2(curRatePct * (1.0 - taxRate/100.0))
 	invReturn := math.Max(0, profile.ExpectedInvestReturnPct)
@@ -702,17 +693,17 @@ func evaluatePayoffVsInvest(
 		accelMonths = baseMonths
 		accelTotalInt = baseTotalInt
 	}
-	monthsSaved := maxInt(0, baseMonths-accelMonths)
-	intSavedFull := maxInt64(0, baseTotalInt-accelTotalInt)
+	monthsSaved := max(0, baseMonths-accelMonths)
+	intSavedFull := max(0, baseTotalInt-accelTotalInt)
 
-	horizonMonths := minInt(stayMonths, baseMonths)
+	horizonMonths := min(stayMonths, baseMonths)
 	if horizonMonths <= 0 {
 		horizonMonths = baseMonths
 	}
 
 	baseIntHorizon, _, _, _ := SimulateHorizon(bal, curRatePct, curPI, horizonMonths)
 	accelIntHorizon, _, _, _ := SimulateHorizon(bal, curRatePct, curPI+extra, horizonMonths)
-	savedHorizonRaw := maxInt64(0, baseIntHorizon-accelIntHorizon)
+	savedHorizonRaw := max(0, baseIntHorizon-accelIntHorizon)
 	// Adjust interest savings for tax deductibility if user specified a marginal tax rate.
 	savedHorizonAfterTax := int64(math.Round(float64(savedHorizonRaw) * (1.0 - taxRate/100.0)))
 	intSavedFullAfterTax := int64(math.Round(float64(intSavedFull) * (1.0 - taxRate/100.0)))
@@ -819,25 +810,4 @@ func absInt64(v int64) int64 {
 		return -v
 	}
 	return v
-}
-
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

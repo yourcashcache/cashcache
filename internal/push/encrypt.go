@@ -197,23 +197,6 @@ func decryptPayload(uaPriv *ecdh.PrivateKey, authSecret, body []byte) ([]byte, e
 	return padded[:end-1], nil
 }
 
-// SendRaw encrypts payload, signs VAPID auth header, and posts to the push service endpoint.
-// On non-2xx responses, respBody contains up to 512 bytes of diagnostic text returned by the push service.
-func SendRaw(
-	ctx context.Context,
-	httpClient *http.Client,
-	keys *VAPIDKeys,
-	endpoint string,
-	p256dh []byte,
-	auth []byte,
-	payload []byte,
-	ttlSeconds int,
-	urgency string,
-	now time.Time,
-) (statusCode int, respBody string, err error) {
-	return sendRawWithOptions(ctx, httpClient, keys, endpoint, p256dh, auth, payload, ttlSeconds, urgency, now, false)
-}
-
 func sendRawWithOptions(
 	ctx context.Context,
 	httpClient *http.Client,

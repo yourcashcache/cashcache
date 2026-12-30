@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"io/fs"
 	"log/slog"
@@ -126,7 +127,7 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 	if s.auth != nil {
 		s.auth.SetLockPrefsLoader(s.loadAppLockPrefs)
 	}
-	s.migrateLegacyPasskeys(defaultContext())
+	s.migrateLegacyPasskeys(context.Background())
 	s.handler = s.buildRouter()
 	return s
 }

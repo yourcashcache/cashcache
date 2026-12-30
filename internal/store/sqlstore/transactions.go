@@ -11,6 +11,17 @@ import (
 	"money/internal/store"
 )
 
+const transactionSelectFrom = `
+		SELECT t.id, t.account_id, a.name, t.external_id, t.pending_external_id,
+		       t.date, t.authorized_date, t.amount_cents, t.currency,
+		       t.merchant_name, t.original_description, t.display_name,
+		       t.category_id, c.name, c.color, t.recurring_rule_id, t.status, t.type, t.transfer_pair_id,
+		       t.notes, t.is_excluded_from_budget, t.is_manual, t.user_modified_at,
+		       t.raw_json, t.created_at, t.updated_at
+		FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		LEFT JOIN categories c ON c.id = t.category_id`
+
 func (s *Store) ListTransactions(ctx context.Context, filter domain.TransactionFilter) ([]domain.Transaction, int, error) {
 	where := []string{"t.status != 'removed'"}
 	args := make([]any, 0)
@@ -94,16 +105,7 @@ func (s *Store) ListTransactions(ctx context.Context, filter domain.TransactionF
 		orderBy = "t.amount_cents ASC, t.date DESC"
 	}
 
-	query := `
-		SELECT t.id, t.account_id, a.name, t.external_id, t.pending_external_id,
-		       t.date, t.authorized_date, t.amount_cents, t.currency,
-		       t.merchant_name, t.original_description, t.display_name,
-		       t.category_id, c.name, c.color, t.recurring_rule_id, t.status, t.type, t.transfer_pair_id,
-		       t.notes, t.is_excluded_from_budget, t.is_manual, t.user_modified_at,
-		       t.raw_json, t.created_at, t.updated_at
-		FROM transactions t
-		JOIN accounts a ON a.id = t.account_id
-		LEFT JOIN categories c ON c.id = t.category_id
+	query := transactionSelectFrom + `
 		WHERE ` + whereSQL + `
 		ORDER BY ` + orderBy + `
 		LIMIT ? OFFSET ?`
@@ -133,16 +135,7 @@ func (s *Store) ListTransactions(ctx context.Context, filter domain.TransactionF
 }
 
 func (s *Store) GetTransaction(ctx context.Context, id string) (*domain.Transaction, error) {
-	row := s.queryRowRead(ctx, `
-		SELECT t.id, t.account_id, a.name, t.external_id, t.pending_external_id,
-		       t.date, t.authorized_date, t.amount_cents, t.currency,
-		       t.merchant_name, t.original_description, t.display_name,
-		       t.category_id, c.name, c.color, t.recurring_rule_id, t.status, t.type, t.transfer_pair_id,
-		       t.notes, t.is_excluded_from_budget, t.is_manual, t.user_modified_at,
-		       t.raw_json, t.created_at, t.updated_at
-		FROM transactions t
-		JOIN accounts a ON a.id = t.account_id
-		LEFT JOIN categories c ON c.id = t.category_id
+	row := s.queryRowRead(ctx, transactionSelectFrom+`
 		WHERE t.id = ?`, id)
 	t, err := scanTransaction(row)
 	if errors.Is(err, sql.ErrNoRows) {

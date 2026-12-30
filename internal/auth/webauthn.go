@@ -48,12 +48,6 @@ const (
 // ErrTooManyChallenges is returned when outstanding WebAuthn challenges hit the cap.
 var ErrTooManyChallenges = errors.New("too many pending authentication challenges")
 
-// PasskeyCredential aliases domain.PasskeyCredential for backward compatibility.
-type PasskeyCredential = domain.PasskeyCredential
-
-// PasskeySummary aliases domain.PasskeySummary for backward compatibility.
-type PasskeySummary = domain.PasskeySummary
-
 // AppLockPrefs stores per-user PWA auto-lock and app-switcher privacy settings.
 type AppLockPrefs struct {
 	Enabled                 bool `json:"enabled"`
@@ -511,7 +505,7 @@ func coseInt(m map[any]any, key int64) (int64, bool) {
 func VerifyWebAuthnAssertion(
 	clientDataJSONB64, authenticatorDataB64, signatureB64,
 	expectedChallenge, expectedRPID, expectedOrigin string,
-	cred PasskeyCredential,
+	cred domain.PasskeyCredential,
 ) (uint32, error) {
 	clientDataRaw, err := verifyClientData(clientDataJSONB64, "webauthn.get", expectedChallenge, expectedOrigin)
 	if err != nil {

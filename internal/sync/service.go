@@ -445,28 +445,11 @@ func (s *Service) SyncConnectionWithOptions(ctx context.Context, connectionID st
 		}
 	}
 
-	catIDByName := make(map[string]string)
-	if groups, err := s.store.ListGroupsWithCategories(ctx); err == nil {
-		for _, g := range groups {
-			for _, c := range g.Categories {
-				catIDByName[strings.ToLower(strings.TrimSpace(c.Name))] = c.ID
-			}
-		}
+	var catIDByName, learnedByMerchant map[string]string
+	if catCtx, err := categorizer.LoadContext(ctx, s.store); err == nil {
+		catIDByName = catCtx.CategoryIDByName
+		learnedByMerchant = catCtx.LearnedByMerchant
 	}
-
-	// Build learned merchant -> category lookup from up to 2000 existing transactions.
-	existingTxns := make([]domain.Transaction, 0, 500)
-	for offset := 0; offset < 2000; offset += 500 {
-		page, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{Limit: 500, Offset: offset})
-		if err != nil || len(page) == 0 {
-			break
-		}
-		existingTxns = append(existingTxns, page...)
-		if len(page) < 500 {
-			break
-		}
-	}
-	learnedByMerchant := categorizer.BuildMerchantHistory(existingTxns)
 
 	addedTxnIDs := make([]string, 0)
 	for _, pt := range batch.Transactions {
@@ -639,23 +622,6 @@ func (s *Service) SyncAllPlaidActive(ctx context.Context) error {
 	}
 	for _, c := range conns {
 		if c.Provider != "plaid" || !c.SyncEnabled || c.Status == "needs_reauth" {
-			continue
-		}
-		if _, err := s.SyncConnection(ctx, c.ID); err != nil && !errors.Is(err, ErrSyncInProgress) && !errors.Is(err, ErrSyncPaused) && s.logger != nil {
-			s.logger.Warn("webhook sync failed", "connection_id", c.ID, "error", err)
-		}
-	}
-	return nil
-}
-
-// SyncAllActive immediately syncs all enabled connections that don't require re-authentication (e.g. triggered by webhooks).
-func (s *Service) SyncAllActive(ctx context.Context) error {
-	conns, err := s.store.ListConnections(ctx)
-	if err != nil {
-		return err
-	}
-	for _, c := range conns {
-		if !c.SyncEnabled || c.Status == "needs_reauth" {
 			continue
 		}
 		if _, err := s.SyncConnection(ctx, c.ID); err != nil && !errors.Is(err, ErrSyncInProgress) && !errors.Is(err, ErrSyncPaused) && s.logger != nil {

@@ -2476,7 +2476,7 @@ func TestWebAuthnPasskeyAndAppLockAPI(t *testing.T) {
 			"attestationObject": base64.RawURLEncoding.EncodeToString(att),
 		},
 	})
-	var created auth.PasskeySummary
+	var created domain.PasskeySummary
 	_ = json.NewDecoder(resp.Body).Decode(&created)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated || created.ID == "" || created.Label != "iPhone Face ID" {

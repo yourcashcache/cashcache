@@ -10,8 +10,7 @@ import (
 	"money/internal/store"
 )
 
-func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
-	rows, err := s.queryRead(ctx, `
+const accountSelectFrom = `
 		SELECT a.id, a.connection_id, c.provider,
 		       COALESCE(NULLIF(a.institution_name, ''), c.institution_name),
 		       COALESCE(NULLIF(a.institution_domain, ''), c.institution_domain),
@@ -23,7 +22,10 @@ func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
 		       a.linked_liability_account_id, a.available_balance_cents, a.include_in_net_worth, a.include_in_budget, a.is_hidden,
 		       a.created_at, a.updated_at
 		FROM accounts a
-		LEFT JOIN provider_connections c ON c.id = a.connection_id
+		LEFT JOIN provider_connections c ON c.id = a.connection_id`
+
+func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
+	rows, err := s.queryRead(ctx, accountSelectFrom+`
 		ORDER BY a.type ASC, a.name ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list accounts: %w", err)
@@ -42,19 +44,7 @@ func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
 }
 
 func (s *Store) GetAccount(ctx context.Context, id string) (*domain.Account, error) {
-	row := s.queryRowRead(ctx, `
-		SELECT a.id, a.connection_id, c.provider,
-		       COALESCE(NULLIF(a.institution_name, ''), c.institution_name),
-		       COALESCE(NULLIF(a.institution_domain, ''), c.institution_domain),
-		       COALESCE(NULLIF(a.icon_key, ''), c.icon_key),
-		       COALESCE(NULLIF(a.brand_color, ''), c.brand_color),
-		       a.external_id, a.name, a.custom_name, a.mask, a.type, a.subtype,
-		       a.currency, a.current_balance_cents, a.ownership_pct, a.property_address,
-		       a.valuation_provider, a.valuation_low_cents, a.valuation_high_cents, a.last_valuation_at,
-		       a.linked_liability_account_id, a.available_balance_cents, a.include_in_net_worth, a.include_in_budget, a.is_hidden,
-		       a.created_at, a.updated_at
-		FROM accounts a
-		LEFT JOIN provider_connections c ON c.id = a.connection_id
+	row := s.queryRowRead(ctx, accountSelectFrom+`
 		WHERE a.id = ?`, id)
 	a, err := scanAccount(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -227,10 +217,6 @@ func (s *Store) RecordBalanceSnapshot(ctx context.Context, accountID, snapshotDa
 		CreatedAt:    now,
 	}, nil
 }
-
-type unusedStub struct{}
-
-var _ = unusedStub{}
 
 func (s *Store) RecordPropertyValuation(ctx context.Context, accountID, snapshotDate string, valueCents int64, lowCents, highCents *int64, provider, evaluatedAt string) (*domain.Account, error) {
 	if snapshotDate == "" {

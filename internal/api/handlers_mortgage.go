@@ -141,9 +141,7 @@ func (s *Server) handleEvaluateMortgage(w http.ResponseWriter, r *http.Request) 
 			}
 			if loanAcc != nil {
 				linkedMortgageName = loanAcc.Name
-				if loanAcc.OwnershipPct > 0 {
-					loanOwnPct = loanAcc.OwnershipPct
-				}
+				loanOwnPct = loanAcc.NormalizedOwnershipPct()
 				if balanceCents == 0 {
 					if loanAcc.CurrentBalanceCents < 0 {
 						balanceCents = -loanAcc.CurrentBalanceCents
@@ -152,20 +150,16 @@ func (s *Server) handleEvaluateMortgage(w http.ResponseWriter, r *http.Request) 
 					}
 				}
 			}
-			for _, a := range accounts {
-				if a.Type == "asset" && a.LinkedLiabilityAccountID != nil && *a.LinkedLiabilityAccountID == accountID {
-					linkedPropName = a.Name
-					if a.OwnershipPct > 0 {
-						propOwnPct = a.OwnershipPct
+			_, _, linkedProps := collectMortgageAccounts(accounts)
+			if a, ok := linkedProps[accountID]; ok {
+				linkedPropName = a.Name
+				propOwnPct = a.NormalizedOwnershipPct()
+				if propValCents == 0 {
+					if a.CurrentBalanceCents < 0 {
+						propValCents = -a.CurrentBalanceCents
+					} else {
+						propValCents = a.CurrentBalanceCents
 					}
-					if propValCents == 0 {
-						if a.CurrentBalanceCents < 0 {
-							propValCents = -a.CurrentBalanceCents
-						} else {
-							propValCents = a.CurrentBalanceCents
-						}
-					}
-					break
 				}
 			}
 		}

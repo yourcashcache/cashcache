@@ -24,6 +24,29 @@ func canManageConnection(cur *domain.User, conn *domain.ProviderConnection) bool
 	return conn.OwnerUserID != nil && *conn.OwnerUserID == cur.ID
 }
 
+func (s *Server) loadAuthorizedConnection(w http.ResponseWriter, r *http.Request) (*domain.User, *domain.ProviderConnection, bool) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return nil, nil, false
+	}
+	id := chi.URLParam(r, "id")
+	conn, err := s.store.GetConnection(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "connection not found")
+			return nil, nil, false
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load connection")
+		return nil, nil, false
+	}
+	if !canManageConnection(user, conn) {
+		writeError(w, http.StatusForbidden, "permission denied for this connection")
+		return nil, nil, false
+	}
+	return user, conn, true
+}
+
 func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 	conns, err := s.store.ListConnections(r.Context())
 	if err != nil {
@@ -173,25 +196,11 @@ func (s *Server) handleSyncConnection(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "sync service unavailable")
 		return
 	}
-	user, ok := auth.UserFromContext(r.Context())
+	_, conn, ok := s.loadAuthorizedConnection(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	id := chi.URLParam(r, "id")
-	conn, err := s.store.GetConnection(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "connection not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load connection")
-		return
-	}
-	if !canManageConnection(user, conn) {
-		writeError(w, http.StatusForbidden, "permission denied for this connection")
-		return
-	}
+	id := conn.ID
 	fullHistory := strings.EqualFold(r.URL.Query().Get("full_history"), "true")
 	run, err := s.sync.SyncConnectionWithOptions(r.Context(), id, fullHistory)
 	if err != nil {
@@ -216,25 +225,11 @@ func (s *Server) handleSyncConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSyncRuns(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	_, conn, ok := s.loadAuthorizedConnection(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	id := chi.URLParam(r, "id")
-	conn, err := s.store.GetConnection(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "connection not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load connection")
-		return
-	}
-	if !canManageConnection(user, conn) {
-		writeError(w, http.StatusForbidden, "permission denied for this connection")
-		return
-	}
+	id := conn.ID
 	limit := 20
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 100 {
@@ -250,25 +245,11 @@ func (s *Server) handleListSyncRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	_, existing, ok := s.loadAuthorizedConnection(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	id := chi.URLParam(r, "id")
-	existing, err := s.store.GetConnection(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "connection not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load connection")
-		return
-	}
-	if !canManageConnection(user, existing) {
-		writeError(w, http.StatusForbidden, "permission denied for this connection")
-		return
-	}
+	id := existing.ID
 	var req struct {
 		SyncEnabled *bool `json:"sync_enabled"`
 		DeleteData  bool  `json:"delete_data"`
@@ -280,6 +261,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 
 	ctx := r.Context()
+	var err error
 	var deletedAccounts int
 	if s.sync != nil {
 		deletedAccounts, err = s.sync.SetSyncEnabled(ctx, id, *req.SyncEnabled, req.DeleteData)
@@ -321,25 +303,12 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handlePurgeConnectionData(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	user, existing, ok := s.loadAuthorizedConnection(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	id := chi.URLParam(r, "id")
-	existing, err := s.store.GetConnection(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "connection not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load connection")
-		return
-	}
-	if !canManageConnection(user, existing) {
-		writeError(w, http.StatusForbidden, "permission denied for this connection")
-		return
-	}
+	id := existing.ID
+	var err error
 	var deletedAccounts int
 	if s.sync != nil {
 		deletedAccounts, err = s.sync.PurgeConnectionData(r.Context(), id)
@@ -362,25 +331,11 @@ func (s *Server) handlePurgeConnectionData(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	user, existing, ok := s.loadAuthorizedConnection(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	id := chi.URLParam(r, "id")
-	existing, err := s.store.GetConnection(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "connection not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load connection")
-		return
-	}
-	if !canManageConnection(user, existing) {
-		writeError(w, http.StatusForbidden, "permission denied for this connection")
-		return
-	}
+	id := existing.ID
 	rawDelete := strings.TrimSpace(r.URL.Query().Get("delete_data"))
 	deleteData := strings.EqualFold(rawDelete, "true") || rawDelete == "1"
 	rawRevoke := strings.TrimSpace(r.URL.Query().Get("revoke_provider"))

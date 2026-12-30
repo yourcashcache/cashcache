@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
+
+	"money/internal/domain"
 )
 
 func testCBORHead(major byte, n uint64) []byte {
@@ -178,7 +180,7 @@ func TestWebAuthnRegistrationAndAssertion(t *testing.T) {
 		t.Fatal("expected replayed challenge to fail")
 	}
 
-	cred := PasskeyCredential{
+	cred := domain.PasskeyCredential{
 		ID:           "pk-1",
 		UserID:       "user-1",
 		CredentialID: gotCredID,

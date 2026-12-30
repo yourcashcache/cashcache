@@ -37,8 +37,13 @@ const (
 	webhookMaxAgeSecs = 300
 )
 
-func defaultContext() context.Context {
-	return context.Background()
+func setDownloadHeaders(w http.ResponseWriter, contentType, filename string) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store, private")
+	h.Set("Pragma", "no-cache")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 }
 
 func (s *Server) backupsDir() string {
@@ -143,11 +148,7 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	if user, ok := auth.UserFromContext(r.Context()); ok {
 		s.auditLog(r, "backup.downloaded", "actor_id", user.ID, "file", name)
 	}
-	w.Header().Set("Cache-Control", "no-store, private")
-	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	setDownloadHeaders(w, "application/octet-stream", name)
 	http.ServeFile(w, r, full)
 }
 
@@ -251,11 +252,7 @@ func (s *Server) handleExportJSON(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filename := fmt.Sprintf("money-export-%s.json", domain.TodayISO())
-	w.Header().Set("Cache-Control", "no-store, private")
-	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	setDownloadHeaders(w, "application/json", filename)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(payload)
@@ -272,11 +269,7 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filename := fmt.Sprintf("money-transactions-%s.csv", domain.TodayISO())
-	w.Header().Set("Cache-Control", "no-store, private")
-	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	setDownloadHeaders(w, "text/csv; charset=utf-8", filename)
 
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"Date", "Account", "Description", "Merchant", "Category", "Type", "Status", "Amount", "Currency", "Notes"})

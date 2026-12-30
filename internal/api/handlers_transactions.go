@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -427,38 +428,70 @@ func (s *Server) handleBulkUpdateTransactions(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]int{"updated": updated})
 }
 
-func (s *Server) handleImportCSV(w http.ResponseWriter, r *http.Request) {
+func (s *Server) parseTransactionUpload(w http.ResponseWriter, r *http.Request, fileRequiredMsg string) (accountID string, acc *domain.Account, file multipart.File, cleanup func(), ok bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		writeError(w, http.StatusBadRequest, "failed to parse upload (max 12 MB)")
-		return
+		return "", nil, nil, nil, false
 	}
-	defer func() {
+	removeForm := func() {
 		if r.MultipartForm != nil {
 			_ = r.MultipartForm.RemoveAll()
 		}
-	}()
-	accountID := strings.TrimSpace(r.FormValue("account_id"))
+	}
+	accountID = strings.TrimSpace(r.FormValue("account_id"))
 	if accountID == "" {
+		removeForm()
 		writeError(w, http.StatusBadRequest, "account_id is required")
-		return
+		return "", nil, nil, nil, false
 	}
 	acc, err := s.store.GetAccount(r.Context(), accountID)
 	if err != nil {
+		removeForm()
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusBadRequest, "account not found")
-			return
+			return "", nil, nil, nil, false
 		}
 		writeError(w, http.StatusInternalServerError, "failed to load account")
-		return
+		return "", nil, nil, nil, false
 	}
-
-	file, _, err := r.FormFile("file")
+	file, _, err = r.FormFile("file")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "CSV file is required")
+		removeForm()
+		writeError(w, http.StatusBadRequest, fileRequiredMsg)
+		return "", nil, nil, nil, false
+	}
+	cleanup = func() {
+		_ = file.Close()
+		removeForm()
+	}
+	return accountID, acc, file, cleanup, true
+}
+
+func (s *Server) runPostImportHousekeeping(ctx context.Context, accountID string) {
+	if allRules, err := s.store.ListRules(ctx); err == nil && len(allRules) > 0 {
+		accTxns, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{AccountID: accountID, Limit: 500})
+		if err == nil {
+			for _, t := range accTxns {
+				if t.UserModifiedAt != nil {
+					continue
+				}
+				if actions, ok := rules.Evaluate(allRules, t); ok {
+					_, _ = s.store.ApplyRuleActionsToTransaction(ctx, t.ID, *actions, false)
+				}
+			}
+		}
+	}
+	_, _ = s.store.LinkTransfers(ctx)
+	_, _ = s.store.ReconcileRecurringMatches(ctx, domain.TodayISO(), recurring.NextDate)
+}
+
+func (s *Server) handleImportCSV(w http.ResponseWriter, r *http.Request) {
+	accountID, acc, file, cleanup, ok := s.parseTransactionUpload(w, r, "CSV file is required")
+	if !ok {
 		return
 	}
-	defer file.Close()
+	defer cleanup()
 
 	parseCol := func(key string, def int) int {
 		raw := strings.TrimSpace(r.FormValue(key))
@@ -494,28 +527,16 @@ func (s *Server) handleImportCSV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.enrichImportedTransactions(r.Context(), txns)
-	imported, skipped, err := s.store.BulkInsertIdempotent(r.Context(), txns)
+	ctx := r.Context()
+	s.enrichImportedTransactions(ctx, txns)
+	imported, skipped, err := s.store.BulkInsertIdempotent(ctx, txns)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to import transactions")
 		return
 	}
 
-	// Auto-apply enabled rules to newly imported unmodified transactions.
 	if imported > 0 {
-		if allRules, err := s.store.ListRules(r.Context()); err == nil && len(allRules) > 0 {
-			accTxns, _, err := s.store.ListTransactions(r.Context(), domain.TransactionFilter{AccountID: accountID, Limit: 500})
-			if err == nil {
-				for _, t := range accTxns {
-					if t.UserModifiedAt != nil {
-						continue
-					}
-					if actions, ok := rules.Evaluate(allRules, t); ok {
-						_, _ = s.store.ApplyRuleActionsToTransaction(r.Context(), t.ID, *actions, false)
-					}
-				}
-			}
-		}
+		s.runPostImportHousekeeping(ctx, accountID)
 	}
 
 	writeJSON(w, http.StatusOK, domain.CSVImportResult{
@@ -527,43 +548,16 @@ func (s *Server) handleImportCSV(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleImportOFX(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "failed to parse upload (max 12 MB)")
+	accountID, acc, file, cleanup, ok := s.parseTransactionUpload(w, r, "OFX/QFX file is required")
+	if !ok {
 		return
 	}
-	defer func() {
-		if r.MultipartForm != nil {
-			_ = r.MultipartForm.RemoveAll()
-		}
-	}()
-	accountID := strings.TrimSpace(r.FormValue("account_id"))
-	if accountID == "" {
-		writeError(w, http.StatusBadRequest, "account_id is required")
-		return
-	}
-	ctx := r.Context()
-	acc, err := s.store.GetAccount(ctx, accountID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusBadRequest, "account not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load account")
-		return
-	}
+	defer cleanup()
 
 	updateBalance := true
 	if raw := strings.TrimSpace(r.FormValue("update_balance")); raw != "" {
 		updateBalance = raw != "false" && raw != "0"
 	}
-
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "OFX/QFX file is required")
-		return
-	}
-	defer file.Close()
 
 	stmt, err := ofximport.Parse(file, accountID, acc.Currency)
 	if err != nil {
@@ -571,6 +565,7 @@ func (s *Server) handleImportOFX(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx := r.Context()
 	s.enrichImportedTransactions(ctx, stmt.Transactions)
 	imported, skipped, err := s.store.BulkInsertIdempotent(ctx, stmt.Transactions)
 	if err != nil {
@@ -598,21 +593,7 @@ func (s *Server) handleImportOFX(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if imported > 0 {
-		if allRules, err := s.store.ListRules(ctx); err == nil && len(allRules) > 0 {
-			accTxns, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{AccountID: accountID, Limit: 500})
-			if err == nil {
-				for _, t := range accTxns {
-					if t.UserModifiedAt != nil {
-						continue
-					}
-					if actions, ok := rules.Evaluate(allRules, t); ok {
-						_, _ = s.store.ApplyRuleActionsToTransaction(ctx, t.ID, *actions, false)
-					}
-				}
-			}
-		}
-		_, _ = s.store.LinkTransfers(ctx)
-		_, _ = s.store.ReconcileRecurringMatches(ctx, domain.TodayISO(), recurring.NextDate)
+		s.runPostImportHousekeeping(ctx, accountID)
 	}
 
 	writeJSON(w, http.StatusOK, result)
@@ -622,29 +603,10 @@ func (s *Server) enrichImportedTransactions(ctx context.Context, txns []domain.T
 	if len(txns) == 0 {
 		return
 	}
-	groups, err := s.store.ListGroupsWithCategories(ctx)
+	catCtx, err := categorizer.LoadContext(ctx, s.store)
 	if err != nil {
 		return
 	}
-	catIDByName := make(map[string]string)
-	for _, g := range groups {
-		for _, c := range g.Categories {
-			catIDByName[strings.ToLower(strings.TrimSpace(c.Name))] = c.ID
-		}
-	}
-
-	existingTxns := make([]domain.Transaction, 0, 500)
-	for offset := 0; offset < 2000; offset += 500 {
-		page, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{Limit: 500, Offset: offset})
-		if err != nil || len(page) == 0 {
-			break
-		}
-		existingTxns = append(existingTxns, page...)
-		if len(page) < 500 {
-			break
-		}
-	}
-	learnedByMerchant := categorizer.BuildMerchantHistory(existingTxns)
 
 	for i := range txns {
 		if txns[i].CategoryID != nil {
@@ -659,8 +621,8 @@ func (s *Server) enrichImportedTransactions(ctx context.Context, txns []domain.T
 			txns[i].OriginalDescription,
 			txns[i].AmountCents,
 			"",
-			catIDByName,
-			learnedByMerchant,
+			catCtx.CategoryIDByName,
+			catCtx.LearnedByMerchant,
 		)
 		if cid == nil {
 			continue
@@ -675,29 +637,10 @@ func (s *Server) enrichImportedTransactions(ctx context.Context, txns []domain.T
 func (s *Server) autoCategorizeTransactions(ctx context.Context, accountID string) (scanned, categorized, byRules, byHistory, byHeuristic int, err error) {
 	allRules, _ := s.store.ListRules(ctx)
 
-	catIDByName := make(map[string]string)
-	groups, err := s.store.ListGroupsWithCategories(ctx)
+	catCtx, err := categorizer.LoadContext(ctx, s.store)
 	if err != nil {
 		return 0, 0, 0, 0, 0, err
 	}
-	for _, g := range groups {
-		for _, c := range g.Categories {
-			catIDByName[strings.ToLower(strings.TrimSpace(c.Name))] = c.ID
-		}
-	}
-
-	existingTxns := make([]domain.Transaction, 0, 500)
-	for offset := 0; offset < 2000; offset += 500 {
-		page, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{Limit: 500, Offset: offset})
-		if err != nil || len(page) == 0 {
-			break
-		}
-		existingTxns = append(existingTxns, page...)
-		if len(page) < 500 {
-			break
-		}
-	}
-	learnedByMerchant := categorizer.BuildMerchantHistory(existingTxns)
 
 	// Collect all uncategorized transactions before mutating so OFFSET pagination does not skip rows.
 	uncategorized := make([]domain.Transaction, 0, 200)
@@ -740,7 +683,7 @@ func (s *Server) autoCategorizeTransactions(ctx context.Context, accountID strin
 		if t.MerchantName != nil {
 			merchant = *t.MerchantName
 		}
-		cid, source, hint := categorizer.ResolveCategory(merchant, t.OriginalDescription, t.AmountCents, "", catIDByName, learnedByMerchant)
+		cid, source, hint := categorizer.ResolveCategory(merchant, t.OriginalDescription, t.AmountCents, "", catCtx.CategoryIDByName, catCtx.LearnedByMerchant)
 		if cid == nil {
 			continue
 		}

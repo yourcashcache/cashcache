@@ -2,35 +2,55 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"money/internal/domain"
+	"money/internal/store"
 	"money/internal/taxprofile"
 )
+
+// collectMortgageAccounts identifies linked property-to-loan mappings and returns
+// active mortgage accounts (non-zero loan/liability accounts that are linked to an
+// asset account or whose subtype contains "mortgage").
+func collectMortgageAccounts(accounts []domain.Account) (mortgages []domain.Account, linkedLoanIDs map[string]bool, linkedProps map[string]domain.Account) {
+	linkedLoanIDs = make(map[string]bool)
+	linkedProps = make(map[string]domain.Account)
+	for _, a := range accounts {
+		if a.Type == "asset" && a.LinkedLiabilityAccountID != nil && *a.LinkedLiabilityAccountID != "" {
+			id := *a.LinkedLiabilityAccountID
+			linkedLoanIDs[id] = true
+			if _, exists := linkedProps[id]; !exists {
+				linkedProps[id] = a
+			}
+		}
+	}
+	mortgages = make([]domain.Account, 0)
+	for _, a := range accounts {
+		if (a.Type == "loan" || a.Type == "liability") && a.CurrentBalanceCents != 0 {
+			subLower := strings.ToLower(a.Subtype)
+			if linkedLoanIDs[a.ID] || strings.Contains(subLower, "mortgage") {
+				mortgages = append(mortgages, a)
+			}
+		}
+	}
+	return mortgages, linkedLoanIDs, linkedProps
+}
 
 func (s *Server) buildDashboardMissingInfo(ctx context.Context, userID string, accounts []domain.Account) []domain.MissingInfoItem {
 	items := make([]domain.MissingInfoItem, 0)
 
-	linkedLoanIDs := make(map[string]bool)
-	for _, a := range accounts {
-		if a.Type == "asset" && a.LinkedLiabilityAccountID != nil && *a.LinkedLiabilityAccountID != "" {
-			linkedLoanIDs[*a.LinkedLiabilityAccountID] = true
-		}
+	mortgages, _, _ := collectMortgageAccounts(accounts)
+	loanIDs := make([]string, 0, len(mortgages))
+	for _, m := range mortgages {
+		loanIDs = append(loanIDs, m.ID)
 	}
 
 	hasInv := false
-	loanIDs := make([]string, 0)
 	for _, a := range accounts {
 		if a.Type == "investment" {
 			hasInv = true
-		}
-		if (a.Type == "loan" || a.Type == "liability") && a.CurrentBalanceCents != 0 {
-			subLower := strings.ToLower(a.Subtype)
-			if linkedLoanIDs[a.ID] || strings.Contains(subLower, "mortgage") {
-				loanIDs = append(loanIDs, a.ID)
-			}
+			break
 		}
 	}
 
@@ -54,23 +74,13 @@ func (s *Server) buildDashboardMissingInfo(ctx context.Context, userID string, a
 	// 2. Missing cost basis on non-cash investment holdings (high)
 	if hasInv {
 		if holdings, err := s.store.ListLatestHoldings(ctx); err == nil && len(holdings) > 0 {
-			overrides := make(map[string]int64)
-			if rawOv, err := s.store.GetAppSetting(ctx, costBasisOverridesKey); err == nil && rawOv != "" {
-				_ = json.Unmarshal([]byte(rawOv), &overrides)
-			}
+			overrides := s.loadCostBasisOverrides(ctx)
+			enrichHoldings(holdings, overrides, nil, nil)
 			missingCB := 0
 			for _, h := range holdings {
-				if h.MarketValueCents <= 100 || h.SecurityType == "cash" || h.AssetClass == "cash" {
-					continue
+				if h.MarketValueCents > 100 && h.CostBasisSource == "missing" {
+					missingCB++
 				}
-				ovKey := h.AccountID + ":" + h.SecurityID
-				if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
-					continue
-				}
-				if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
-					continue
-				}
-				missingCB++
 			}
 			if missingCB > 0 {
 				items = append(items, domain.MissingInfoItem{
@@ -113,13 +123,10 @@ func (s *Server) buildDashboardMissingInfo(ctx context.Context, userID string, a
 	// 4. Missing birthday for retirement milestones (low)
 	if hasInv && userID != "" {
 		hasDOB := false
-		if raw, err := s.store.GetAppSetting(ctx, retirementProfileKeyPrefix+userID); err == nil && strings.TrimSpace(raw) != "" {
-			var probe struct {
-				BirthDate string `json:"birth_date"`
-			}
-			if json.Unmarshal([]byte(raw), &probe) == nil && strings.TrimSpace(probe.BirthDate) != "" {
-				hasDOB = true
-			}
+		if probe, ok, err := store.GetSettingJSON[struct {
+			BirthDate string `json:"birth_date"`
+		}](ctx, s.store, retirementProfileKeyPrefix+userID); err == nil && ok && strings.TrimSpace(probe.BirthDate) != "" {
+			hasDOB = true
 		}
 		if !hasDOB {
 			items = append(items, domain.MissingInfoItem{

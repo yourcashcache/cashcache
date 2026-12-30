@@ -94,15 +94,6 @@ func NormalizeDomain(raw string) string {
 	return s
 }
 
-// DomainCacheKey returns the URL-safe database key for a domain icon.
-func DomainCacheKey(domain string) string {
-	norm := NormalizeDomain(domain)
-	if norm == "" {
-		return ""
-	}
-	return "domain_" + norm
-}
-
 // PlaidCacheKey returns the URL-safe database key for a Plaid institution logo.
 func PlaidCacheKey(institutionID string) string {
 	clean := keySafeRe.ReplaceAllString(strings.TrimSpace(institutionID), "_")

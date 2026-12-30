@@ -286,24 +286,15 @@ func (s *Store) UpdateSecurityClassification(ctx context.Context, securityID, as
 	return nil
 }
 
-func (s *Store) ListInvestmentTransactions(ctx context.Context, limit int) ([]domain.InvestmentTransactionView, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	rows, err := s.queryRead(ctx, `
+const investmentTxnSelectFrom = `
 		SELECT it.id, it.account_id, a.name, it.security_id, s.ticker, s.name,
 		       it.date, it.subtype, it.quantity_micros, it.price_micros, it.fees_cents,
 		       it.amount_cents, it.currency, it.description
 		FROM investment_transactions it
 		JOIN accounts a ON a.id = it.account_id
-		LEFT JOIN securities s ON s.id = it.security_id
-		ORDER BY it.date DESC, it.created_at DESC
-		LIMIT ?`, limit)
-	if err != nil {
-		return nil, fmt.Errorf("list investment transactions: %w", err)
-	}
-	defer rows.Close()
+		LEFT JOIN securities s ON s.id = it.security_id`
 
+func scanInvestmentTransactions(rows *sql.Rows) ([]domain.InvestmentTransactionView, error) {
 	out := make([]domain.InvestmentTransactionView, 0)
 	for rows.Next() {
 		var v domain.InvestmentTransactionView
@@ -319,34 +310,29 @@ func (s *Store) ListInvestmentTransactions(ctx context.Context, limit int) ([]do
 	return out, rows.Err()
 }
 
+func (s *Store) ListInvestmentTransactions(ctx context.Context, limit int) ([]domain.InvestmentTransactionView, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.queryRead(ctx, investmentTxnSelectFrom+`
+		ORDER BY it.date DESC, it.created_at DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list investment transactions: %w", err)
+	}
+	defer rows.Close()
+	return scanInvestmentTransactions(rows)
+}
+
 func (s *Store) ListInvestmentTransactionsSince(ctx context.Context, startDate string) ([]domain.InvestmentTransactionView, error) {
-	rows, err := s.queryRead(ctx, `
-		SELECT it.id, it.account_id, a.name, it.security_id, s.ticker, s.name,
-		       it.date, it.subtype, it.quantity_micros, it.price_micros, it.fees_cents,
-		       it.amount_cents, it.currency, it.description
-		FROM investment_transactions it
-		JOIN accounts a ON a.id = it.account_id
-		LEFT JOIN securities s ON s.id = it.security_id
+	rows, err := s.queryRead(ctx, investmentTxnSelectFrom+`
 		WHERE it.date >= ?
 		ORDER BY it.date DESC, it.created_at DESC`, startDate)
 	if err != nil {
 		return nil, fmt.Errorf("list investment transactions since %s: %w", startDate, err)
 	}
 	defer rows.Close()
-
-	out := make([]domain.InvestmentTransactionView, 0)
-	for rows.Next() {
-		var v domain.InvestmentTransactionView
-		if err := rows.Scan(
-			&v.ID, &v.AccountID, &v.AccountName, &v.SecurityID, &v.Ticker, &v.SecurityName,
-			&v.Date, &v.Subtype, &v.QuantityMicros, &v.PriceMicros, &v.FeesCents,
-			&v.AmountCents, &v.Currency, &v.Description,
-		); err != nil {
-			return nil, fmt.Errorf("scan investment transaction: %w", err)
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return scanInvestmentTransactions(rows)
 }
 
 // ListHoldingSnapshots returns daily aggregated holding snapshots for a security/ticker (optionally scoped to account & startDate).
@@ -459,13 +445,7 @@ func (s *Store) ListFilteredInvestmentTransactions(ctx context.Context, filter d
 		args = append(args, sub)
 	}
 
-	query := `
-		SELECT it.id, it.account_id, a.name, it.security_id, s.ticker, s.name,
-		       it.date, it.subtype, it.quantity_micros, it.price_micros, it.fees_cents,
-		       it.amount_cents, it.currency, it.description
-		FROM investment_transactions it
-		JOIN accounts a ON a.id = it.account_id
-		LEFT JOIN securities s ON s.id = it.security_id`
+	query := investmentTxnSelectFrom
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -477,20 +457,7 @@ func (s *Store) ListFilteredInvestmentTransactions(ctx context.Context, filter d
 		return nil, fmt.Errorf("list filtered investment transactions: %w", err)
 	}
 	defer rows.Close()
-
-	out := make([]domain.InvestmentTransactionView, 0)
-	for rows.Next() {
-		var v domain.InvestmentTransactionView
-		if err := rows.Scan(
-			&v.ID, &v.AccountID, &v.AccountName, &v.SecurityID, &v.Ticker, &v.SecurityName,
-			&v.Date, &v.Subtype, &v.QuantityMicros, &v.PriceMicros, &v.FeesCents,
-			&v.AmountCents, &v.Currency, &v.Description,
-		); err != nil {
-			return nil, fmt.Errorf("scan filtered investment transaction: %w", err)
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return scanInvestmentTransactions(rows)
 }
 
 func (s *Store) MonthlyInvestmentIncome(ctx context.Context, months int) ([]domain.MonthlyAmountPoint, error) {

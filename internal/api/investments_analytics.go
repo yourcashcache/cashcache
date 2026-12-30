@@ -890,7 +890,6 @@ func buildInvestmentAnalytics(
 			ws := checkWashSaleRisk(allRecentTxns, accBucketByID, h.SecurityID, ticker, now)
 			effRate := 0.0
 			estSavings := int64(0)
-			estSavings24 := int64(0)
 			var repl []string
 			var guidance []string
 
@@ -902,7 +901,6 @@ func buildInvestmentAnalytics(
 					effRate = resolved.CombinedLTCGPct
 				}
 				estSavings = int64(math.Round(float64(loss) * (effRate / 100.0)))
-				estSavings24 = int64(math.Round(float64(loss) * 0.24))
 				repl = suggestReplacements(ticker, h.AssetClass)
 				guidance = append(guidance, "Disable automatic dividend reinvestment (DRIP) for this ticker across all accounts for 30 days before and after selling.")
 				if ws.Risk {
@@ -928,7 +926,6 @@ func buildInvestmentAnalytics(
 				CostBasisCents:       *h.CostBasisCents,
 				UnrealizedLossCents:  loss,
 				LossPct:              lossPct,
-				EstTaxSavings24Cents: estSavings24,
 				EffectiveTaxRatePct:  effRate,
 				EstTaxSavingsCents:   estSavings,
 				HoldingPeriod:        period,

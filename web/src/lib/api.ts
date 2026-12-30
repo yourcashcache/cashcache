@@ -1,5 +1,6 @@
 import type {
   Account,
+  AppLockPrefs,
   AuthStatus,
   BackupInfo,
   BackupsResponse,
@@ -18,6 +19,8 @@ import type {
   NotificationPrefs,
   NotificationStatusResponse,
   OFXImportResult,
+  PasskeyInfo,
+  PasskeyStatusResponse,
   PortfolioSummary,
   ProjectionSummary,
   ProviderConnection,
@@ -96,6 +99,83 @@ export const api = {
     request<{ totp_enabled: boolean }>('/auth/totp/disable', {
       method: 'POST',
       body: JSON.stringify({ password, code })
+    }),
+
+  passkeyStatus: () => request<PasskeyStatusResponse>('/auth/passkey/status'),
+  updateLockPrefs: (prefs: AppLockPrefs) =>
+    request<AppLockPrefs>('/auth/lock-prefs', {
+      method: 'PUT',
+      body: JSON.stringify(prefs)
+    }),
+  passkeyRegisterBegin: () =>
+    request<{
+      challenge: string;
+      rp: { id: string; name: string };
+      user: { id: string; name: string; displayName: string };
+      pubKeyCredParams: PublicKeyCredentialParameters[];
+      timeout: number;
+      attestation: AttestationConveyancePreference;
+      authenticatorSelection: AuthenticatorSelectionCriteria;
+      excludeCredentials?: { type: 'public-key'; id: string }[];
+    }>('/auth/passkey/register/begin', { method: 'POST', body: JSON.stringify({}) }),
+  passkeyRegisterFinish: (body: {
+    label: string;
+    id: string;
+    rawId: string;
+    response: { clientDataJSON: string; attestationObject: string };
+  }) =>
+    request<PasskeyInfo>('/auth/passkey/register/finish', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  deletePasskey: (id: string) =>
+    request<{ ok: boolean }>(`/auth/passkey/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  passkeyUnlockBegin: () =>
+    request<{
+      challenge: string;
+      rpId: string;
+      timeout: number;
+      userVerification: UserVerificationRequirement;
+      allowCredentials: { type: 'public-key'; id: string }[];
+    }>('/auth/passkey/unlock/begin', { method: 'POST', body: JSON.stringify({}) }),
+  passkeyUnlockFinish: (body: {
+    id: string;
+    rawId: string;
+    response: { clientDataJSON: string; authenticatorData: string; signature: string };
+  }) =>
+    request<{ ok: boolean }>('/auth/passkey/unlock/finish', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  unlockWithPassword: (password: string) =>
+    request<{ ok: boolean }>('/auth/unlock-password', {
+      method: 'POST',
+      body: JSON.stringify({ password })
+    }),
+  passkeyLoginBegin: (username?: string) =>
+    request<{
+      challenge: string;
+      rpId: string;
+      timeout: number;
+      userVerification: UserVerificationRequirement;
+      allowCredentials: { type: 'public-key'; id: string }[];
+    }>('/auth/passkey/login/begin', {
+      method: 'POST',
+      body: JSON.stringify({ username: username ?? '' })
+    }),
+  passkeyLoginFinish: (body: {
+    id: string;
+    rawId: string;
+    response: {
+      clientDataJSON: string;
+      authenticatorData: string;
+      signature: string;
+      userHandle?: string;
+    };
+  }) =>
+    request<User>('/auth/passkey/login/finish', {
+      method: 'POST',
+      body: JSON.stringify(body)
     }),
 
   listUsers: () => request<{ users: User[] }>('/users'),

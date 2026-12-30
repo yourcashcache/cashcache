@@ -12,6 +12,7 @@
     LayoutDashboard,
     LineChart,
     Link2,
+    Lock,
     LogOut,
     Monitor,
     Moon,
@@ -28,12 +29,13 @@
     Wallet,
     WifiOff
   } from 'lucide-svelte';
+  import AppLockScreen from './components/AppLockScreen.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import QuickAddModal from './components/QuickAddModal.svelte';
   import ToastStack from './components/ToastStack.svelte';
   import { api } from './lib/api';
-  import type { User } from './lib/types';
+  import type { AppLockPrefs, User } from './lib/types';
   import { ui } from './lib/ui.svelte';
   import Accounts from './views/Accounts.svelte';
   import Budgets from './views/Budgets.svelte';
@@ -134,10 +136,68 @@
 
   const initialRoute = parseLocation(window.location);
 
+  const LOCK_PREFS_KEY = 'money.lockPrefs';
+  const LOCK_LAST_ACTIVE_KEY = 'money.lastActiveAt';
+  const LOCK_FLAG_KEY = 'money.locked';
+  const LOCK_USER_KEY = 'money.lockUserId';
+  const DEFAULT_LOCK_PREFS: AppLockPrefs = {
+    enabled: false,
+    timeout_minutes: 5,
+    require_on_launch: true,
+    privacy_blur_on_background: true
+  };
+
+  function readCachedLockPrefs(): AppLockPrefs {
+    try {
+      const raw = localStorage.getItem(LOCK_PREFS_KEY);
+      if (!raw) return { ...DEFAULT_LOCK_PREFS };
+      const parsed = JSON.parse(raw) as Partial<AppLockPrefs>;
+      return {
+        enabled: Boolean(parsed.enabled),
+        timeout_minutes: typeof parsed.timeout_minutes === 'number' ? parsed.timeout_minutes : 5,
+        require_on_launch: parsed.require_on_launch !== false,
+        privacy_blur_on_background: parsed.privacy_blur_on_background !== false
+      };
+    } catch {
+      return { ...DEFAULT_LOCK_PREFS };
+    }
+  }
+
+  function readCachedLastActive(): number {
+    try {
+      const v = Number(localStorage.getItem(LOCK_LAST_ACTIVE_KEY));
+      return Number.isFinite(v) && v > 0 ? v : Date.now();
+    } catch {
+      return Date.now();
+    }
+  }
+
+  function shouldLockOnLoad(prefs: AppLockPrefs): boolean {
+    if (!prefs.enabled) return false;
+    try {
+      if (localStorage.getItem(LOCK_FLAG_KEY) === '1') return true;
+      if (prefs.require_on_launch) return true;
+      if (prefs.timeout_minutes === 0) return true;
+      const last = readCachedLastActive();
+      return Date.now() - last >= prefs.timeout_minutes * 60_000;
+    } catch {
+      return true;
+    }
+  }
+
+  const initialLockPrefs = readCachedLockPrefs();
+
   let loadingAuth = $state(true);
   let initialized = $state<boolean | null>(null);
+  let passkeyLoginAvailable = $state(false);
   let authError = $state('');
   let user = $state<User | null>(null);
+  let lockPrefs = $state<AppLockPrefs>(initialLockPrefs);
+  let hasPasskeys = $state(false);
+  let isLocked = $state(shouldLockOnLoad(initialLockPrefs));
+  let privacyShieldActive = $state(false);
+  let lastActiveAt = readCachedLastActive();
+  let lastActiveWriteAt = 0;
   let activeTab = $state(initialRoute.tab);
   let navIndex = $state(0);
   let navTrail = $state<Record<number, string>>({
@@ -261,6 +321,75 @@
     }
   }
 
+  function persistLockPrefs(prefs: AppLockPrefs) {
+    lockPrefs = prefs;
+    try {
+      localStorage.setItem(LOCK_PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function markActive(force = false) {
+    const now = Date.now();
+    lastActiveAt = now;
+    if (!force && now - lastActiveWriteAt < 5000) return;
+    lastActiveWriteAt = now;
+    try {
+      localStorage.setItem(LOCK_LAST_ACTIVE_KEY, String(now));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function lockApp() {
+    profileMenuOpen = null;
+    ui.commandPaletteOpen = false;
+    ui.quickAddOpen = false;
+    isLocked = true;
+    try {
+      localStorage.setItem(LOCK_FLAG_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleUnlocked() {
+    isLocked = false;
+    privacyShieldActive = false;
+    markActive(true);
+    try {
+      localStorage.setItem(LOCK_FLAG_KEY, '0');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async function loadLockSettings(forUser: User, isFreshLogin = false) {
+    let cachedUserId = '';
+    try {
+      cachedUserId = localStorage.getItem(LOCK_USER_KEY) ?? '';
+      localStorage.setItem(LOCK_USER_KEY, forUser.id);
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const res = await api.passkeyStatus();
+      hasPasskeys = res.has_passkeys;
+      persistLockPrefs(res.lock_prefs);
+      if (res.has_passkeys) passkeyLoginAvailable = true;
+      if (isFreshLogin || !res.lock_prefs.enabled) {
+        handleUnlocked();
+      } else if (cachedUserId !== forUser.id && shouldLockOnLoad(res.lock_prefs)) {
+        lockApp();
+      }
+    } catch {
+      if (isFreshLogin) {
+        handleUnlocked();
+      }
+    }
+  }
+
   async function checkAuth() {
     loadingAuth = true;
     authError = '';
@@ -270,11 +399,18 @@
       try {
         const status = await api.authStatus();
         initialized = status.initialized;
+        passkeyLoginAvailable = Boolean(status.passkey_login_available);
         user = status.user;
         authError = '';
         loadingAuth = false;
-        if (user && activeTab !== 'dashboard') {
-          void refreshBadges();
+        if (user) {
+          void loadLockSettings(user, false);
+          if (activeTab !== 'dashboard') {
+            void refreshBadges();
+          }
+        } else {
+          isLocked = false;
+          privacyShieldActive = false;
         }
         return;
       } catch (err) {
@@ -291,6 +427,14 @@
 
   async function handleLogout() {
     profileMenuOpen = null;
+    isLocked = false;
+    privacyShieldActive = false;
+    try {
+      localStorage.removeItem(LOCK_FLAG_KEY);
+      localStorage.removeItem(LOCK_USER_KEY);
+    } catch {
+      // ignore storage errors
+    }
     try {
       await api.logout();
     } finally {
@@ -334,10 +478,38 @@
     };
     const onOffline = () => (offline = true);
     const onFocus = () => checkSWUpdate();
+    const onPageHide = () => {
+      if (!user) return;
+      if (lockPrefs.enabled || lockPrefs.privacy_blur_on_background) {
+        privacyShieldActive = true;
+      }
+      if (!isLocked) {
+        markActive(true);
+        if (lockPrefs.enabled && lockPrefs.timeout_minutes === 0) {
+          lockApp();
+        }
+      }
+    };
     const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        onPageHide();
+        return;
+      }
       if (document.visibilityState === 'visible') {
         checkSWUpdate();
         if (authError && !user) void checkAuth();
+        if (user && lockPrefs.enabled && !isLocked) {
+          const elapsed = Date.now() - Math.max(lastActiveAt, readCachedLastActive());
+          if (lockPrefs.timeout_minutes === 0 || elapsed >= lockPrefs.timeout_minutes * 60_000) {
+            lockApp();
+          }
+        }
+        privacyShieldActive = false;
+      }
+    };
+    const onActivity = () => {
+      if (user && !isLocked && document.visibilityState === 'visible') {
+        markActive(false);
       }
     };
     const onPopState = (e: PopStateEvent) => {
@@ -417,11 +589,28 @@
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
     window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onKeydown);
     document.addEventListener('visibilitychange', onVisibilityChange);
     navigator.serviceWorker?.addEventListener('message', onSWMessage);
     const updateTimer = window.setInterval(checkSWUpdate, 5 * 60 * 1000);
+    const idleTimer = window.setInterval(() => {
+      if (
+        user &&
+        !isLocked &&
+        lockPrefs.enabled &&
+        lockPrefs.timeout_minutes > 0 &&
+        document.visibilityState === 'visible'
+      ) {
+        const elapsed = Date.now() - lastActiveAt;
+        if (elapsed >= lockPrefs.timeout_minutes * 60_000) {
+          lockApp();
+        }
+      }
+    }, 15_000);
     updateSW = registerSW({
       onRegisteredSW(_swUrl, registration) {
         swReg = registration;
@@ -437,11 +626,15 @@
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('touchstart', onActivity);
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('keydown', onKeydown);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       navigator.serviceWorker?.removeEventListener('message', onSWMessage);
       window.clearInterval(updateTimer);
+      window.clearInterval(idleTimer);
     };
   });
 </script>
@@ -477,13 +670,18 @@
 {:else if !user}
   <SetupOrLogin
     initialized={initialized === true}
+    {passkeyLoginAvailable}
     onAuthenticated={(u) => {
       initialized = true;
       user = u;
       authError = '';
+      handleUnlocked();
+      void loadLockSettings(u, true);
       if (activeTab !== 'dashboard') void refreshBadges();
     }}
   />
+{:else if isLocked}
+  <AppLockScreen {user} {hasPasskeys} onUnlocked={handleUnlocked} onLogout={handleLogout} />
 {:else}
   <div class="flex min-h-screen bg-slate-950 text-slate-100">
     <!-- Desktop Sidebar -->
@@ -623,6 +821,17 @@
               <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
             </button>
             <div class="my-1 border-t border-slate-800"></div>
+            {#if lockPrefs.enabled}
+              <button
+                type="button"
+                role="menuitem"
+                onclick={lockApp}
+                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
+              >
+                <Lock class="h-3.5 w-3.5" />
+                Lock Now
+              </button>
+            {/if}
             <button
               type="button"
               role="menuitem"
@@ -784,6 +993,17 @@
                     <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
                   </button>
                   <div class="my-1 border-t border-slate-800"></div>
+                  {#if lockPrefs.enabled}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onclick={lockApp}
+                      class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
+                    >
+                      <Lock class="h-3.5 w-3.5" />
+                      Lock Now
+                    </button>
+                  {/if}
                   <button
                     type="button"
                     role="menuitem"
@@ -952,7 +1172,24 @@
             </div>
           </div>
         {:else if activeTab === 'settings'}
-          <Settings {user} onUserUpdate={(u) => (user = u)} />
+          <Settings
+            {user}
+            onUserUpdate={(u) => (user = u)}
+            onLockPrefsChange={(nextPrefs, nextHasPasskeys) => {
+              persistLockPrefs(nextPrefs);
+              hasPasskeys = nextHasPasskeys;
+              if (nextHasPasskeys) passkeyLoginAvailable = true;
+              if (!nextPrefs.enabled) {
+                isLocked = false;
+                try {
+                  localStorage.setItem(LOCK_FLAG_KEY, '0');
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            onTestLock={() => lockApp()}
+          />
         {/if}
       </div>
     </main>
@@ -984,6 +1221,15 @@
 
   <CommandPalette onNavigate={(t, q) => navigate(t, q ? { query: q } : undefined)} />
   <QuickAddModal />
+{/if}
+
+{#if privacyShieldActive && user && !isLocked}
+  <div class="fixed inset-0 z-[110] flex flex-col items-center justify-center gap-3 bg-slate-950">
+    <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+      <Wallet class="h-7 w-7" />
+    </div>
+    <div class="text-base font-semibold tracking-tight text-white">Money</div>
+  </div>
 {/if}
 
 <ToastStack />

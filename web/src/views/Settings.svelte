@@ -7,8 +7,10 @@
     Download,
     Eye,
     EyeOff,
+    Fingerprint,
     HardDrive,
     KeyRound,
+    Lock,
     Monitor,
     Moon,
     Send,
@@ -20,15 +22,32 @@
   } from 'lucide-svelte';
   import { api } from '../lib/api';
   import type {
+    AppLockPrefs,
     BackupInfo,
     NotificationPrefs,
+    PasskeyInfo,
     PushSubscriptionInfo,
     TOTPSetupResponse,
     User
   } from '../lib/types';
   import { ui, type ThemeMode } from '../lib/ui.svelte';
+  import {
+    inferBiometricDeviceLabel,
+    isWebAuthnSupported,
+    registerPasskey
+  } from '../lib/webauthn';
 
-  let { user, onUserUpdate }: { user: User; onUserUpdate: (u: User) => void } = $props();
+  let {
+    user,
+    onUserUpdate,
+    onLockPrefsChange,
+    onTestLock
+  }: {
+    user: User;
+    onUserUpdate: (u: User) => void;
+    onLockPrefsChange?: (prefs: AppLockPrefs, hasPasskeys: boolean) => void;
+    onTestLock?: () => void;
+  } = $props();
 
   let engine = $state<'sqlite' | 'postgres'>('sqlite');
   let backups = $state<BackupInfo[]>([]);
@@ -88,6 +107,92 @@
   let newUserPass = $state('');
   let newUserRole = $state('member');
   let backingUp = $state(false);
+
+  // Passkey & App Lock state
+  let passkeySupported = $state(false);
+  let passkeys = $state<PasskeyInfo[]>([]);
+  let passkeyLabel = $state('');
+  let passkeyBusy = $state(false);
+  let savingLockPrefs = $state(false);
+  let lockPrefs = $state<AppLockPrefs>({
+    enabled: false,
+    timeout_minutes: 5,
+    require_on_launch: true,
+    privacy_blur_on_background: true
+  });
+
+  async function loadPasskeys() {
+    passkeySupported = isWebAuthnSupported();
+    if (!passkeyLabel) passkeyLabel = inferBiometricDeviceLabel();
+    try {
+      const res = await api.passkeyStatus();
+      passkeys = res.passkeys ?? [];
+      lockPrefs = { ...res.lock_prefs };
+      onLockPrefsChange?.(lockPrefs, passkeys.length > 0);
+    } catch {
+      // Non-fatal if unavailable
+    }
+  }
+
+  async function handleAddPasskey() {
+    if (!passkeySupported) return;
+    passkeyBusy = true;
+    error = '';
+    notice = '';
+    try {
+      const created = await registerPasskey(passkeyLabel);
+      passkeys = [...passkeys, created];
+      onLockPrefsChange?.(lockPrefs, passkeys.length > 0);
+      notice = `Registered passkey "${created.label}".`;
+      ui.toast.success(`Passkey "${created.label}" added`);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to register passkey';
+    } finally {
+      passkeyBusy = false;
+    }
+  }
+
+  async function handleDeletePasskey(pk: PasskeyInfo) {
+    const ok = await ui.confirmDialog({
+      title: 'Remove passkey',
+      message: `Remove "${pk.label}"? You will still be able to unlock or sign in with your password.`,
+      confirmLabel: 'Remove',
+      destructive: true
+    });
+    if (!ok) return;
+    error = '';
+    notice = '';
+    try {
+      await api.deletePasskey(pk.id);
+      passkeys = passkeys.filter((p) => p.id !== pk.id);
+      onLockPrefsChange?.(lockPrefs, passkeys.length > 0);
+      notice = `Removed passkey "${pk.label}".`;
+      ui.toast.success(`Removed "${pk.label}"`);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to remove passkey';
+    }
+  }
+
+  async function handleSaveLockPrefs(e: Event) {
+    e.preventDefault();
+    savingLockPrefs = true;
+    error = '';
+    notice = '';
+    try {
+      const saved = await api.updateLockPrefs({
+        ...lockPrefs,
+        timeout_minutes: Number(lockPrefs.timeout_minutes)
+      });
+      lockPrefs = saved;
+      onLockPrefsChange?.(saved, passkeys.length > 0);
+      notice = 'App lock settings saved.';
+      ui.toast.success('App lock settings saved');
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed saving app lock settings';
+    } finally {
+      savingLockPrefs = false;
+    }
+  }
 
   function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
@@ -198,6 +303,7 @@
       currentEndpoint = sub.endpoint;
       notice = 'Push notifications enabled on this device.';
       await loadNotifications();
+      await loadPasskeys();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed enabling push notifications';
     } finally {
@@ -222,6 +328,7 @@
       currentEndpoint = '';
       notice = 'Push notifications disabled on this device.';
       await loadNotifications();
+      await loadPasskeys();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed disabling push notifications';
     } finally {
@@ -244,6 +351,7 @@
       }
       notice = 'Removed notification device.';
       await loadNotifications();
+      await loadPasskeys();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed removing device';
     }
@@ -316,6 +424,7 @@
         household = uRes.users;
       }
       await loadNotifications();
+      await loadPasskeys();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed loading settings';
     }
@@ -780,6 +889,155 @@
           class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
         >
           {savingPrefs ? 'Saving...' : 'Save Notification Settings'}
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Face ID / Touch ID & App Lock -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-sm font-semibold text-white">
+        <Fingerprint class="h-4 w-4 text-emerald-400" />
+        Face ID / Touch ID &amp; App Lock
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {lockPrefs.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+          {lockPrefs.enabled ? 'App Lock Active' : 'Off'}
+        </span>
+        {#if lockPrefs.enabled && onTestLock}
+          <button
+            type="button"
+            onclick={onTestLock}
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          >
+            <Lock class="h-3.5 w-3.5" /> Lock Now
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    {#if !passkeySupported}
+      <div class="mb-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-400">
+        This browser does not support WebAuthn platform passkeys. Password unlock and app-switcher privacy still work, or open Money over HTTPS in Safari/Chrome/Edge to enable Face ID or Touch ID.
+      </div>
+    {:else}
+      <div class="mb-5 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+        <div class="mb-2 text-xs font-semibold text-white">Registered Biometric Passkeys</div>
+        <p class="mb-3 text-[11px] text-slate-400">
+          Add this device to unlock Money and sign in with Face ID, Touch ID, or your device biometric. You can always fall back to your password.
+        </p>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            maxlength="64"
+            bind:value={passkeyLabel}
+            placeholder="Device label (e.g. iPhone Face ID)"
+            class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          />
+          <button
+            type="button"
+            onclick={handleAddPasskey}
+            disabled={passkeyBusy}
+            class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+          >
+            <Fingerprint class="h-3.5 w-3.5" />
+            {passkeyBusy ? 'Waiting for biometric...' : 'Add Face ID / Touch ID Passkey'}
+          </button>
+        </div>
+
+        {#if passkeys.length > 0}
+          <div class="mt-3 divide-y divide-slate-800/70 text-xs">
+            {#each passkeys as pk}
+              <div class="flex items-center justify-between gap-2 py-2">
+                <div class="flex min-w-0 items-center gap-2">
+                  <Smartphone class="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <div class="min-w-0">
+                    <div class="truncate font-medium text-slate-100">{pk.label}</div>
+                    <div class="text-[11px] text-slate-500">
+                      Added {new Date(pk.created_at).toLocaleDateString()}
+                      {#if pk.last_used_at}
+                        · Last used {new Date(pk.last_used_at).toLocaleDateString()}
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => handleDeletePasskey(pk)}
+                  aria-label="Remove passkey"
+                  class="rounded p-1 text-slate-500 hover:text-rose-400"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <form onsubmit={handleSaveLockPrefs} class="space-y-4">
+      <div class="grid gap-3 md:grid-cols-2">
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <input type="checkbox" bind:checked={lockPrefs.enabled} class="mt-0.5 h-4 w-4 accent-emerald-500" />
+          <div class="text-xs">
+            <div class="font-semibold text-white">Require unlock after leaving or idle</div>
+            <div class="text-slate-400">
+              Lock the app with Face ID / Touch ID (or password fallback) after the selected timeout.
+            </div>
+          </div>
+        </label>
+
+        <div class="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <label for="lock-timeout" class="mb-1 block text-xs font-semibold text-white">Auto-Lock Timeout</label>
+          <select
+            id="lock-timeout"
+            bind:value={lockPrefs.timeout_minutes}
+            disabled={!lockPrefs.enabled}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
+          >
+            <option value={0}>Immediately when leaving app</option>
+            <option value={1}>After 1 minute</option>
+            <option value={5}>After 5 minutes</option>
+            <option value={15}>After 15 minutes</option>
+            <option value={30}>After 30 minutes</option>
+          </select>
+        </div>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <input
+            type="checkbox"
+            bind:checked={lockPrefs.require_on_launch}
+            disabled={!lockPrefs.enabled}
+            class="mt-0.5 h-4 w-4 accent-emerald-500 disabled:opacity-50"
+          />
+          <div class="text-xs">
+            <div class="font-semibold text-white">Lock on app launch</div>
+            <div class="text-slate-400">Require unlock whenever Money is opened fresh from the home screen or browser.</div>
+          </div>
+        </label>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3">
+          <input
+            type="checkbox"
+            bind:checked={lockPrefs.privacy_blur_on_background}
+            class="mt-0.5 h-4 w-4 accent-emerald-500"
+          />
+          <div class="text-xs">
+            <div class="font-semibold text-emerald-200">Hide balances in app switcher</div>
+            <div class="text-slate-400">Cover the screen when backgrounded so iOS/macOS multitasking previews stay private.</div>
+          </div>
+        </label>
+      </div>
+
+      <div class="flex justify-end">
+        <button
+          type="submit"
+          disabled={savingLockPrefs}
+          class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+        >
+          {savingLockPrefs ? 'Saving...' : 'Save App Lock Settings'}
         </button>
       </div>
     </form>

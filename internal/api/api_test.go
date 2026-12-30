@@ -3,8 +3,12 @@ package api
 import (
 	"bytes"
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -2194,3 +2198,252 @@ func TestReportsAnalyticsAPI(t *testing.T) {
 }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+func TestWebAuthnPasskeyAndAppLockAPI(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "webauthn.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	authSvc := auth.NewService(st, false, "")
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	// Setup owner account
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam", "password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup status=%d", resp.StatusCode)
+	}
+
+	// Initially no passkeys registered
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/auth/status", nil)
+	var status struct {
+		PasskeyLoginAvailable bool `json:"passkey_login_available"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&status)
+	resp.Body.Close()
+	if status.PasskeyLoginAvailable {
+		t.Fatal("expected passkey_login_available=false initially")
+	}
+
+	// Helper CBOR builders for synthetic P-256 passkey
+	cborHead := func(major byte, n uint64) []byte {
+		p := major << 5
+		if n < 24 {
+			return []byte{p | byte(n)}
+		}
+		if n <= 0xff {
+			return []byte{p | 24, byte(n)}
+		}
+		b := []byte{p | 25, 0, 0}
+		binary.BigEndian.PutUint16(b[1:], uint16(n))
+		return b
+	}
+	cborInt := func(v int64) []byte {
+		if v >= 0 {
+			return cborHead(0, uint64(v))
+		}
+		return cborHead(1, uint64(-1-v))
+	}
+	cborBytes := func(b []byte) []byte { return append(cborHead(2, uint64(len(b))), b...) }
+	cborText := func(s string) []byte { return append(cborHead(3, uint64(len(s))), s...) }
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	credID := []byte("api-test-cred-id-999")
+	credIDB64 := base64.RawURLEncoding.EncodeToString(credID)
+
+	// Register begin
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/register/begin", map[string]any{})
+	var regOpts struct {
+		Challenge string `json:"challenge"`
+		RP        struct {
+			ID string `json:"id"`
+		} `json:"rp"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&regOpts)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || regOpts.Challenge == "" {
+		t.Fatalf("register/begin status=%d ch=%q", resp.StatusCode, regOpts.Challenge)
+	}
+
+	x, y := make([]byte, 32), make([]byte, 32)
+	priv.X.FillBytes(x)
+	priv.Y.FillBytes(y)
+	var cose []byte
+	cose = append(cose, cborHead(5, 5)...)
+	cose = append(cose, cborInt(1)...)
+	cose = append(cose, cborInt(2)...)
+	cose = append(cose, cborInt(3)...)
+	cose = append(cose, cborInt(-7)...)
+	cose = append(cose, cborInt(-1)...)
+	cose = append(cose, cborInt(1)...)
+	cose = append(cose, cborInt(-2)...)
+	cose = append(cose, cborBytes(x)...)
+	cose = append(cose, cborInt(-3)...)
+	cose = append(cose, cborBytes(y)...)
+
+	rpHash := sha256.Sum256([]byte(regOpts.RP.ID))
+	var authData []byte
+	authData = append(authData, rpHash[:]...)
+	authData = append(authData, 0x45) // UP | UV | AT
+	authData = append(authData, 0, 0, 0, 0)
+	authData = append(authData, make([]byte, 16)...)
+	lenBuf := make([]byte, 2)
+	binary.BigEndian.PutUint16(lenBuf, uint16(len(credID)))
+	authData = append(authData, lenBuf...)
+	authData = append(authData, credID...)
+	authData = append(authData, cose...)
+
+	var att []byte
+	att = append(att, cborHead(5, 2)...)
+	att = append(att, cborText("fmt")...)
+	att = append(att, cborText("none")...)
+	att = append(att, cborText("authData")...)
+	att = append(att, cborBytes(authData)...)
+
+	cdRegRaw, _ := json.Marshal(map[string]any{
+		"type":      "webauthn.create",
+		"challenge": regOpts.Challenge,
+		"origin":    ts.URL,
+	})
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/register/finish", map[string]any{
+		"label": "iPhone Face ID",
+		"id":    credIDB64,
+		"rawId": credIDB64,
+		"response": map[string]string{
+			"clientDataJSON":    base64.RawURLEncoding.EncodeToString(cdRegRaw),
+			"attestationObject": base64.RawURLEncoding.EncodeToString(att),
+		},
+	})
+	var created auth.PasskeySummary
+	_ = json.NewDecoder(resp.Body).Decode(&created)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || created.ID == "" || created.Label != "iPhone Face ID" {
+		t.Fatalf("register/finish status=%d created=%+v", resp.StatusCode, created)
+	}
+
+	// auth/status should now advertise passkey login
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/auth/status", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&status)
+	resp.Body.Close()
+	if !status.PasskeyLoginAvailable {
+		t.Fatal("expected passkey_login_available=true after registering passkey")
+	}
+
+	// Update lock prefs
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/auth/lock-prefs", auth.AppLockPrefs{
+		Enabled:                 true,
+		TimeoutMinutes:          0,
+		RequireOnLaunch:         true,
+		PrivacyBlurOnBackground: true,
+	})
+	var savedPrefs auth.AppLockPrefs
+	_ = json.NewDecoder(resp.Body).Decode(&savedPrefs)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !savedPrefs.Enabled || savedPrefs.TimeoutMinutes != 0 {
+		t.Fatalf("lock-prefs status=%d prefs=%+v", resp.StatusCode, savedPrefs)
+	}
+
+	signAssertion := func(challenge, rpID string) map[string]any {
+		cdRaw, _ := json.Marshal(map[string]any{
+			"type":      "webauthn.get",
+			"challenge": challenge,
+			"origin":    ts.URL,
+		})
+		hashRP := sha256.Sum256([]byte(rpID))
+		var ad []byte
+		ad = append(ad, hashRP[:]...)
+		ad = append(ad, 0x05, 0, 0, 0, 0) // UP | UV, signCount=0 (iCloud Keychain)
+		cdH := sha256.Sum256(cdRaw)
+		signed := append(append([]byte{}, ad...), cdH[:]...)
+		dig := sha256.Sum256(signed)
+		sig, _ := ecdsa.SignASN1(rand.Reader, priv, dig[:])
+		return map[string]any{
+			"id":    credIDB64,
+			"rawId": credIDB64,
+			"response": map[string]string{
+				"clientDataJSON":    base64.RawURLEncoding.EncodeToString(cdRaw),
+				"authenticatorData": base64.RawURLEncoding.EncodeToString(ad),
+				"signature":         base64.RawURLEncoding.EncodeToString(sig),
+			},
+		}
+	}
+
+	// Unlock with passkey
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/unlock/begin", map[string]any{})
+	var unlockOpts struct {
+		Challenge string `json:"challenge"`
+		RPID      string `json:"rpId"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&unlockOpts)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unlock/begin status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/unlock/finish", signAssertion(unlockOpts.Challenge, unlockOpts.RPID))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unlock/finish status=%d", resp.StatusCode)
+	}
+
+	// Password fallback unlock
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/unlock-password", map[string]string{"password": "wrong"})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong unlock password, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/unlock-password", map[string]string{"password": "securepassword123"})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for valid unlock password, got %d", resp.StatusCode)
+	}
+
+	// Logout and sign back in passwordlessly
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", map[string]any{})
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/login/begin", map[string]any{})
+	var loginOpts struct {
+		Challenge string `json:"challenge"`
+		RPID      string `json:"rpId"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&loginOpts)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login/begin status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/passkey/login/finish", signAssertion(loginOpts.Challenge, loginOpts.RPID))
+	var loggedIn domain.User
+	_ = json.NewDecoder(resp.Body).Decode(&loggedIn)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || loggedIn.Username != "adam" {
+		t.Fatalf("login/finish status=%d user=%+v", resp.StatusCode, loggedIn)
+	}
+
+	// Delete passkey
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/auth/passkey/"+created.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete passkey status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/auth/status", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&status)
+	resp.Body.Close()
+	if status.PasskeyLoginAvailable {
+		t.Fatal("expected passkey_login_available=false after deleting last passkey")
+	}
+}

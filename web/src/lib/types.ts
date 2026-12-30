@@ -27,6 +27,28 @@ export interface AuthStatus {
   authenticated: boolean;
   user: User | null;
   trusted_header_mode: boolean;
+  passkey_login_available?: boolean;
+}
+
+export interface PasskeyInfo {
+  id: string;
+  label: string;
+  alg: number;
+  created_at: string;
+  last_used_at?: string;
+}
+
+export interface AppLockPrefs {
+  enabled: boolean;
+  timeout_minutes: number;
+  require_on_launch: boolean;
+  privacy_blur_on_background: boolean;
+}
+
+export interface PasskeyStatusResponse {
+  passkeys: PasskeyInfo[];
+  lock_prefs: AppLockPrefs;
+  has_passkeys: boolean;
 }
 
 export interface Account {

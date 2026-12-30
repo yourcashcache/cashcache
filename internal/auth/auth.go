@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -40,12 +41,14 @@ func UserFromContext(ctx context.Context) (*domain.User, bool) {
 	return u, ok && u != nil
 }
 
-// Service manages password hashing, sessions, trusted-proxy auth, and CSRF checks.
+// Service manages password hashing, sessions, trusted-proxy auth, WebAuthn challenges, and CSRF checks.
 type Service struct {
 	store         store.Store
 	cipher        *crypto.Cipher
 	cookieSecure  bool
 	trustedHeader string
+	challengeMu   sync.Mutex
+	challenges    map[string]WebAuthnChallenge
 }
 
 // NewService constructs an auth Service.
@@ -54,6 +57,7 @@ func NewService(st store.Store, cookieSecure bool, trustedHeader string) *Servic
 		store:         st,
 		cookieSecure:  cookieSecure,
 		trustedHeader: trustedHeader,
+		challenges:    make(map[string]WebAuthnChallenge),
 	}
 }
 

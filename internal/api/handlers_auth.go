@@ -63,10 +63,11 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"initialized":         count > 0,
-		"authenticated":       user != nil,
-		"user":                user,
-		"trusted_header_mode": s.auth.TrustedHeader() != "",
+		"initialized":             count > 0,
+		"authenticated":           user != nil,
+		"user":                    user,
+		"trusted_header_mode":     s.auth.TrustedHeader() != "",
+		"passkey_login_available": s.hasAnyPasskeys(r.Context()),
 	})
 }
 
@@ -440,5 +441,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to delete user")
 		return
 	}
+	s.deleteUserPasskeys(r.Context(), targetID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

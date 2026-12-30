@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -46,6 +47,7 @@ type Server struct {
 	plaidWebhookSecret crypto.RedactedString
 	logger             *slog.Logger
 	spaFS              fs.FS
+	passkeyMu          sync.Mutex
 	handler            http.Handler
 }
 
@@ -99,6 +101,8 @@ func (s *Server) buildRouter() http.Handler {
 			csrf.Post("/auth/setup", s.handleAuthSetup)
 			csrf.Post("/auth/login", s.handleAuthLogin)
 			csrf.Post("/auth/logout", s.handleAuthLogout)
+			csrf.Post("/auth/passkey/login/begin", s.handlePasskeyLoginBegin)
+			csrf.Post("/auth/passkey/login/finish", s.handlePasskeyLoginFinish)
 
 			// Protected endpoints
 			csrf.Group(func(priv chi.Router) {
@@ -108,6 +112,14 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Post("/auth/totp/setup", s.handleTOTPSetup)
 				priv.Post("/auth/totp/enable", s.handleTOTPEnable)
 				priv.Post("/auth/totp/disable", s.handleTOTPDisable)
+				priv.Get("/auth/passkey/status", s.handlePasskeyStatus)
+				priv.Put("/auth/lock-prefs", s.handleUpdateLockPrefs)
+				priv.Post("/auth/passkey/register/begin", s.handlePasskeyRegisterBegin)
+				priv.Post("/auth/passkey/register/finish", s.handlePasskeyRegisterFinish)
+				priv.Delete("/auth/passkey/{id}", s.handleDeletePasskey)
+				priv.Post("/auth/passkey/unlock/begin", s.handlePasskeyUnlockBegin)
+				priv.Post("/auth/passkey/unlock/finish", s.handlePasskeyUnlockFinish)
+				priv.Post("/auth/unlock-password", s.handleUnlockWithPassword)
 
 				priv.Get("/users", s.handleListUsers)
 				priv.Post("/users", s.handleCreateUser)

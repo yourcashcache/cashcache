@@ -19,14 +19,14 @@ services:
       # Optional: trust reverse-proxy auth header (requires explicit TRUSTED_PROXY_CIDRS)
       # TRUSTED_PROXY_CIDRS: 127.0.0.1/32,172.18.0.0/16
       # AUTH_TRUSTED_HEADER: Remote-User
-      # Optional future PostgreSQL DSN (Phase 5):
+      # Optional PostgreSQL DSN:
       # DATABASE_URL: postgres://money:money@postgres:5432/money?sslmode=disable
     volumes:
       # Named volume preserves distroless nonroot (65532:65532) ownership automatically.
       # If using a host bind mount (./data:/data), first run: chown -R 65532:65532 ./data
       - money_data:/data
 
-  # Future PostgreSQL option (Phase 5):
+  # Optional PostgreSQL service:
   # postgres:
   #   image: postgres:17-alpine
   #   restart: unless-stopped

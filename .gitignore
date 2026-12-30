@@ -2,6 +2,8 @@
 bin/
 dist/
 web/dist/
+/server
+/money
 
 # Local data & SQLite files
 data/

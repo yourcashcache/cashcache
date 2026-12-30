@@ -178,12 +178,12 @@ func TestVAPIDPersistenceAndSignature(t *testing.T) {
 
 func TestNormalizeSubjectRejectsDotLocal(t *testing.T) {
 	cases := map[string]string{
-		"mailto:money@example.local":    defaultVAPIDSubject,
-		"https://money.local":             defaultVAPIDSubject,
-		"http://money.example.com": defaultVAPIDSubject,
-		"mailto:user@localhost":           defaultVAPIDSubject,
-		"https://money.example.com": "https://money.example.com",
-		"mailto:user@example.com":   "mailto:user@example.com",
+		"mailto:money@example.local": defaultVAPIDSubject,
+		"https://money.local":        defaultVAPIDSubject,
+		"http://money.example.com":   defaultVAPIDSubject,
+		"mailto:user@localhost":      defaultVAPIDSubject,
+		"https://money.example.com":  "https://money.example.com",
+		"mailto:user@example.com":    "mailto:user@example.com",
 	}
 	for in, want := range cases {
 		if got := normalizeSubject(in); got != want {

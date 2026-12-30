@@ -1,0 +1,147 @@
+# Money
+
+A self-hosted personal finance Progressive Web App (PWA) shipped as a single static Go binary with an embedded Svelte 5 frontend, designed to run in a minimal distroless container behind HTTPS.
+
+> **Disclaimer:** Tax, mortgage, investment, and retirement calculators provide estimates for personal planning only and are not licensed financial, legal, or tax advice.
+
+## Features
+
+- **Account Aggregation & Sync:** Connect **Plaid** (transactions + investments, OAuth redirect, optional webhooks, pause/resume sync, `/item/remove`), **SimpleFIN Bridge**, **OFX/QFX & CSV imports**, and manual accounts. Non-destructive sync promotes pending rows to posted, preserves user edits, pairs transfers automatically, and caches institution icons offline.
+- **Budgets, Ledger & Rules:** Category groups with monthly targets and deterministic Mint/Monarch-style rollovers, split transactions, tags, auto-categorization rules (with dry-run preview and retroactive apply), and an infinite-scroll transaction ledger.
+- **Recurring & Cash-Flow Projections:** Flexible recurring schedules (`daily`, `weekly`, `biweekly`, `semimonthly`, `monthly`, `quarterly`, `yearly`) with auto-post or projected-only modes, plus 90-day projected balance curves and low-water mark warnings.
+- **Net Worth, Real Estate & Mortgages:** Daily balance snapshots, partial ownership percentages, optional **RentCast** property valuation refreshes, linked mortgage equity tracking, and a mortgage rate/refinance evaluator.
+- **Investments & Tax Analytics:** Holdings snapshots, manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
+- **Long-Term Retirement Planner:** Monte Carlo simulator with optional logarithmic scale, partner & children expense modeling, Social Security estimator, healthcare bridge, glide path, and tax-advantage guidance.
+- **Reports & Completeness:** Cash flow, Sankey diagram, top merchants, category trends, financial health, net worth trends, and an actionable missing-info profile checker.
+- **Privacy & Mobile PWA:** Installable mobile/desktop PWA, Web Push alerts (large transactions, upcoming bills, low balances) with quiet hours and per-device lock-screen privacy mode, WebAuthn Passkeys (Face ID / Touch ID) sign-in, per-device App Lock with background privacy shield, one-click balance privacy mask, and light/dark themes.
+
+## Quick Start (Docker / Podman Compose)
+
+1. Clone the repository and copy the environment template:
+   ```bash
+   git clone https://github.com/<your-org>/Money.git
+   cd Money
+   cp .env.example .env
+   ```
+
+2. Generate a 32-byte encryption key and set `APP_ENCRYPTION_KEY` in `.env` (or mount `APP_ENCRYPTION_KEY_FILE` as a secret file with `chmod 600`):
+   ```bash
+   openssl rand -hex 32
+   ```
+
+3. Start the container:
+   ```bash
+   docker compose up -d --build
+   ```
+   The included `docker-compose.yml` uses a named volume (`money_data:/data`), which automatically preserves the distroless `nonroot` (`65532:65532`) ownership. If you switch to a host bind mount (`./data:/data`), set ownership first:
+   ```bash
+   mkdir -p ./data && chown -R 65532:65532 ./data
+   ```
+
+4. Open the app over HTTPS (or `http://localhost:8080` for local testing) to create the initial owner account.
+
+## Configuration
+
+All runtime configuration is supplied via environment variables parsed in [`internal/config/config.go`](internal/config/config.go).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `8080` | HTTP listen port inside the container/process. |
+| `APP_ENV` | `development` | Set to `production` to require an explicit encryption key and enable secure cookie defaults. |
+| `DATA_DIR` | `./data` | Directory for the SQLite database, automated backups, and cached assets. |
+| `DATABASE_URL` | `sqlite://<DATA_DIR>/money.db` | Database DSN (`sqlite://...` or `postgres://...` / `postgresql://...`). |
+| `APP_ENCRYPTION_KEY` | *(required in prod)* | 32-byte master key encoded as 64 hex chars or base64. Auto-generated to `.dev-encryption-key` in development only. |
+| `APP_ENCRYPTION_KEY_FILE` | *(unset)* | Path to a file containing the 32-byte master key (recommended in production; `chmod 600`). |
+| `COOKIE_SECURE` | `true` in prod, `false` in dev | Marks session cookies `Secure` and enables `Strict-Transport-Security`. |
+| `TRUSTED_PROXY_CIDRS` | Loopback + RFC 1918 | Comma-separated IPs/CIDRs trusted for forwarded headers. **Must be explicitly set** when `AUTH_TRUSTED_HEADER` is enabled. |
+| `AUTH_TRUSTED_HEADER` | *(unset)* | Optional reverse-proxy auth header (e.g., `Remote-User` from Authelia/Authentik/Tailscale). |
+| `WEBAUTHN_RP_ID` | Derived from request host | Recommended in production to pin WebAuthn relying-party ID (e.g., `money.example.com`). |
+| `WEBAUTHN_ALLOWED_ORIGINS` | Derived from request host | Comma-separated allowed WebAuthn origins (e.g., `https://money.example.com`). |
+| `SYNC_INTERVAL_HOURS` | `12` | Scheduled provider sync interval in hours (`0` disables scheduled sync). |
+| `BACKUP_RETENTION_DAYS` | `14` | Daily SQLite `VACUUM INTO` backup retention in days (`0` disables scheduled backups). |
+| `PLAID_CLIENT_ID` | *(unset)* | Optional Plaid API client ID. |
+| `PLAID_SECRET` | *(unset)* | Optional Plaid API secret. |
+| `PLAID_SECRET_FILE` | *(unset)* | File-based alternative to `PLAID_SECRET`. |
+| `PLAID_ENV` | `sandbox` | Plaid environment (`sandbox`, `development`, or `production`). |
+| `PLAID_REDIRECT_URI` | *(unset)* | Optional Plaid OAuth redirect URI (e.g., `https://money.example.com/connect/plaid/oauth`). |
+| `PLAID_WEBHOOK_URL` | *(unset)* | Optional publicly reachable URL for Plaid webhooks. |
+| `PLAID_WEBHOOK_SECRET` | *(unset)* | Optional shared secret validated on `POST /api/v1/webhooks/plaid` (`X-Webhook-Secret` header or `?secret=`). |
+| `PLAID_WEBHOOK_SECRET_FILE` | *(unset)* | File-based alternative to `PLAID_WEBHOOK_SECRET`. |
+| `RENTCAST_API_KEY` | *(unset)* | Optional RentCast API key for automated property valuation refreshes. |
+| `RENTCAST_API_KEY_FILE` | *(unset)* | File-based alternative to `RENTCAST_API_KEY`. |
+| `VAPID_SUBJECT` | Derived from `PLAID_REDIRECT_URI` if HTTPS | Contact URL or `mailto:` address for Web Push VAPID claims (e.g., `https://money.example.com`). |
+
+## Database Options
+
+- **SQLite (default):** Uses pure-Go `modernc.org/sqlite` (zero CGO) in WAL mode with separate read/write pools. When `BACKUP_RETENTION_DAYS > 0`, Money runs daily online backups (`VACUUM INTO`) into `<DATA_DIR>/backups/` and prunes expired snapshots.
+- **PostgreSQL:** Set `DATABASE_URL=postgres://user:pass@host:5432/money?sslmode=disable` (powered by `pgx/v5`). Both SQLite and PostgreSQL share matching versioned `goose` migrations in [`migrations/`](migrations/).
+
+## Reverse Proxy & HTTPS
+
+HTTPS is required by browsers outside `localhost` for **WebAuthn Passkeys**, **Web Push notifications**, and **installable PWA service workers**.
+
+Example **Caddy** configuration with short upstream retries for low-downtime container restarts:
+
+```caddyfile
+money.example.com {
+    reverse_proxy 127.0.0.1:8080 {
+        transport http {
+            dial_timeout 500ms
+        }
+        lb_try_duration 15s
+        lb_try_interval 200ms
+    }
+}
+```
+
+Set `APP_ENV=production`, `COOKIE_SECURE=true`, `WEBAUTHN_RP_ID=money.example.com`, `WEBAUTHN_ALLOWED_ORIGINS=https://money.example.com`, and an explicit `TRUSTED_PROXY_CIDRS` matching your proxy address or subnet.
+
+## CLI Flags & Maintenance
+
+The `/money` binary provides maintenance flags in addition to running the HTTP server:
+
+```bash
+# Built-in container healthcheck (GET http://127.0.0.1:<PORT>/api/v1/health)
+/money -healthcheck
+
+# Atomically re-wrap all per-user DEKs and system-encrypted secrets to a new master key
+/money -rotate-kek -new-key-file=/path/to/new-key
+
+# Trigger a one-shot sync for a specific provider connection
+/money -sync-connection=<connection-id>
+/money -sync-connection=<connection-id> -full-history
+```
+
+When rotating `APP_ENCRYPTION_KEY`, back up your database first, run `-rotate-kek`, and then start the server configured with the new key.
+
+## Local Development
+
+Prerequisites: **Go 1.24+** and **Node.js 24+**.
+
+```bash
+# Backend API (terminal 1)
+make dev-api
+
+# Frontend Vite dev server (terminal 2)
+make dev-web
+
+# Type-check + form-label audit + production frontend build
+cd web && npm run check && npm run build
+
+# Full production binary (embeds web/dist)
+make build
+
+# Run Go tests with race detector
+make test
+```
+
+If you run `go test ./...` before building the frontend, build `web/dist` once first so `//go:embed all:dist` in [`web/embed.go`](web/embed.go) has files to embed.
+
+## Architecture & Security
+
+- Architecture overview: [`docs/DESIGN.md`](docs/DESIGN.md)
+- Security architecture, production hardening, and vulnerability reporting: [`SECURITY.md`](SECURITY.md)
+
+## License
+
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [`LICENSE`](LICENSE) for the full text.

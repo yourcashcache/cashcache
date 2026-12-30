@@ -11,11 +11,13 @@
   let {
     onFilterCategory,
     onFilterMerchant,
-    onFilterTag
+    onFilterTag,
+    onOpenRetirementPlanner
   }: {
     onFilterCategory?: (categoryID: string, startDate: string, endDate: string, categoryName?: string) => void;
     onFilterMerchant?: (merchant: string, startDate: string, endDate: string) => void;
     onFilterTag?: (tagID: string, startDate: string, endDate: string, tagName?: string) => void;
+    onOpenRetirementPlanner?: () => void;
   } = $props();
 
   let subTab = $state<'overview' | 'sankey' | 'budget' | 'health'>('overview');
@@ -800,6 +802,15 @@
               SWR %
               <input type="number" step="0.25" min="1" max="10" bind:value={fireWithdrawPct} class="w-14 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-white tabular-nums" />
             </label>
+            {#if onOpenRetirementPlanner}
+              <button
+                type="button"
+                onclick={onOpenRetirementPlanner}
+                class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+              >
+                Open Full Retirement Planner →
+              </button>
+            {/if}
           </div>
         </div>
 

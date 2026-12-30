@@ -159,7 +159,7 @@
     reports: 'Money — Reports',
     investments: 'Money — Investments',
     accounts: 'Money — Accounts',
-    goals: 'Money — Goals & Equity',
+    goals: 'Money — Goals & Planning',
     recurring: 'Money — Recurring',
     connections: 'Money — Connections',
     rules: 'Money — Rules & Tags',
@@ -196,7 +196,8 @@
       start: tab === 'transactions' ? (qs.get('start') ?? '') : '',
       end: tab === 'transactions' ? (qs.get('end') ?? '') : '',
       search: tab === 'transactions' ? (qs.get('search') ?? '') : '',
-      tag: tab === 'transactions' ? (qs.get('tag') ?? '') : ''
+      tag: tab === 'transactions' ? (qs.get('tag') ?? '') : '',
+      goalsTab: (tab === 'goals' && qs.get('tab') === 'retirement' ? 'retirement' : 'goals') as 'goals' | 'retirement'
     };
   }
 
@@ -300,6 +301,7 @@
   let txnInitSearch = $state(initialRoute.search);
   let txnInitTag = $state(initialRoute.tag);
   let txnRouteKey = $state(0);
+  let goalsInitTab = $state<'goals' | 'retirement'>(initialRoute.goalsTab);
   let rulePrefill = $state('');
 
   type BreadcrumbItem = { label: string; action?: () => void };
@@ -398,6 +400,9 @@
       txnInitTag = opts?.query?.tag ?? '';
       txnRouteKey++;
     }
+    if (resolvedTab === 'goals') {
+      goalsInitTab = opts?.query?.tab === 'retirement' ? 'retirement' : 'goals';
+    }
 
     const currentURL = `${window.location.pathname}${window.location.search}`;
     if (opts?.replace) {
@@ -441,7 +446,7 @@
       items: [
         { id: 'accounts', label: 'Accounts', icon: CreditCard },
         { id: 'investments', label: 'Investments', icon: TrendingUp },
-        { id: 'goals', label: 'Goals & Equity', icon: Target }
+        { id: 'goals', label: 'Goals & Planning', icon: Target }
       ]
     },
     {
@@ -733,6 +738,9 @@
         txnInitSearch = next.search;
         txnInitTag = next.tag;
         txnRouteKey++;
+      }
+      if (next.tab === 'goals') {
+        goalsInitTab = next.goalsTab;
       }
     };
     const onSWMessage = (event: MessageEvent) => {
@@ -1339,6 +1347,12 @@
                   drill: { parentTab: 'reports', filterLabel: tagName ? `#${tagName}` : 'Tag', clearable: true }
                 });
               }}
+              onOpenRetirementPlanner={() => {
+                navigate('goals', {
+                  query: { tab: 'retirement' },
+                  drill: { parentTab: 'reports', filterLabel: 'Retirement & Tax', clearable: false }
+                });
+              }}
             />
           {:else}
             <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
@@ -1364,7 +1378,7 @@
           {/if}
         {:else if activeTab === 'goals'}
           {#if loadedViews.goals}
-            <loadedViews.goals />
+            <loadedViews.goals initialTab={goalsInitTab} />
           {:else}
             <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
           {/if}
@@ -1463,8 +1477,8 @@
               <button onclick={() => navigate('goals')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
                 <Target class="h-5 w-5 text-emerald-400" />
                 <div>
-                  <div class="font-medium text-white">Goals &amp; Equity</div>
-                  <div class="text-xs text-slate-400">Savings targets &amp; mortgage payoff</div>
+                  <div class="font-medium text-white">Goals &amp; Planning</div>
+                  <div class="text-xs text-slate-400">Savings targets, mortgage &amp; retirement</div>
                 </div>
               </button>
               <button onclick={() => navigate('connections')} class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">

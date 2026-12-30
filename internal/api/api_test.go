@@ -2560,3 +2560,173 @@ func TestWebAuthnPasskeyAndAppLockAPI(t *testing.T) {
 		t.Fatal("expected passkey_login_available=false after deleting last passkey")
 	}
 }
+
+func TestRetirementPlannerEndpoints(t *testing.T) {
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "retirement.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(t.Context())
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, syncsvc.NewService(st, cipher, nil, nil, nil), nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	// Setup owner
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "planner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		t.Fatalf("setup status=%d", resp.StatusCode)
+	}
+
+	// Seed investment accounts (taxable, 401k, roth IRA)
+	err = st.CreateAccount(t.Context(), &domain.Account{
+		Name:                "Taxable Brokerage",
+		Type:                "investment",
+		Subtype:             "brokerage",
+		Currency:            "USD",
+		CurrentBalanceCents: 150_000_00,
+		IncludeInNetWorth:   true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount taxable: %v", err)
+	}
+	err = st.CreateAccount(t.Context(), &domain.Account{
+		Name:                "Employer 401k",
+		Type:                "investment",
+		Subtype:             "401k",
+		Currency:            "USD",
+		CurrentBalanceCents: 250_000_00,
+		IncludeInNetWorth:   true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount 401k: %v", err)
+	}
+	err = st.CreateAccount(t.Context(), &domain.Account{
+		Name:                "Roth IRA",
+		Type:                "investment",
+		Subtype:             "roth_ira",
+		Currency:            "USD",
+		CurrentBalanceCents: 80_000_00,
+		IncludeInNetWorth:   true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount roth: %v", err)
+	}
+
+	// 1. GET /retirement/plan
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/retirement/plan", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /retirement/plan status=%d", resp.StatusCode)
+	}
+	var planResp struct {
+		Saved    bool                   `json:"saved"`
+		Profile  map[string]any         `json:"profile"`
+		Snapshot map[string]any         `json:"snapshot"`
+		Plan     map[string]any         `json:"plan"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&planResp); err != nil {
+		t.Fatalf("decode plan response: %v", err)
+	}
+	resp.Body.Close()
+	if planResp.Saved {
+		t.Fatalf("expected saved=false initially")
+	}
+	if inv, _ := planResp.Snapshot["investable_total_cents"].(float64); int64(inv) != 480_000_00 {
+		t.Fatalf("expected investable_total_cents=48000000, got %v", planResp.Snapshot["investable_total_cents"])
+	}
+	years, _ := planResp.Plan["years"].([]any)
+	if len(years) == 0 {
+		t.Fatalf("expected non-empty projection years")
+	}
+	sens, _ := planResp.Plan["sensitivities"].([]any)
+	if len(sens) == 0 {
+		t.Fatalf("expected non-empty sensitivity scenarios")
+	}
+
+	// 2. PUT /retirement/profile persists custom values
+	prof := planResp.Profile
+	prof["current_age"] = 42
+	prof["retirement_age"] = 62
+	prof["life_expectancy_age"] = 93
+	prof["filing_status"] = "mfj"
+	prof["annual_gross_income_cents"] = 240_000_00
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/retirement/profile", prof)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /retirement/profile status=%d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	// Verify round-trip
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/retirement/plan", nil)
+	if err := json.NewDecoder(resp.Body).Decode(&planResp); err != nil {
+		t.Fatalf("decode reloaded plan: %v", err)
+	}
+	resp.Body.Close()
+	if !planResp.Saved {
+		t.Fatalf("expected saved=true after PUT")
+	}
+	if age, _ := planResp.Profile["current_age"].(float64); int(age) != 42 {
+		t.Fatalf("expected persisted current_age=42, got %v", age)
+	}
+
+	// 3. POST /retirement/evaluate runs without overwriting saved profile
+	evalProf := map[string]any{}
+	for k, v := range prof {
+		evalProf[k] = v
+	}
+	evalProf["current_age"] = 50
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/retirement/evaluate", evalProf)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /retirement/evaluate status=%d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	// Reject invalid inputs
+	for name, patch := range map[string]map[string]any{
+		"bad_age":    {"current_age": 10},
+		"bad_infl":   {"inflation_pct": 99},
+		"bad_status": {"filing_status": "bogus"},
+	} {
+		bad := map[string]any{}
+		for k, v := range prof {
+			bad[k] = v
+		}
+		for k, v := range patch {
+			bad[k] = v
+		}
+		resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/retirement/evaluate", bad)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s: expected 400, got %d", name, resp.StatusCode)
+		}
+	}
+
+	// 4. Locked session returns 423
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/lock", map[string]any{})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("lock status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/retirement/plan", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusLocked {
+		t.Fatalf("expected 423 Locked when session is locked, got %d", resp.StatusCode)
+	}
+}

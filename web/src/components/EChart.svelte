@@ -23,6 +23,7 @@
           components.LegendScrollComponent,
           components.CalendarComponent,
           components.VisualMapComponent,
+          components.MarkLineComponent,
           renderers.CanvasRenderer
         ]);
         return echarts;

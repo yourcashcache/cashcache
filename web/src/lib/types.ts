@@ -949,3 +949,232 @@ export interface MortgageEvaluation {
   linked_property_name?: string;
   linked_mortgage_name?: string;
 }
+
+export interface RetirementProfile {
+  current_age: number;
+  retirement_age: number;
+  life_expectancy_age: number;
+  tax_year: number;
+  filing_status: 'single' | 'mfj' | 'hoh' | 'mfs';
+  annual_gross_income_cents: number;
+  state_tax_rate_pct: number;
+  retirement_effective_tax_pct: number;
+  hsa_eligible: boolean;
+  hsa_coverage: 'self' | 'family';
+  has_mega_backdoor: boolean;
+  annual_pretax_contrib_cents: number;
+  annual_employer_match_cents: number;
+  annual_roth_contrib_cents: number;
+  annual_hsa_contrib_cents: number;
+  annual_taxable_contrib_cents: number;
+  contrib_growth_pct: number;
+  annual_retirement_spend_cents: number;
+  drop_mortgage_at_payoff: boolean;
+  safe_withdrawal_rate_pct: number;
+  social_security_monthly_cents: number;
+  social_security_start_age: number;
+  other_retirement_income_monthly_cents: number;
+  include_cash_in_portfolio: boolean;
+  use_holdings_blended_return: boolean;
+  custom_return_pct: number;
+  custom_volatility_pct: number;
+  inflation_pct: number;
+  us_equity_return_pct: number;
+  intl_equity_return_pct: number;
+  fixed_income_return_pct: number;
+  cash_return_pct: number;
+  alternatives_return_pct: number;
+  display_dollars: 'real' | 'nominal';
+  updated_at?: string;
+}
+
+export interface RetirementAssetClassShare {
+  key: string;
+  label: string;
+  value_cents: number;
+  weight_pct: number;
+  expected_return_pct: number;
+  volatility_pct: number;
+}
+
+export interface RetirementSnapshot {
+  taxable_investment_cents: number;
+  tax_deferred_cents: number;
+  roth_cents: number;
+  hsa_cents: number;
+  cash_cents: number;
+  investable_total_cents: number;
+  traditional_ira_cents: number;
+  home_equity_cents: number;
+  has_401k_account: boolean;
+  has_hsa_account: boolean;
+  has_roth_ira_account: boolean;
+  has_traditional_ira_account: boolean;
+  has_taxable_brokerage: boolean;
+  asset_classes: RetirementAssetClassShare[];
+  using_default_allocation: boolean;
+  taxable_cost_basis_cents: number;
+  taxable_tracked_mv_cents: number;
+  taxable_fixed_income_cents: number;
+  taxable_cash_sweep_cents: number;
+  taxable_intl_equity_cents: number;
+  taxable_us_equity_cents: number;
+  roth_fixed_income_cents: number;
+  roth_equity_cents: number;
+  tax_deferred_fixed_income_cents: number;
+  tax_deferred_equity_cents: number;
+  taxable_unrealized_gain_cents: number;
+  taxable_unrealized_loss_cents: number;
+  tax_loss_candidate_count: number;
+  trailing_12m_taxable_dividends_cents: number;
+  active_history_months: number;
+  annualized_income_cents: number;
+  annualized_expense_cents: number;
+  annualized_savings_cents: number;
+  savings_rate_pct: number;
+  mortgage_monthly_pi_cents: number;
+  mortgage_payoff_years: number;
+  mortgage_account_name?: string;
+}
+
+export interface RetirementProjectionYear {
+  year_index: number;
+  calendar_year: number;
+  age: number;
+  retired: boolean;
+  deflator: number;
+  taxable_cents: number;
+  tax_deferred_cents: number;
+  roth_cents: number;
+  hsa_cents: number;
+  total_nominal_cents: number;
+  total_real_cents: number;
+  contribution_cents: number;
+  target_spend_cents: number;
+  social_security_cents: number;
+  other_income_cents: number;
+  rmd_cents: number;
+  portfolio_withdrawal_cents: number;
+  estimated_tax_cents: number;
+  shortfall_cents: number;
+  mc_p10_cents: number;
+  mc_p25_cents: number;
+  mc_p50_cents: number;
+  mc_p75_cents: number;
+  mc_p90_cents: number;
+}
+
+export interface RetirementMonteCarlo {
+  simulations: number;
+  success_rate_pct: number;
+  depletion_risk_age: number;
+  median_at_retirement_real_cents: number;
+  p10_at_retirement_real_cents: number;
+  p90_at_retirement_real_cents: number;
+  median_ending_real_cents: number;
+  p10_ending_real_cents: number;
+}
+
+export interface RetirementSensitivity {
+  key: string;
+  label: string;
+  description: string;
+  success_rate_pct: number;
+  success_delta_pct: number;
+  retire_balance_real_cents: number;
+  retire_balance_delta_real_cents: number;
+}
+
+export interface RetirementContributionStep {
+  order: number;
+  key: string;
+  title: string;
+  status: 'complete' | 'partial' | 'opportunity' | 'caution' | 'not_applicable';
+  annual_limit_cents: number;
+  planned_cents: number;
+  remaining_room_cents: number;
+  est_annual_tax_savings_cents: number;
+  badge: string;
+  detail: string;
+  warning?: string;
+}
+
+export interface RetirementTaxInsight {
+  severity: 'high' | 'medium' | 'positive' | 'info';
+  category: string;
+  title: string;
+  detail: string;
+  impact_cents: number;
+}
+
+export interface RetirementAssetLocation {
+  estimated_annual_tax_drag_cents: number;
+  estimated_optimizable_savings_cents: number;
+  items: RetirementTaxInsight[];
+}
+
+export interface RetirementWithdrawalStrategy {
+  taxable_share_at_retire_pct: number;
+  tax_deferred_share_at_retire_pct: number;
+  roth_hsa_share_at_retire_pct: number;
+  rmd_start_age: number;
+  projected_first_rmd_real_cents: number;
+  projected_first_rmd_nominal_cents: number;
+  projected_peak_rmd_real_cents: number;
+  rmd_risk_level: 'low' | 'moderate' | 'high';
+  roth_conversion_window_years: number;
+  suggested_annual_conversion_real_cents: number;
+  pretax_heavy_warning: boolean;
+  sequencing_steps: string[];
+}
+
+export interface RetirementTaxGuidance {
+  tax_year: number;
+  filing_status: string;
+  estimated_federal_marginal_pct: number;
+  estimated_state_pct: number;
+  combined_marginal_pct: number;
+  estimated_effective_fed_pct: number;
+  estimated_ltcg_rate_pct: number;
+  niit_applies: boolean;
+  projected_retirement_marginal_pct: number;
+  projected_retirement_effective_pct: number;
+  pretax_vs_roth_verdict: 'pretax' | 'roth' | 'split';
+  pretax_vs_roth_summary: string;
+  pro_rata_warning?: string;
+  contribution_waterfall: RetirementContributionStep[];
+  asset_location: RetirementAssetLocation;
+  withdrawal: RetirementWithdrawalStrategy;
+}
+
+export interface RetirementPlanResult {
+  blended_nominal_return_pct: number;
+  blended_real_return_pct: number;
+  blended_volatility_pct: number;
+  tax_drag_pct: number;
+  starting_portfolio_cents: number;
+  required_nest_egg_real_cents: number;
+  required_nest_egg_nominal_cents: number;
+  base_swr_target_real_cents: number;
+  pre_ss_bridge_real_cents: number;
+  projected_at_retire_real_cents: number;
+  projected_at_retire_nominal_cents: number;
+  funded_pct: number;
+  surplus_shortfall_real_cents: number;
+  coast_fi_number_real_cents: number;
+  coast_fi_reached: boolean;
+  estimated_fi_age: number | null;
+  retire_annual_spend_real_cents: number;
+  retire_annual_gap_real_cents: number;
+  years: RetirementProjectionYear[];
+  monte_carlo: RetirementMonteCarlo;
+  sensitivities: RetirementSensitivity[];
+  tax_guidance: RetirementTaxGuidance;
+}
+
+export interface RetirementPlanResponse {
+  profile: RetirementProfile;
+  saved: boolean;
+  snapshot: RetirementSnapshot;
+  plan: RetirementPlanResult;
+}

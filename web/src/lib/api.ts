@@ -28,6 +28,10 @@ import type {
   RecurringRule,
   RecurringSuggestion,
   ReportsAnalytics,
+  RetirementPlanResponse,
+  RetirementPlanResult,
+  RetirementProfile,
+  RetirementSnapshot,
   Rule,
   RuleApplyResult,
   SyncRun,
@@ -641,5 +645,17 @@ export const api = {
     request<MortgageEvaluation>('/mortgage/evaluate', {
       method: 'POST',
       body: JSON.stringify(body)
+    }),
+
+  getRetirementPlan: () => request<RetirementPlanResponse>('/retirement/plan'),
+  saveRetirementProfile: (profile: RetirementProfile) =>
+    request<{ profile: RetirementProfile; saved: boolean }>('/retirement/profile', {
+      method: 'PUT',
+      body: JSON.stringify(profile)
+    }),
+  evaluateRetirement: (profile: RetirementProfile) =>
+    request<{ snapshot: RetirementSnapshot; plan: RetirementPlanResult }>('/retirement/evaluate', {
+      method: 'POST',
+      body: JSON.stringify(profile)
     })
 };

@@ -15,6 +15,7 @@
     TrendingUp,
     X
   } from 'lucide-svelte';
+  import RetirementPlanner from '../components/RetirementPlanner.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney } from '../lib/format';
@@ -27,6 +28,28 @@
     RefiScenario
   } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
+
+  let {
+    initialTab = 'goals'
+  }: {
+    initialTab?: 'goals' | 'retirement';
+  } = $props();
+
+  let activeSubTab = $state<'goals' | 'retirement'>('goals');
+  $effect(() => {
+    activeSubTab = initialTab === 'retirement' ? 'retirement' : 'goals';
+  });
+
+  function setSubTab(tab: 'goals' | 'retirement') {
+    activeSubTab = tab;
+    try {
+      const url = tab === 'retirement' ? '/goals?tab=retirement' : '/goals';
+      const st = (window.history.state as Record<string, unknown> | null) ?? {};
+      window.history.replaceState({ ...st, tab: 'goals' }, '', url);
+    } catch {
+      // ignore history errors
+    }
+  }
 
   let goals = $state<Goal[]>([]);
   let accounts = $state<Account[]>([]);
@@ -396,18 +419,45 @@
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h2 class="text-2xl font-semibold tracking-tight text-white">Goals &amp; Home Equity</h2>
-      <p class="text-sm text-slate-400">Savings targets, home equity &amp; live mortgage market evaluator</p>
+      <h2 class="text-2xl font-semibold tracking-tight text-white">Goals &amp; Planning</h2>
+      <p class="text-sm text-slate-400">Savings targets, home equity, mortgage evaluator &amp; retirement projections</p>
     </div>
+    {#if activeSubTab === 'goals'}
+      <button
+        onclick={openNew}
+        class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 active:scale-[0.98]"
+      >
+        <Plus class="h-4 w-4" />
+        New Goal
+      </button>
+    {/if}
+  </div>
+
+  <!-- Sub-tab Navigation -->
+  <div class="inline-flex w-full overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/90 p-1 sm:w-auto">
     <button
-      onclick={openNew}
-      class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 active:scale-[0.98]"
+      type="button"
+      onclick={() => setSubTab('goals')}
+      class="flex-1 whitespace-nowrap rounded-lg px-4 py-1.5 text-xs font-semibold transition sm:flex-none {activeSubTab === 'goals'
+        ? 'bg-emerald-500 text-slate-950 shadow-sm'
+        : 'text-slate-400 hover:text-white'}"
     >
-      <Plus class="h-4 w-4" />
-      New Goal
+      Goals &amp; Equity
+    </button>
+    <button
+      type="button"
+      onclick={() => setSubTab('retirement')}
+      class="flex-1 whitespace-nowrap rounded-lg px-4 py-1.5 text-xs font-semibold transition sm:flex-none {activeSubTab === 'retirement'
+        ? 'bg-emerald-500 text-slate-950 shadow-sm'
+        : 'text-slate-400 hover:text-white'}"
+    >
+      Retirement &amp; Tax
     </button>
   </div>
 
+  {#if activeSubTab === 'retirement'}
+    <RetirementPlanner />
+  {:else}
   {#if error}
     <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
   {/if}
@@ -961,6 +1011,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 </div>
 
 {#if showModal}

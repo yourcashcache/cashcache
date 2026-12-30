@@ -407,20 +407,20 @@
 
           <!-- Tablet / Desktop Table -->
           <div class="hidden overflow-x-auto sm:block">
-            <table class="w-full text-left text-sm">
+            <table class="w-full min-w-[640px] text-left text-sm">
               <thead class="border-b border-slate-800/70 text-[11px] text-slate-400">
                 <tr>
-                  <th class="px-3 py-2 pl-5 font-medium whitespace-nowrap">Category</th>
-                  <th class="px-3 py-2 text-right font-medium whitespace-nowrap">Budgeted</th>
-                  <th class="hidden px-3 py-2 text-right font-medium whitespace-nowrap md:table-cell">Rollover</th>
-                  <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{grp.kind === 'income' ? 'Received' : 'Spent'}</th>
-                  <th class="px-3 py-2 pr-5 text-right font-medium whitespace-nowrap">Remaining</th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Category</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Budgeted</th>
+                  <th class="hidden px-4 py-2.5 text-right font-medium whitespace-nowrap md:table-cell">Rollover</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">{grp.kind === 'income' ? 'Received' : 'Spent'}</th>
+                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Remaining</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
                 {#each grp.categories as item}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="px-3 py-3 pl-5">
+                    <td class="py-3 pr-4 pl-5">
                       <div class="flex items-center gap-2">
                         <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {item.category.color}"></span>
                         <button
@@ -460,7 +460,7 @@
                       </div>
                     </td>
 
-                    <td class="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                    <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">
                       {#if editingCatID === item.category.id}
                         <input
                           bind:value={editingValue}
@@ -485,7 +485,7 @@
                       {/if}
                     </td>
 
-                    <td class="hidden px-3 py-3 text-right text-xs whitespace-nowrap tabular-nums md:table-cell">
+                    <td class="hidden px-4 py-3 text-right text-xs whitespace-nowrap tabular-nums md:table-cell">
                       <button
                         onclick={() => openRollover(item)}
                         class="rounded px-1.5 py-0.5 hover:bg-slate-800 {item.rollover_in_cents > 0 ? 'text-sky-300' : item.rollover_in_cents < 0 ? 'text-rose-300' : 'text-slate-500'}"
@@ -494,11 +494,11 @@
                       </button>
                     </td>
 
-                    <td class="px-3 py-3 text-right whitespace-nowrap text-slate-300 tabular-nums">
+                    <td class="px-4 py-3 text-right whitespace-nowrap text-slate-300 tabular-nums">
                       {formatMoney(item.spent_cents)}
                     </td>
 
-                    <td class="px-3 py-3 pr-5 text-right font-semibold whitespace-nowrap tabular-nums {item.available_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                    <td class="py-3 pr-5 pl-4 text-right font-semibold whitespace-nowrap tabular-nums {item.available_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                       {formatMoney(item.available_cents)}
                     </td>
                   </tr>

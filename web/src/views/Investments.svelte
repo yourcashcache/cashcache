@@ -597,26 +597,26 @@
 
         {#if hasSavedTargets || showTargetEditor}
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+            <table class="w-full min-w-[520px] text-left text-xs">
               <thead class="border-b border-slate-800 text-slate-400">
                 <tr>
-                  <th class="pr-3 pb-2 font-medium">Asset Class</th>
-                  <th class="px-3 pb-2 text-right font-medium whitespace-nowrap">Actual</th>
-                  <th class="px-3 pb-2 text-right font-medium whitespace-nowrap">Target</th>
-                  <th class="pl-3 pb-2 text-right font-medium whitespace-nowrap">Action</th>
+                  <th class="pr-4 pb-2 font-medium whitespace-nowrap">Asset Class</th>
+                  <th class="px-4 pb-2 text-right font-medium whitespace-nowrap">Actual</th>
+                  <th class="px-4 pb-2 text-right font-medium whitespace-nowrap">Target</th>
+                  <th class="pl-4 pb-2 text-right font-medium whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
                 {#each rebalanceRows as row}
                   <tr>
-                    <td class="py-2 pr-3 font-medium text-slate-200">{row.label}</td>
-                    <td class="px-3 py-2 text-right whitespace-nowrap text-slate-300 tabular-nums">
+                    <td class="py-2.5 pr-4 font-medium whitespace-nowrap text-slate-200">{row.label}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">
                       {row.actualPct.toFixed(1)}% · {formatMoney(row.actualCents)}
                     </td>
-                    <td class="px-3 py-2 text-right whitespace-nowrap text-slate-300 tabular-nums">
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">
                       {row.targetPct.toFixed(1)}%
                     </td>
-                    <td class="py-2 pl-3 text-right font-medium whitespace-nowrap tabular-nums {row.driftCents > 0 ? 'text-emerald-400' : row.driftCents < 0 ? 'text-rose-400' : 'text-slate-500'}">
+                    <td class="py-2.5 pl-4 text-right font-medium whitespace-nowrap tabular-nums {row.driftCents > 0 ? 'text-emerald-400' : row.driftCents < 0 ? 'text-rose-400' : 'text-slate-500'}">
                       {#if row.driftCents > 50}
                         Buy {formatMoney(row.driftCents)}
                       {:else if row.driftCents < -50}
@@ -713,43 +713,69 @@
           <h3 class="text-sm font-semibold text-white">Aggregated Exposure by Ticker</h3>
           <p class="text-xs text-slate-500">Combines identical holdings (e.g. VFIAX) across taxable, IRA, and 401(k) accounts.</p>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
+        <!-- Mobile Stacked Cards -->
+        <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
+          {#each data.analytics.positions_by_ticker as p}
+            <div class="space-y-1.5 py-3 text-xs">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  {#if p.ticker}
+                    <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">{p.ticker}</span>
+                  {/if}
+                  <span class="truncate font-medium text-slate-100" title={p.security_name}>{p.security_name}</span>
+                </div>
+                <span class="shrink-0 font-semibold whitespace-nowrap text-white tabular-nums">{formatMoney(p.market_value_cents)}</span>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+                <span>{p.account_count} acct{p.account_count === 1 ? '' : 's'} · {formatShares(p.quantity_micros)} sh · {p.weight_pct.toFixed(1)}%</span>
+                {#if p.unrealized_gain_cents != null}
+                  <span class="font-medium {p.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                    {p.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(p.unrealized_gain_cents)}
+                    {#if p.unrealized_gain_pct != null} ({p.unrealized_gain_pct >= 0 ? '+' : ''}{p.unrealized_gain_pct}%){/if}
+                  </span>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+
+        <div class="hidden overflow-x-auto md:block">
+          <table class="w-full min-w-[800px] text-left text-xs">
             <thead class="border-y border-slate-800 text-slate-400">
               <tr>
-                <th class="px-3 py-2.5 pl-5 font-medium whitespace-nowrap">Security</th>
-                <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Accounts</th>
-                <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Shares</th>
-                <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Value</th>
-                <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Weight</th>
-                <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Tracked Basis</th>
-                <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Gain / Loss</th>
+                <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Security</th>
+                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Accounts</th>
+                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Shares</th>
+                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Value</th>
+                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Weight</th>
+                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Tracked Basis</th>
+                <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Gain / Loss</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
               {#each data.analytics.positions_by_ticker as p}
                 <tr class="hover:bg-slate-800/25">
-                  <td class="max-w-[240px] px-3 py-2.5 pl-5">
-                    <div class="flex items-center gap-1.5 min-w-0">
+                  <td class="py-2.5 pr-4 pl-5">
+                    <div class="flex max-w-[220px] items-center gap-1.5 xl:max-w-[280px]">
                       {#if p.ticker}
                         <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">{p.ticker}</span>
                       {/if}
                       <span class="truncate font-medium text-slate-100" title={p.security_name}>{p.security_name}</span>
                     </div>
                   </td>
-                  <td class="px-3 py-2.5 text-right text-slate-400 tabular-nums">{p.account_count}</td>
-                  <td class="px-3 py-2.5 text-right text-slate-300 tabular-nums">{formatShares(p.quantity_micros)}</td>
-                  <td class="px-3 py-2.5 text-right font-semibold text-white tabular-nums">{formatMoney(p.market_value_cents)}</td>
-                  <td class="px-3 py-2.5 text-right text-slate-300 tabular-nums">{p.weight_pct.toFixed(1)}%</td>
-                  <td class="px-3 py-2.5 text-right text-slate-400 tabular-nums">
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">{p.account_count}</td>
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">{formatShares(p.quantity_micros)}</td>
+                  <td class="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-white tabular-nums">{formatMoney(p.market_value_cents)}</td>
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">{p.weight_pct.toFixed(1)}%</td>
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">
                     {p.cost_basis_cents != null ? formatMoney(p.cost_basis_cents) : '—'}
                   </td>
-                  <td class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap tabular-nums">
+                  <td class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap tabular-nums">
                     {#if p.unrealized_gain_cents != null}
                       <span class="{p.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                         {p.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(p.unrealized_gain_cents)}
                         {#if p.unrealized_gain_pct != null}
-                          <span class="text-[10px]">({p.unrealized_gain_pct >= 0 ? '+' : ''}{p.unrealized_gain_pct}%)</span>
+                          <span class="ml-1 text-[10px]">({p.unrealized_gain_pct >= 0 ? '+' : ''}{p.unrealized_gain_pct}%)</span>
                         {/if}
                       </span>
                     {:else}
@@ -830,22 +856,55 @@
       {#if (data.account_summaries?.length ?? 0) > 0}
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <h3 class="mb-3 text-sm font-semibold text-white">Accounts &amp; Tax Buckets</h3>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+          <!-- Mobile Stacked Cards -->
+          <div class="divide-y divide-slate-800/60 md:hidden">
+            {#each data.account_summaries ?? [] as acc}
+              <div class="space-y-1.5 py-2.5 text-xs">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <InstitutionIcon
+                      iconUrl={accountByID.get(acc.account_id)?.icon_url}
+                      institutionName={accountByID.get(acc.account_id)?.institution_name}
+                      accountName={acc.account_name}
+                      provider={accountByID.get(acc.account_id)?.provider}
+                      accountType="investment"
+                      accountSubtype={acc.account_subtype}
+                      brandColor={accountByID.get(acc.account_id)?.brand_color}
+                      size="sm"
+                    />
+                    <span class="truncate font-medium text-slate-200" title={acc.account_name}>{acc.account_name}</span>
+                  </div>
+                  <span class="shrink-0 font-semibold whitespace-nowrap text-white tabular-nums">{formatMoney(acc.balance_cents)}</span>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{acc.tax_bucket}</span>
+                  <span class="text-slate-400 tabular-nums">
+                    Basis {formatMoney(acc.cost_basis_cents)} ·
+                    <span class="font-medium {acc.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                      {acc.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(acc.unrealized_gain_cents)}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            {/each}
+          </div>
+
+          <div class="hidden overflow-x-auto md:block">
+            <table class="w-full min-w-[700px] text-left text-xs">
               <thead class="border-b border-slate-800 text-slate-400">
                 <tr>
-                  <th class="pr-3 pb-2 font-medium">Account</th>
-                  <th class="px-3 pb-2 font-medium whitespace-nowrap">Tax Bucket</th>
-                  <th class="px-3 pb-2 text-right font-medium whitespace-nowrap">Balance</th>
-                  <th class="px-3 pb-2 text-right font-medium whitespace-nowrap">Tracked Basis</th>
-                  <th class="pl-3 pb-2 text-right font-medium whitespace-nowrap">Gain / Loss</th>
+                  <th class="pr-4 pb-2.5 font-medium whitespace-nowrap">Account</th>
+                  <th class="px-4 pb-2.5 font-medium whitespace-nowrap">Tax Bucket</th>
+                  <th class="px-4 pb-2.5 text-right font-medium whitespace-nowrap">Balance</th>
+                  <th class="px-4 pb-2.5 text-right font-medium whitespace-nowrap">Tracked Basis</th>
+                  <th class="pb-2.5 pl-4 text-right font-medium whitespace-nowrap">Gain / Loss</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
                 {#each data.account_summaries ?? [] as acc}
                   <tr>
-                    <td class="max-w-[220px] py-2 pr-3 font-medium text-slate-200" title={acc.account_name}>
-                      <div class="flex items-center gap-2">
+                    <td class="py-2.5 pr-4 font-medium text-slate-200" title={acc.account_name}>
+                      <div class="flex max-w-[240px] items-center gap-2 xl:max-w-[320px]">
                         <InstitutionIcon
                           iconUrl={accountByID.get(acc.account_id)?.icon_url}
                           institutionName={accountByID.get(acc.account_id)?.institution_name}
@@ -859,12 +918,12 @@
                         <span class="truncate">{acc.account_name}</span>
                       </div>
                     </td>
-                    <td class="px-3 py-2 whitespace-nowrap">
-                      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{acc.tax_bucket}</span>
+                    <td class="px-4 py-2.5 whitespace-nowrap">
+                      <span class="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">{acc.tax_bucket}</span>
                     </td>
-                    <td class="px-3 py-2 text-right whitespace-nowrap font-medium text-white tabular-nums">{formatMoney(acc.balance_cents)}</td>
-                    <td class="px-3 py-2 text-right whitespace-nowrap text-slate-400 tabular-nums">{formatMoney(acc.cost_basis_cents)}</td>
-                    <td class="py-2 pl-3 text-right whitespace-nowrap font-medium tabular-nums {acc.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap font-medium text-white tabular-nums">{formatMoney(acc.balance_cents)}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">{formatMoney(acc.cost_basis_cents)}</td>
+                    <td class="py-2.5 pl-4 text-right whitespace-nowrap font-medium tabular-nums {acc.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                       {acc.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(acc.unrealized_gain_cents)}
                     </td>
                   </tr>
@@ -911,8 +970,8 @@
         {#if data.holdings.length === 0}
           <p class="px-5 pb-6 text-sm text-slate-500">No holdings snapshots yet.</p>
         {:else}
-          <!-- Mobile Stacked Cards -->
-          <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
+          <!-- Mobile / Tablet Stacked Cards -->
+          <div class="divide-y divide-slate-800/70 px-4 pb-2 lg:hidden">
             {#each filteredHoldings as h}
               <div class="space-y-2.5 py-3">
                 <div class="flex items-start justify-between gap-3">
@@ -970,38 +1029,40 @@
           </div>
 
           <!-- Desktop Table -->
-          <div class="hidden overflow-x-auto md:block">
-            <table class="w-full text-left text-sm">
+          <div class="hidden overflow-x-auto lg:block">
+            <table class="w-full min-w-[880px] text-left text-sm">
               <thead class="border-y border-slate-800 text-xs text-slate-400">
                 <tr>
-                  <th class="px-3 py-2.5 pl-5 font-medium whitespace-nowrap">Security</th>
-                  <th class="px-3 py-2.5 font-medium whitespace-nowrap">Asset Class</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Shares</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Value</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Cost Basis</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Gain / Loss</th>
-                  <th class="w-10 px-3 py-2.5 pr-5"></th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Security</th>
+                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Asset Class</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Shares</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Value</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Cost Basis</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Gain / Loss</th>
+                  <th class="w-10 py-2.5 pr-5 pl-2"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each filteredHoldings as h}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="min-w-[180px] max-w-[240px] px-3 py-3 pl-5 xl:max-w-[300px]">
-                      <div class="flex min-w-0 items-center gap-1.5">
-                        {#if h.ticker}
-                          <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">{h.ticker}</span>
-                        {/if}
-                        <span class="truncate font-medium text-white" title={h.security_name}>{h.security_name}</span>
-                      </div>
-                      <div class="mt-0.5 truncate text-xs text-slate-500" title="{h.account_name} · {h.snapshot_date}">
-                        {h.account_name} · {h.snapshot_date}
+                    <td class="py-3 pr-4 pl-5">
+                      <div class="max-w-[230px] xl:max-w-[290px]">
+                        <div class="flex min-w-0 items-center gap-1.5">
+                          {#if h.ticker}
+                            <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">{h.ticker}</span>
+                          {/if}
+                          <span class="truncate font-medium text-white" title={h.security_name}>{h.security_name}</span>
+                        </div>
+                        <div class="mt-0.5 truncate text-xs text-slate-500" title="{h.account_name} · {h.snapshot_date}">
+                          {h.account_name} · {h.snapshot_date}
+                        </div>
                       </div>
                     </td>
-                    <td class="px-3 py-3 whitespace-nowrap">
+                    <td class="px-4 py-3 whitespace-nowrap">
                       <select
                         value={h.asset_class}
                         onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
-                        class="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                        class="w-36 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
                       >
                         <option value="us_equity">US Equity</option>
                         <option value="intl_equity">Intl Equity</option>
@@ -1011,15 +1072,15 @@
                         <option value="unclassified">Unclassified</option>
                       </select>
                     </td>
-                    <td class="px-3 py-3 text-right text-xs whitespace-nowrap text-slate-300 tabular-nums">
+                    <td class="px-4 py-3 text-right text-xs whitespace-nowrap text-slate-300 tabular-nums">
                       <div>{formatShares(h.quantity_micros)}</div>
                       <div class="text-[11px] text-slate-500">@ {formatPrice(h.price_micros)}</div>
                     </td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                    <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">
                       <div class="font-semibold text-white">{formatMoney(h.market_value_cents)}</div>
                       <div class="text-[11px] text-slate-500">{h.weight_pct}%</div>
                     </td>
-                    <td class="px-3 py-3 text-right text-xs whitespace-nowrap tabular-nums">
+                    <td class="px-4 py-3 text-right text-xs whitespace-nowrap tabular-nums">
                       <button
                         type="button"
                         onclick={() => openCostBasisModal(h)}
@@ -1035,7 +1096,7 @@
                         </span>
                       </button>
                     </td>
-                    <td class="px-3 py-3 text-right text-xs whitespace-nowrap tabular-nums">
+                    <td class="px-4 py-3 text-right text-xs whitespace-nowrap tabular-nums">
                       {#if h.unrealized_gain_cents != null}
                         <div class={h.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                           {h.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(h.unrealized_gain_cents)}
@@ -1049,7 +1110,7 @@
                         <span class="text-slate-600">—</span>
                       {/if}
                     </td>
-                    <td class="w-10 px-3 py-3 pr-5 text-right whitespace-nowrap">
+                    <td class="w-10 py-3 pr-5 pl-2 text-right whitespace-nowrap">
                       {#if h.source === 'manual'}
                         <button onclick={() => handleDeleteHolding(h.id)} class="rounded p-1 text-slate-500 hover:text-rose-400" title="Delete holding">
                           <Trash2 class="h-3.5 w-3.5" />
@@ -1073,35 +1134,62 @@
         {#if (data.analytics?.dividends_by_holding.length ?? 0) === 0}
           <p class="px-5 pb-6 text-sm text-slate-500">No dividend or interest payouts found in the last 12 months.</p>
         {:else}
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+          <!-- Mobile Stacked Cards -->
+          <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
+            {#each data.analytics?.dividends_by_holding ?? [] as d}
+              <div class="space-y-1 py-2.5 text-xs">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex min-w-0 items-center gap-1.5">
+                      {#if d.ticker}
+                        <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">{d.ticker}</span>
+                      {/if}
+                      <span class="truncate font-medium text-slate-100">{d.security_name}</span>
+                    </div>
+                    <div class="truncate text-[11px] text-slate-500">{d.account_name} · {d.last_paid_date}</div>
+                  </div>
+                  <span class="shrink-0 font-semibold whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(d.trailing_12m_cents)}</span>
+                </div>
+                <div class="text-[11px] text-slate-400 tabular-nums">
+                  {d.payment_count} payout{d.payment_count === 1 ? '' : 's'}
+                  {#if d.trailing_yield_pct > 0} · Yield {d.trailing_yield_pct.toFixed(2)}%{/if}
+                  {#if d.yield_on_cost_pct > 0} · YoC {d.yield_on_cost_pct.toFixed(2)}%{/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+
+          <div class="hidden overflow-x-auto md:block">
+            <table class="w-full min-w-[700px] text-left text-xs">
               <thead class="border-y border-slate-800 text-slate-400">
                 <tr>
-                  <th class="px-3 py-2.5 pl-5 font-medium whitespace-nowrap">Holding</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Payouts</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Yield</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Yield on Cost</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Last Paid</th>
-                  <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">12M Total</th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Holding</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Payouts</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Yield</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Yield on Cost</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Last Paid</th>
+                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">12M Total</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each data.analytics?.dividends_by_holding ?? [] as d}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="max-w-[240px] px-3 py-2.5 pl-5">
-                      <div class="flex items-center gap-1.5 min-w-0">
-                        {#if d.ticker}
-                          <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">{d.ticker}</span>
-                        {/if}
-                        <span class="truncate font-medium text-slate-100">{d.security_name}</span>
+                    <td class="py-2.5 pr-4 pl-5">
+                      <div class="max-w-[220px] xl:max-w-[280px]">
+                        <div class="flex min-w-0 items-center gap-1.5">
+                          {#if d.ticker}
+                            <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">{d.ticker}</span>
+                          {/if}
+                          <span class="truncate font-medium text-slate-100" title={d.security_name}>{d.security_name}</span>
+                        </div>
+                        <div class="truncate text-[11px] text-slate-500" title={d.account_name}>{d.account_name}</div>
                       </div>
-                      <div class="truncate text-[11px] text-slate-500">{d.account_name}</div>
                     </td>
-                    <td class="px-3 py-2.5 text-right text-slate-400 tabular-nums">{d.payment_count}</td>
-                    <td class="px-3 py-2.5 text-right text-sky-300 tabular-nums">{d.trailing_yield_pct > 0 ? `${d.trailing_yield_pct.toFixed(2)}%` : '—'}</td>
-                    <td class="px-3 py-2.5 text-right text-emerald-300 tabular-nums">{d.yield_on_cost_pct > 0 ? `${d.yield_on_cost_pct.toFixed(2)}%` : '—'}</td>
-                    <td class="px-3 py-2.5 text-right text-slate-400 whitespace-nowrap">{d.last_paid_date}</td>
-                    <td class="px-3 py-2.5 pr-5 text-right font-semibold text-emerald-400 whitespace-nowrap tabular-nums">{formatMoney(d.trailing_12m_cents)}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">{d.payment_count}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-sky-300 tabular-nums">{d.trailing_yield_pct > 0 ? `${d.trailing_yield_pct.toFixed(2)}%` : '—'}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-emerald-300 tabular-nums">{d.yield_on_cost_pct > 0 ? `${d.yield_on_cost_pct.toFixed(2)}%` : '—'}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400">{d.last_paid_date}</td>
+                    <td class="py-2.5 pr-5 pl-4 text-right font-semibold whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(d.trailing_12m_cents)}</td>
                   </tr>
                 {/each}
               </tbody>
@@ -1135,24 +1223,28 @@
           </div>
 
           <div class="hidden overflow-x-auto md:block">
-            <table class="w-full text-left text-sm">
+            <table class="w-full min-w-[720px] text-left text-sm">
               <thead class="border-y border-slate-800 text-xs text-slate-400">
                 <tr>
-                  <th class="px-3 py-2.5 pl-5 font-medium whitespace-nowrap">Date</th>
-                  <th class="px-3 py-2.5 font-medium whitespace-nowrap">Type</th>
-                  <th class="px-3 py-2.5 font-medium whitespace-nowrap">Description</th>
-                  <th class="px-3 py-2.5 font-medium whitespace-nowrap">Account</th>
-                  <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Amount</th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Date</th>
+                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Type</th>
+                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Description</th>
+                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Account</th>
+                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Amount</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each data.recent_activity as act}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="px-3 py-2.5 pl-5 text-xs whitespace-nowrap text-slate-400">{act.date}</td>
-                    <td class="px-3 py-2.5 text-xs uppercase whitespace-nowrap text-sky-300">{act.subtype}</td>
-                    <td class="max-w-[260px] truncate px-3 py-2.5 text-slate-100" title={act.description}>{act.description}</td>
-                    <td class="max-w-[180px] truncate px-3 py-2.5 text-xs text-slate-400" title={act.account_name}>{act.account_name}</td>
-                    <td class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(act.amount_cents)}</td>
+                    <td class="py-2.5 pr-4 pl-5 text-xs whitespace-nowrap text-slate-400">{act.date}</td>
+                    <td class="px-4 py-2.5 text-xs uppercase whitespace-nowrap text-sky-300">{act.subtype}</td>
+                    <td class="px-4 py-2.5">
+                      <div class="max-w-[260px] truncate text-slate-100" title={act.description}>{act.description}</div>
+                    </td>
+                    <td class="px-4 py-2.5">
+                      <div class="max-w-[200px] truncate text-xs text-slate-400" title={act.account_name}>{act.account_name}</div>
+                    </td>
+                    <td class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(act.amount_cents)}</td>
                   </tr>
                 {/each}
               </tbody>

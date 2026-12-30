@@ -505,7 +505,7 @@
     </div>
 
     <!-- Accounts & Recent Transactions -->
-    <div class="grid gap-6 lg:grid-cols-3">
+    <div class="grid gap-6 xl:grid-cols-3">
       <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
         <div class="mb-3 flex items-center justify-between gap-2">
           <h3 class="text-sm font-semibold text-white">Accounts</h3>
@@ -557,7 +557,7 @@
         {/if}
       </div>
 
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5 lg:col-span-2">
+      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5 xl:col-span-2">
         <div class="mb-3 flex items-center justify-between gap-2">
           <h3 class="text-sm font-semibold text-white">Recent Transactions</h3>
           <button
@@ -608,31 +608,33 @@
 
           <!-- Tablet / Desktop Table -->
           <div class="hidden overflow-x-auto sm:block">
-            <table class="w-full text-left text-sm">
+            <table class="w-full min-w-[560px] text-left text-sm">
               <thead class="border-b border-slate-800 text-xs text-slate-400">
                 <tr>
-                  <th class="pr-3 pb-2 font-medium whitespace-nowrap">Date</th>
-                  <th class="pr-3 pb-2 font-medium whitespace-nowrap">Description</th>
-                  <th class="pr-3 pb-2 font-medium whitespace-nowrap">Category</th>
-                  <th class="pb-2 text-right font-medium whitespace-nowrap">Amount</th>
+                  <th class="pr-4 pb-2 font-medium whitespace-nowrap">Date</th>
+                  <th class="px-4 pb-2 font-medium whitespace-nowrap">Description</th>
+                  <th class="px-4 pb-2 font-medium whitespace-nowrap">Category</th>
+                  <th class="pb-2 pl-4 text-right font-medium whitespace-nowrap">Amount</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each data.recent_transactions as txn}
                   <tr class="transition hover:bg-slate-800/40">
-                    <td class="py-2.5 pr-3 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
-                    <td class="max-w-[260px] py-2.5 pr-3">
-                      <button
-                        type="button"
-                        onclick={() => openCategorize(txn)}
-                        class="block max-w-full text-left hover:text-emerald-300"
-                        title="Click to categorize {txn.display_name}"
-                      >
-                        <div class="truncate font-medium text-slate-100">{txn.display_name}</div>
-                        <div class="mt-0.5 truncate text-xs text-slate-500">{txn.account_name}</div>
-                      </button>
+                    <td class="py-2.5 pr-4 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
+                    <td class="px-4 py-2.5">
+                      <div class="max-w-[240px] xl:max-w-[300px]">
+                        <button
+                          type="button"
+                          onclick={() => openCategorize(txn)}
+                          class="block max-w-full text-left hover:text-emerald-300"
+                          title="Click to categorize {txn.display_name}"
+                        >
+                          <div class="truncate font-medium text-slate-100">{txn.display_name}</div>
+                          <div class="mt-0.5 truncate text-xs text-slate-500">{txn.account_name}</div>
+                        </button>
+                      </div>
                     </td>
-                    <td class="py-2.5 pr-3 text-xs whitespace-nowrap">
+                    <td class="px-4 py-2.5 text-xs whitespace-nowrap">
                       <button
                         type="button"
                         onclick={() => openCategorize(txn)}

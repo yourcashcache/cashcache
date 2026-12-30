@@ -318,20 +318,20 @@
         <p class="py-4 text-sm text-slate-500">No accounts are currently included in net worth.</p>
       {:else}
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
+          <table class="w-full min-w-[620px] text-left text-sm">
             <thead class="border-b border-slate-800 text-xs text-slate-400">
               <tr>
-                <th class="px-3 pb-2 pl-0 font-medium whitespace-nowrap">Account</th>
-                <th class="px-3 pb-2 font-medium whitespace-nowrap">Category</th>
-                <th class="px-3 pb-2 text-right font-medium whitespace-nowrap">Balance</th>
-                <th class="px-3 pb-2 pr-0 text-right font-medium"></th>
+                <th class="pr-4 pb-2.5 pl-0 font-medium whitespace-nowrap">Account</th>
+                <th class="px-4 pb-2.5 font-medium whitespace-nowrap">Category</th>
+                <th class="px-4 pb-2.5 text-right font-medium whitespace-nowrap">Balance</th>
+                <th class="pb-2.5 pr-0 pl-4 text-right font-medium"></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
               {#each data.accounts as acc}
                 <tr>
-                  <td class="max-w-[200px] px-3 py-2.5 pl-0 font-medium text-slate-100 sm:max-w-none" title={acc.name}>
-                    <div class="flex items-center gap-2.5">
+                  <td class="py-2.5 pr-4 pl-0 font-medium text-slate-100" title={acc.name}>
+                    <div class="flex max-w-[220px] items-center gap-2.5 sm:max-w-[300px] lg:max-w-[380px]">
                       <InstitutionIcon
                         iconUrl={acc.icon_url}
                         institutionName={acc.institution_name}
@@ -350,8 +350,8 @@
                       {/if}
                     </div>
                   </td>
-                  <td class="px-3 py-2.5 text-xs whitespace-nowrap text-slate-400">{formatAccountType(acc.type)}</td>
-                  <td class="px-3 py-2.5 text-right font-medium whitespace-nowrap text-white tabular-nums">
+                  <td class="px-4 py-2.5 text-xs whitespace-nowrap text-slate-400">{formatAccountType(acc.type)}</td>
+                  <td class="px-4 py-2.5 text-right font-medium whitespace-nowrap text-white tabular-nums">
                     {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
                     {#if (acc.ownership_pct ?? 100) < 100}
                       <div class="text-[10px] font-normal text-slate-500">
@@ -359,7 +359,7 @@
                       </div>
                     {/if}
                   </td>
-                  <td class="px-3 py-2.5 pr-0 text-right whitespace-nowrap">
+                  <td class="py-2.5 pr-0 pl-4 text-right whitespace-nowrap">
                     <button
                       onclick={() => openValuation(acc)}
                       class="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"

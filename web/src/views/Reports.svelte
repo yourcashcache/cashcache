@@ -476,7 +476,7 @@
       </div>
 
       <!-- Spending by Category & Top Merchants -->
-      <div class="grid gap-6 transition-opacity lg:grid-cols-2 {loading ? 'opacity-60' : ''}">
+      <div class="grid gap-6 transition-opacity xl:grid-cols-2 {loading ? 'opacity-60' : ''}">
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80">
           <div class="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-5 pb-3">
             <h3 class="text-sm font-semibold text-white">Spending by Category</h3>
@@ -489,30 +489,30 @@
               <EChart option={categoryDonutOption} height="250px" />
             </div>
             <div class="mt-2 overflow-x-auto border-t border-slate-800">
-              <table class="w-full text-left text-sm">
+              <table class="w-full min-w-[440px] text-left text-sm">
                 <thead class="border-b border-slate-800 text-xs text-slate-400">
                   <tr>
-                    <th class="px-3 py-2.5 pl-5 font-medium whitespace-nowrap">Category</th>
-                    <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Avg / Mo</th>
-                    <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Total</th>
-                    <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Share</th>
+                    <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Category</th>
+                    <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Avg / Mo</th>
+                    <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Total</th>
+                    <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Share</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
                   {#each data.spending_by_category as cat}
                     <tr class="hover:bg-slate-800/25">
-                      <td class="px-3 py-2.5 pl-5">
+                      <td class="py-2.5 pr-4 pl-5">
                         <button
                           onclick={() => onFilterCategory?.(cat.category_id, data!.period_start, data!.period_end)}
-                          class="flex items-center gap-2 text-left text-slate-100 hover:text-emerald-300 hover:underline"
+                          class="flex max-w-[200px] items-center gap-2 text-left text-slate-100 hover:text-emerald-300 hover:underline"
                         >
                           <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {cat.category_color}"></span>
                           <span class="truncate">{cat.category_name}</span>
                         </button>
                       </td>
-                      <td class="px-3 py-2.5 text-right text-xs whitespace-nowrap text-slate-400 tabular-nums">{formatMoney(cat.avg_monthly_cents)}</td>
-                      <td class="px-3 py-2.5 text-right font-medium whitespace-nowrap text-white tabular-nums">{formatMoney(cat.amount_cents)}</td>
-                      <td class="px-3 py-2.5 pr-5 text-right text-xs whitespace-nowrap text-slate-400 tabular-nums">{cat.pct}%</td>
+                      <td class="px-4 py-2.5 text-right text-xs whitespace-nowrap text-slate-400 tabular-nums">{formatMoney(cat.avg_monthly_cents)}</td>
+                      <td class="px-4 py-2.5 text-right font-medium whitespace-nowrap text-white tabular-nums">{formatMoney(cat.amount_cents)}</td>
+                      <td class="py-2.5 pr-5 pl-4 text-right text-xs whitespace-nowrap text-slate-400 tabular-nums">{cat.pct}%</td>
                     </tr>
                   {/each}
                 </tbody>
@@ -530,32 +530,34 @@
             <p class="px-5 pb-6 text-sm text-slate-500">No merchant spending data yet.</p>
           {:else}
             <div class="overflow-x-auto">
-              <table class="w-full text-left text-sm">
+              <table class="w-full min-w-[400px] text-left text-sm">
                 <thead class="border-y border-slate-800 text-xs text-slate-400">
                   <tr>
-                    <th class="px-3 py-2.5 pl-5 font-medium whitespace-nowrap">Merchant</th>
-                    <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Txns</th>
-                    <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Total</th>
+                    <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Merchant</th>
+                    <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Txns</th>
+                    <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Total</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
                   {#each data.top_merchants as m}
                     <tr class="hover:bg-slate-800/25">
-                      <td class="max-w-[220px] truncate px-3 py-2.5 pl-5 font-medium text-slate-100" title={m.merchant}>
-                        {#if onFilterMerchant}
-                          <button
-                            type="button"
-                            onclick={() => onFilterMerchant?.(m.merchant, data!.period_start, data!.period_end)}
-                            class="max-w-full truncate text-left hover:text-emerald-300 hover:underline"
-                          >
+                      <td class="py-2.5 pr-4 pl-5 font-medium text-slate-100">
+                        <div class="max-w-[220px] truncate" title={m.merchant}>
+                          {#if onFilterMerchant}
+                            <button
+                              type="button"
+                              onclick={() => onFilterMerchant?.(m.merchant, data!.period_start, data!.period_end)}
+                              class="max-w-full truncate text-left hover:text-emerald-300 hover:underline"
+                            >
+                              {m.merchant}
+                            </button>
+                          {:else}
                             {m.merchant}
-                          </button>
-                        {:else}
-                          {m.merchant}
-                        {/if}
+                          {/if}
+                        </div>
                       </td>
-                      <td class="px-3 py-2.5 text-right text-xs whitespace-nowrap text-slate-400 tabular-nums">{m.count}</td>
-                      <td class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap text-white tabular-nums">{formatMoney(m.amount_cents)}</td>
+                      <td class="px-4 py-2.5 text-right text-xs whitespace-nowrap text-slate-400 tabular-nums">{m.count}</td>
+                      <td class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap text-white tabular-nums">{formatMoney(m.amount_cents)}</td>
                     </tr>
                   {/each}
                 </tbody>
@@ -614,29 +616,29 @@
           <p class="px-5 pb-6 text-xs text-slate-500">No category movement data available.</p>
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+            <table class="w-full min-w-[540px] text-left text-xs">
               <thead class="border-y border-slate-800 text-slate-400">
                 <tr>
-                  <th class="px-3 py-2.5 pl-5 font-medium">Category</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Prior</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Current</th>
-                  <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Change</th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Category</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Prior</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Current</th>
+                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Change</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each analytics.period_comparison.category_movers as mv}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="px-3 py-2.5 pl-5">
-                      <span class="inline-flex items-center gap-2 font-medium text-slate-100">
-                        <span class="h-2.5 w-2.5 rounded-full" style="background-color: {mv.category_color}"></span>
-                        {mv.category_name}
-                      </span>
+                    <td class="py-2.5 pr-4 pl-5">
+                      <div class="flex max-w-[200px] items-center gap-2 font-medium text-slate-100">
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {mv.category_color}"></span>
+                        <span class="truncate">{mv.category_name}</span>
+                      </div>
                     </td>
-                    <td class="px-3 py-2.5 text-right text-slate-400 tabular-nums">{formatMoney(mv.previous_cents)}</td>
-                    <td class="px-3 py-2.5 text-right text-slate-200 tabular-nums">{formatMoney(mv.current_cents)}</td>
-                    <td class="px-3 py-2.5 pr-5 text-right font-semibold whitespace-nowrap tabular-nums {mv.delta_cents <= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">{formatMoney(mv.previous_cents)}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-200 tabular-nums">{formatMoney(mv.current_cents)}</td>
+                    <td class="py-2.5 pr-5 pl-4 text-right font-semibold whitespace-nowrap tabular-nums {mv.delta_cents <= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                       {mv.delta_cents >= 0 ? '+' : ''}{formatMoney(mv.delta_cents)}
-                      <span class="text-[10px]">({mv.delta_pct >= 0 ? '+' : ''}{mv.delta_pct}%)</span>
+                      <span class="ml-1 text-[10px]">({mv.delta_pct >= 0 ? '+' : ''}{mv.delta_pct}%)</span>
                     </td>
                   </tr>
                 {/each}
@@ -661,31 +663,31 @@
           <p class="px-5 pb-6 text-xs text-slate-500">Set monthly budgets to unlock variance forecasting.</p>
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+            <table class="w-full min-w-[680px] text-left text-xs">
               <thead class="border-y border-slate-800 text-slate-400">
                 <tr>
-                  <th class="px-3 py-2.5 pl-5 font-medium">Category</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Budgeted</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Spent</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Upcoming Bills</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Projected</th>
-                  <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Status</th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Category</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Budgeted</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Spent</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Upcoming Bills</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Projected</th>
+                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each analytics.budget_forecast.categories as row}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="px-3 py-2.5 pl-5">
-                      <span class="inline-flex items-center gap-2 font-medium text-slate-100">
-                        <span class="h-2.5 w-2.5 rounded-full" style="background-color: {row.category_color}"></span>
-                        {row.category_name}
-                      </span>
+                    <td class="py-2.5 pr-4 pl-5">
+                      <div class="flex max-w-[190px] items-center gap-2 font-medium text-slate-100">
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {row.category_color}"></span>
+                        <span class="truncate">{row.category_name}</span>
+                      </div>
                     </td>
-                    <td class="px-3 py-2.5 text-right text-slate-300 tabular-nums">{formatMoney(row.budgeted_cents)}</td>
-                    <td class="px-3 py-2.5 text-right text-slate-200 tabular-nums">{formatMoney(row.spent_cents)}</td>
-                    <td class="px-3 py-2.5 text-right text-sky-300 tabular-nums">{row.upcoming_recurring_cents > 0 ? formatMoney(row.upcoming_recurring_cents) : '—'}</td>
-                    <td class="px-3 py-2.5 text-right font-semibold text-white tabular-nums">{formatMoney(row.projected_cents)}</td>
-                    <td class="px-3 py-2.5 pr-5 text-right whitespace-nowrap">
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">{formatMoney(row.budgeted_cents)}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-200 tabular-nums">{formatMoney(row.spent_cents)}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-sky-300 tabular-nums">{row.upcoming_recurring_cents > 0 ? formatMoney(row.upcoming_recurring_cents) : '—'}</td>
+                    <td class="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-white tabular-nums">{formatMoney(row.projected_cents)}</td>
+                    <td class="py-2.5 pr-5 pl-4 text-right whitespace-nowrap">
                       <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {row.status === 'over' ? 'bg-rose-500/15 text-rose-300' : row.status === 'at_risk' ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}">
                         {row.status === 'over' ? 'Over' : row.status === 'at_risk' ? 'At Risk' : 'On Track'}
                       </span>
@@ -734,27 +736,29 @@
           <p class="px-5 pb-6 text-xs text-slate-500">No active recurring expense rules yet.</p>
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+            <table class="w-full min-w-[640px] text-left text-xs">
               <thead class="border-y border-slate-800 text-slate-400">
                 <tr>
-                  <th class="px-3 py-2.5 pl-5 font-medium">Name</th>
-                  <th class="px-3 py-2.5 font-medium">Cadence</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Next Due</th>
-                  <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Monthly Eq.</th>
-                  <th class="px-3 py-2.5 pr-5 text-right font-medium whitespace-nowrap">Annualized</th>
+                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Name</th>
+                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Cadence</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Next Due</th>
+                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Monthly Eq.</th>
+                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Annualized</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each analytics.spending_mix.subscriptions as sub}
                   <tr class="hover:bg-slate-800/25">
-                    <td class="px-3 py-2.5 pl-5">
-                      <div class="font-medium text-slate-100">{sub.name}</div>
-                      <div class="text-[11px] text-slate-500">{sub.account_name}</div>
+                    <td class="py-2.5 pr-4 pl-5">
+                      <div class="max-w-[220px]">
+                        <div class="truncate font-medium text-slate-100" title={sub.name}>{sub.name}</div>
+                        <div class="truncate text-[11px] text-slate-500" title={sub.account_name}>{sub.account_name}</div>
+                      </div>
                     </td>
-                    <td class="px-3 py-2.5 capitalize text-slate-400">{sub.frequency}</td>
-                    <td class="px-3 py-2.5 text-right text-slate-400 whitespace-nowrap">{sub.next_due_date}</td>
-                    <td class="px-3 py-2.5 text-right text-slate-200 whitespace-nowrap tabular-nums">{formatMoney(sub.monthly_equiv_cents)}</td>
-                    <td class="px-3 py-2.5 pr-5 text-right font-semibold text-rose-300 whitespace-nowrap tabular-nums">{formatMoney(sub.annualized_cents)}</td>
+                    <td class="px-4 py-2.5 whitespace-nowrap capitalize text-slate-400">{sub.frequency}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400">{sub.next_due_date}</td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-200 tabular-nums">{formatMoney(sub.monthly_equiv_cents)}</td>
+                    <td class="py-2.5 pr-5 pl-4 text-right font-semibold whitespace-nowrap text-rose-300 tabular-nums">{formatMoney(sub.annualized_cents)}</td>
                   </tr>
                 {/each}
               </tbody>
@@ -847,7 +851,7 @@
       </div>
 
       <!-- Outliers & Tag Rollup -->
-      <div class="grid gap-6 lg:grid-cols-2">
+      <div class="grid gap-6 xl:grid-cols-2">
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80">
           <div class="px-5 pt-5 pb-3">
             <h3 class="text-sm font-semibold text-white">Unusual / Outlier Transactions</h3>
@@ -894,19 +898,19 @@
             <p class="px-5 pb-6 text-xs text-slate-500">No tagged transactions in this period. Assign tags in Transactions or Rules.</p>
           {:else}
             <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
+              <table class="w-full min-w-[420px] text-left text-xs">
                 <thead class="border-y border-slate-800 text-slate-400">
                   <tr>
-                    <th class="px-3 py-2 pl-5 font-medium">Tag</th>
-                    <th class="px-3 py-2 text-right font-medium">Txns</th>
-                    <th class="px-3 py-2 text-right font-medium whitespace-nowrap">Expenses</th>
-                    <th class="px-3 py-2 pr-5 text-right font-medium whitespace-nowrap">Net</th>
+                    <th class="py-2 pr-4 pl-5 font-medium whitespace-nowrap">Tag</th>
+                    <th class="px-4 py-2 text-right font-medium whitespace-nowrap">Txns</th>
+                    <th class="px-4 py-2 text-right font-medium whitespace-nowrap">Expenses</th>
+                    <th class="py-2 pr-5 pl-4 text-right font-medium whitespace-nowrap">Net</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/70">
                   {#each analytics.tag_rollup as tr}
                     <tr class="hover:bg-slate-800/25">
-                      <td class="px-3 py-2 pl-5">
+                      <td class="py-2 pr-4 pl-5 whitespace-nowrap">
                         {#if onFilterTag}
                           <button
                             type="button"
@@ -923,9 +927,9 @@
                           </span>
                         {/if}
                       </td>
-                      <td class="px-3 py-2 text-right text-slate-400 tabular-nums">{tr.tx_count}</td>
-                      <td class="px-3 py-2 text-right text-rose-300 tabular-nums">{formatMoney(tr.expense_cents)}</td>
-                      <td class="px-3 py-2 pr-5 text-right font-semibold tabular-nums {tr.net_cents >= 0 ? 'text-emerald-400' : 'text-slate-200'}">{formatMoney(tr.net_cents)}</td>
+                      <td class="px-4 py-2 text-right whitespace-nowrap text-slate-400 tabular-nums">{tr.tx_count}</td>
+                      <td class="px-4 py-2 text-right whitespace-nowrap text-rose-300 tabular-nums">{formatMoney(tr.expense_cents)}</td>
+                      <td class="py-2 pr-5 pl-4 text-right font-semibold whitespace-nowrap tabular-nums {tr.net_cents >= 0 ? 'text-emerald-400' : 'text-slate-200'}">{formatMoney(tr.net_cents)}</td>
                     </tr>
                   {/each}
                 </tbody>

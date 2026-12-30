@@ -956,8 +956,8 @@
     {:else if transactions.length === 0}
       <div class="p-10 text-center text-sm text-slate-500">No transactions match your filters.</div>
     {:else}
-      <!-- Mobile Stacked Cards -->
-      <div class="md:hidden">
+      <!-- Mobile / Tablet Stacked Cards -->
+      <div class="lg:hidden">
         {#if isDateSorted}
           {#each groupedTransactions as group (group.date)}
             <div class="sticky top-[calc(3.25rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur">
@@ -1119,50 +1119,52 @@
         {/if}
       </div>
 
-      <!-- Tablet / Laptop / Desktop Table -->
-      <div class="hidden overflow-x-auto md:block">
-        <table class="w-full text-left text-sm">
+      <!-- Laptop / Desktop Table -->
+      <div class="hidden overflow-x-auto lg:block">
+        <table class="w-full min-w-[860px] text-left text-sm">
           <thead class="border-b border-slate-800 text-xs text-slate-400">
             <tr>
-              <th class="w-10 py-3 pl-5 pr-1">
+              <th class="w-10 py-3 pr-2 pl-5">
                 <input type="checkbox" checked={allSelected} onchange={toggleSelectAll} aria-label="Select all transactions" />
               </th>
-              <th class="px-3.5 py-3 font-medium whitespace-nowrap">Date</th>
-              <th class="px-3.5 py-3 font-medium whitespace-nowrap">Description</th>
-              <th class="hidden px-3.5 py-3 font-medium whitespace-nowrap lg:table-cell">Account</th>
-              <th class="px-3.5 py-3 font-medium whitespace-nowrap">Category</th>
-              <th class="px-3.5 py-3 text-right font-medium whitespace-nowrap">Amount</th>
-              <th class="px-3.5 py-3 pr-5"></th>
+              <th class="px-4 py-3 font-medium whitespace-nowrap">Date</th>
+              <th class="px-4 py-3 font-medium whitespace-nowrap">Description</th>
+              <th class="hidden px-4 py-3 font-medium whitespace-nowrap xl:table-cell">Account</th>
+              <th class="px-4 py-3 font-medium whitespace-nowrap">Category</th>
+              <th class="px-4 py-3 text-right font-medium whitespace-nowrap">Amount</th>
+              <th class="py-3 pr-5 pl-3"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
             {#each transactions as txn}
               <tr class="hover:bg-slate-800/30 {selectedIDs.includes(txn.id) ? 'bg-emerald-500/5' : ''}">
-                <td class="w-10 py-2.5 pl-5 pr-1">
+                <td class="w-10 py-2.5 pr-2 pl-5">
                   <input type="checkbox" checked={selectedIDs.includes(txn.id)} onchange={() => toggleSelect(txn.id)} aria-label="Select {txn.display_name}" />
                 </td>
-                <td class="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
-                <td class="min-w-[180px] max-w-[260px] px-3.5 py-2.5 xl:max-w-[340px]">
-                  <div class="truncate font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
-                  <div class="mt-0.5 truncate text-xs text-slate-500 lg:hidden">{txn.account_name}</div>
-                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-                    {#if txn.recurring_rule_id}
-                      <span class="text-[10px] text-sky-400">Recurring</span>
-                    {/if}
-                    {#if txn.splits && txn.splits.length > 0}
-                      <span class="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
-                        Split ({txn.splits.length})
-                      </span>
-                    {/if}
-                    {#each txn.tags ?? [] as tg}
-                      <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
-                        <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style="background-color: {tg.color}"></span>#{tg.name}
-                      </span>
-                    {/each}
+                <td class="px-4 py-2.5 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
+                <td class="px-4 py-2.5">
+                  <div class="max-w-[240px] xl:max-w-[320px]">
+                    <div class="truncate font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
+                    <div class="mt-0.5 truncate text-xs text-slate-500 xl:hidden">{txn.account_name}</div>
+                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      {#if txn.recurring_rule_id}
+                        <span class="text-[10px] text-sky-400">Recurring</span>
+                      {/if}
+                      {#if txn.splits && txn.splits.length > 0}
+                        <span class="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
+                          Split ({txn.splits.length})
+                        </span>
+                      {/if}
+                      {#each txn.tags ?? [] as tg}
+                        <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
+                          <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style="background-color: {tg.color}"></span>#{tg.name}
+                        </span>
+                      {/each}
+                    </div>
                   </div>
                 </td>
-                <td class="hidden max-w-[180px] px-3.5 py-2.5 text-xs text-slate-400 lg:table-cell" title={txn.account_name}>
-                  <div class="flex items-center gap-1.5">
+                <td class="hidden px-4 py-2.5 text-xs text-slate-400 xl:table-cell" title={txn.account_name}>
+                  <div class="flex max-w-[180px] items-center gap-1.5">
                     <InstitutionIcon
                       iconUrl={accountByID.get(txn.account_id)?.icon_url}
                       institutionName={accountByID.get(txn.account_id)?.institution_name}
@@ -1176,7 +1178,7 @@
                     <span class="truncate">{txn.account_name}</span>
                   </div>
                 </td>
-                <td class="px-3.5 py-2.5 whitespace-nowrap">
+                <td class="px-4 py-2.5 whitespace-nowrap">
                   <button
                     type="button"
                     onclick={() => openCategorize(txn)}
@@ -1193,13 +1195,13 @@
                   </button>
                 </td>
                 <td
-                  class="px-3.5 py-2.5 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
+                  class="px-4 py-2.5 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
                     ? 'text-emerald-400'
                     : 'text-slate-100'}"
                 >
                   {formatMoney(txn.amount_cents, txn.currency)}
                 </td>
-                <td class="px-3.5 py-2.5 pr-5 text-right whitespace-nowrap">
+                <td class="py-2.5 pr-5 pl-3 text-right whitespace-nowrap">
                   <button
                     onclick={() => openEdit(txn)}
                     class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"

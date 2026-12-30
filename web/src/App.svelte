@@ -5,6 +5,7 @@
     BarChart3,
     CalendarClock,
     ChevronLeft,
+    ChevronRight,
     ChevronsUpDown,
     CreditCard,
     Eye,
@@ -204,7 +205,22 @@
     0: TAB_SHORT_LABELS[initialRoute.tab] ?? 'Back'
   });
   let canGoBack = $derived(navIndex > 0);
-  let backLabel = $derived(navTrail[navIndex - 1] ?? 'Back');
+  type DrillContext = { parentTab: string; filterLabel?: string; clearable?: boolean };
+  const TAB_GROUP_LABELS: Record<string, string> = {
+    networth: 'Overview',
+    reports: 'Overview',
+    budgets: 'Day-to-Day',
+    transactions: 'Day-to-Day',
+    recurring: 'Day-to-Day',
+    accounts: 'Wealth',
+    investments: 'Wealth',
+    goals: 'Wealth',
+    connections: 'System',
+    rules: 'System',
+    settings: 'System'
+  };
+  const MOBILE_PRIMARY_TABS = new Set(['dashboard', 'budgets', 'transactions', 'networth', 'more-hub']);
+  let drillContext = $state<DrillContext | null>(null);
   let offline = $state(false);
   let needRefresh = $state(false);
   let profileMenuOpen = $state<'mobile' | 'desktop' | null>(null);
@@ -221,7 +237,75 @@
   let txnRouteKey = $state(0);
   let rulePrefill = $state('');
 
-  function navigate(tab: string, opts?: { replace?: boolean; query?: Record<string, string> }) {
+  type BreadcrumbItem = { label: string; action?: () => void };
+
+  let desktopBreadcrumbs = $derived.by((): BreadcrumbItem[] => {
+    if (activeTab === 'dashboard' || activeTab === 'more-hub') return [];
+    if (drillContext) {
+      const ctx = drillContext;
+      const items: BreadcrumbItem[] = [
+        {
+          label: TAB_SHORT_LABELS[ctx.parentTab] ?? 'Home',
+          action: () => navigate(ctx.parentTab)
+        },
+        {
+          label: TAB_SHORT_LABELS[activeTab] ?? activeTab,
+          action: ctx.clearable ? () => navigate(activeTab) : undefined
+        }
+      ];
+      if (ctx.filterLabel) {
+        items.push({ label: ctx.filterLabel });
+      }
+      return items;
+    }
+    if (activeTab === 'transactions') {
+      const filterLabel =
+        txnInitCat === 'uncategorized'
+          ? 'Uncategorized'
+          : txnInitSearch
+            ? txnInitSearch
+            : txnInitMonth
+              ? txnInitMonth
+              : '';
+      if (filterLabel) {
+        return [
+          { label: 'Home', action: () => navigate('dashboard') },
+          { label: 'Transactions', action: () => navigate('transactions') },
+          { label: filterLabel }
+        ];
+      }
+    }
+    const items: BreadcrumbItem[] = [{ label: 'Home', action: () => navigate('dashboard') }];
+    const groupLabel = TAB_GROUP_LABELS[activeTab];
+    if (groupLabel) items.push({ label: groupLabel });
+    items.push({ label: TAB_SHORT_LABELS[activeTab] ?? activeTab });
+    return items;
+  });
+
+  let mobileBackTarget = $derived.by((): { label: string; action: () => void } | null => {
+    if (drillContext) {
+      const parent = drillContext.parentTab;
+      return {
+        label: TAB_SHORT_LABELS[parent] ?? 'Back',
+        action: () => (canGoBack ? window.history.back() : navigate(parent))
+      };
+    }
+    if (!MOBILE_PRIMARY_TABS.has(activeTab)) {
+      return {
+        label: 'More',
+        action: () =>
+          canGoBack && navTrail[navIndex - 1] === 'More'
+            ? window.history.back()
+            : navigate('more-hub')
+      };
+    }
+    return null;
+  });
+
+  function navigate(
+    tab: string,
+    opts?: { replace?: boolean; query?: Record<string, string>; drill?: DrillContext | null }
+  ) {
     profileMenuOpen = null;
     const resolvedTab = tab === 'more' ? 'more-hub' : (TAB_TO_PATH[tab] ? tab : 'dashboard');
     const basePath = TAB_TO_PATH[resolvedTab] ?? '/';
@@ -233,8 +317,10 @@
     }
     const search = qs.toString() ? `?${qs.toString()}` : '';
     const nextURL = `${basePath}${search}`;
+    const nextDrill = opts?.drill ?? null;
 
     activeTab = resolvedTab;
+    drillContext = nextDrill;
     document.title = TAB_TITLES[resolvedTab] ?? 'Money';
 
     if (resolvedTab === 'transactions') {
@@ -251,18 +337,12 @@
     const currentURL = `${window.location.pathname}${window.location.search}`;
     if (opts?.replace) {
       navTrail = { ...navTrail, [navIndex]: TAB_SHORT_LABELS[resolvedTab] ?? 'Back' };
-      window.history.replaceState({ tab: resolvedTab, navIndex }, '', nextURL);
+      window.history.replaceState({ tab: resolvedTab, navIndex, drill: nextDrill }, '', nextURL);
     } else if (nextURL !== currentURL) {
       const nextIdx = navIndex + 1;
       navIndex = nextIdx;
       navTrail = { ...navTrail, [nextIdx]: TAB_SHORT_LABELS[resolvedTab] ?? 'Back' };
-      window.history.pushState({ tab: resolvedTab, navIndex: nextIdx }, '', nextURL);
-    }
-  }
-
-  function goBack() {
-    if (canGoBack) {
-      window.history.back();
+      window.history.pushState({ tab: resolvedTab, navIndex: nextIdx, drill: nextDrill }, '', nextURL);
     }
   }
 
@@ -448,13 +528,14 @@
     offline = !navigator.onLine;
     const stopTheme = ui.initThemeListener();
 
-    // Seed history.state with navIndex so in-app Back button tracks depth accurately
-    const initialState = window.history.state as { navIndex?: number } | null;
+    // Seed history.state with navIndex and drill context so navigation tracks depth accurately
+    const initialState = window.history.state as { navIndex?: number; drill?: DrillContext | null } | null;
     if (typeof initialState?.navIndex === 'number' && initialState.navIndex >= 0) {
       navIndex = initialState.navIndex;
+      drillContext = initialState.drill ?? null;
     } else {
       window.history.replaceState(
-        { ...(initialState ?? {}), tab: activeTab, navIndex },
+        { ...(initialState ?? {}), tab: activeTab, navIndex, drill: null },
         '',
         `${window.location.pathname}${window.location.search}${window.location.hash}`
       );
@@ -514,12 +595,13 @@
     };
     const onPopState = (e: PopStateEvent) => {
       const next = parseLocation(window.location);
-      const st = e.state as { navIndex?: number } | null;
+      const st = e.state as { navIndex?: number; drill?: DrillContext | null } | null;
       if (typeof st?.navIndex === 'number' && st.navIndex >= 0) {
         navIndex = st.navIndex;
       } else {
         navIndex = Math.max(0, navIndex - 1);
       }
+      drillContext = st?.drill ?? null;
       navTrail = { ...navTrail, [navIndex]: TAB_SHORT_LABELS[next.tab] ?? 'Back' };
       activeTab = next.tab;
       document.title = TAB_TITLES[next.tab] ?? 'Money';
@@ -543,7 +625,8 @@
           const nextIdx = navIndex + 1;
           navIndex = nextIdx;
           navTrail = { ...navTrail, [nextIdx]: TAB_SHORT_LABELS[nextLoc.tab] ?? 'Back' };
-          window.history.pushState({ tab: nextLoc.tab, navIndex: nextIdx }, '', nextURL);
+          window.history.pushState({ tab: nextLoc.tab, navIndex: nextIdx, drill: null }, '', nextURL);
+          drillContext = null;
           activeTab = nextLoc.tab;
           document.title = TAB_TITLES[nextLoc.tab] ?? 'Money';
           if (nextLoc.tab === 'transactions') {
@@ -868,15 +951,15 @@
       <div class="mx-auto max-w-7xl">
         <!-- Mobile Sticky Frosted Header -->
         <div class="safe-top-bar sticky top-0 z-30 -mx-4 mb-5 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/85 px-4 pb-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
-          {#if canGoBack}
+          {#if mobileBackTarget}
             <button
               type="button"
-              onclick={goBack}
+              onclick={mobileBackTarget.action}
               class="-ml-1.5 inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-sm font-medium text-emerald-400 active:bg-slate-800/70"
-              aria-label="Go back to {backLabel}"
+              aria-label="Go back to {mobileBackTarget.label}"
             >
               <ChevronLeft class="h-5 w-5 shrink-0" />
-              <span class="truncate max-w-[140px]">{backLabel}</span>
+              <span class="truncate max-w-[140px]">{mobileBackTarget.label}</span>
             </button>
           {:else}
             <div class="flex items-center gap-2">
@@ -1019,56 +1102,92 @@
           </div>
         </div>
 
-        {#if canGoBack}
-          <div class="mb-3 hidden md:flex">
-            <button
-              type="button"
-              onclick={goBack}
-              class="-ml-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-slate-800/70 hover:text-emerald-300"
-              aria-label="Go back to {backLabel}"
-            >
-              <ChevronLeft class="h-4 w-4 shrink-0" />
-              <span>Back to {backLabel}</span>
-            </button>
-          </div>
+        {#if desktopBreadcrumbs.length > 0}
+          <nav aria-label="Breadcrumb" class="mb-3 hidden items-center gap-1.5 text-xs text-slate-400 md:flex">
+            {#each desktopBreadcrumbs as crumb, idx}
+              {#if idx > 0}
+                <ChevronRight class="h-3.5 w-3.5 shrink-0 text-slate-600" />
+              {/if}
+              {#if crumb.action}
+                <button
+                  type="button"
+                  onclick={crumb.action}
+                  class="truncate max-w-[200px] rounded px-1 py-0.5 transition hover:bg-slate-800/70 hover:text-emerald-300"
+                >
+                  {crumb.label}
+                </button>
+              {:else if idx === desktopBreadcrumbs.length - 1}
+                <span class="truncate max-w-[240px] px-1 font-medium text-slate-200" aria-current="page">
+                  {crumb.label}
+                </span>
+              {:else}
+                <span class="truncate max-w-[160px] px-1 text-slate-500">{crumb.label}</span>
+              {/if}
+            {/each}
+          </nav>
         {/if}
 
         {#if activeTab === 'dashboard'}
           <Dashboard
             onNavigate={(t) => navigate(t)}
-            onFilterAccount={(accID) => {
-              navigate('transactions', { query: { account: accID } });
+            onFilterAccount={(accID, accName) => {
+              navigate('transactions', {
+                query: { account: accID },
+                drill: { parentTab: 'dashboard', filterLabel: accName || 'Account', clearable: true }
+              });
             }}
             onFilterUncategorized={() => {
-              navigate('transactions', { query: { category: 'uncategorized' } });
+              navigate('transactions', {
+                query: { category: 'uncategorized' },
+                drill: { parentTab: 'dashboard', filterLabel: 'Uncategorized', clearable: true }
+              });
             }}
           />
         {:else if activeTab === 'budgets'}
           <Budgets
-            onFilterTransactions={(catID, month) => {
-              navigate('transactions', { query: { category: catID, month } });
+            onFilterTransactions={(catID, month, catName) => {
+              navigate('transactions', {
+                query: { category: catID, month },
+                drill: {
+                  parentTab: 'budgets',
+                  filterLabel: catName ? `${catName} · ${month}` : month,
+                  clearable: true
+                }
+              });
             }}
           />
         {:else if activeTab === 'networth'}
           <NetWorth />
         {:else if activeTab === 'reports'}
           <Reports
-            onFilterCategory={(catID, startDate, endDate) => {
-              navigate('transactions', { query: { category: catID, start: startDate, end: endDate } });
+            onFilterCategory={(catID, startDate, endDate, catName) => {
+              navigate('transactions', {
+                query: { category: catID, start: startDate, end: endDate },
+                drill: { parentTab: 'reports', filterLabel: catName || 'Category', clearable: true }
+              });
             }}
             onFilterMerchant={(merchant, startDate, endDate) => {
-              navigate('transactions', { query: { search: merchant, start: startDate, end: endDate } });
+              navigate('transactions', {
+                query: { search: merchant, start: startDate, end: endDate },
+                drill: { parentTab: 'reports', filterLabel: merchant, clearable: true }
+              });
             }}
-            onFilterTag={(tagID, startDate, endDate) => {
-              navigate('transactions', { query: { tag: tagID, start: startDate, end: endDate } });
+            onFilterTag={(tagID, startDate, endDate, tagName) => {
+              navigate('transactions', {
+                query: { tag: tagID, start: startDate, end: endDate },
+                drill: { parentTab: 'reports', filterLabel: tagName ? `#${tagName}` : 'Tag', clearable: true }
+              });
             }}
           />
         {:else if activeTab === 'investments'}
           <Investments />
         {:else if activeTab === 'accounts'}
           <Accounts
-            onFilterAccount={(accID) => {
-              navigate('transactions', { query: { account: accID } });
+            onFilterAccount={(accID, accName) => {
+              navigate('transactions', {
+                query: { account: accID },
+                drill: { parentTab: 'accounts', filterLabel: accName || 'Account', clearable: true }
+              });
             }}
           />
         {:else if activeTab === 'goals'}
@@ -1091,10 +1210,17 @@
                 txnInitEnd = '';
                 txnInitSearch = '';
                 txnInitTag = '';
+                drillContext = null;
               }}
               onCreateRuleFromTxn={(pattern) => {
                 rulePrefill = pattern;
-                navigate('rules');
+                navigate('rules', {
+                  drill: {
+                    parentTab: 'transactions',
+                    filterLabel: pattern ? `"${pattern}"` : 'New Rule',
+                    clearable: false
+                  }
+                });
               }}
             />
           {/key}
@@ -1103,7 +1229,13 @@
         {:else if activeTab === 'connections'}
           <Connections onNavigate={(t) => navigate(t)} />
         {:else if activeTab === 'rules'}
-          <Rules prefillPattern={rulePrefill} onClearPrefill={() => (rulePrefill = '')} />
+          <Rules
+            prefillPattern={rulePrefill}
+            onClearPrefill={() => {
+              rulePrefill = '';
+              drillContext = null;
+            }}
+          />
         {:else if activeTab === 'more-hub'}
           <div class="space-y-4">
             <h2 class="text-2xl font-semibold text-white">More</h2>

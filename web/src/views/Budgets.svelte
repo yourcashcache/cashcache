@@ -8,7 +8,7 @@
   let {
     onFilterTransactions
   }: {
-    onFilterTransactions: (categoryID: string, month: string) => void;
+    onFilterTransactions: (categoryID: string, month: string, categoryName?: string) => void;
   } = $props();
 
   let month = $state(new Date().toISOString().slice(0, 7));
@@ -297,7 +297,7 @@
 
     {#if data.uncategorized_spent_cents > 0}
       <button
-        onclick={() => onFilterTransactions('uncategorized', month)}
+        onclick={() => onFilterTransactions('uncategorized', month, 'Uncategorized')}
         class="flex w-full items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-left text-xs text-amber-200 hover:bg-amber-500/15"
       >
         <span>Uncategorized spending this month: <strong>{formatMoney(data.uncategorized_spent_cents)}</strong></span>
@@ -337,7 +337,7 @@
                   <div class="flex min-w-0 items-center gap-2">
                     <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {item.category.color}"></span>
                     <button
-                      onclick={() => onFilterTransactions(item.category.id, month)}
+                      onclick={() => onFilterTransactions(item.category.id, month, item.category.name)}
                       class="truncate text-sm font-medium text-slate-100 hover:text-emerald-300"
                     >
                       {item.category.name}
@@ -424,7 +424,7 @@
                       <div class="flex items-center gap-2">
                         <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {item.category.color}"></span>
                         <button
-                          onclick={() => onFilterTransactions(item.category.id, month)}
+                          onclick={() => onFilterTransactions(item.category.id, month, item.category.name)}
                           class="font-medium text-slate-100 hover:text-emerald-300 hover:underline"
                         >
                           {item.category.name}

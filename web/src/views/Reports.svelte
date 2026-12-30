@@ -13,9 +13,9 @@
     onFilterMerchant,
     onFilterTag
   }: {
-    onFilterCategory?: (categoryID: string, startDate: string, endDate: string) => void;
+    onFilterCategory?: (categoryID: string, startDate: string, endDate: string, categoryName?: string) => void;
     onFilterMerchant?: (merchant: string, startDate: string, endDate: string) => void;
-    onFilterTag?: (tagID: string, startDate: string, endDate: string) => void;
+    onFilterTag?: (tagID: string, startDate: string, endDate: string, tagName?: string) => void;
   } = $props();
 
   let subTab = $state<'overview' | 'sankey' | 'budget' | 'health'>('overview');
@@ -503,7 +503,7 @@
                     <tr class="hover:bg-slate-800/25">
                       <td class="py-2.5 pr-4 pl-5">
                         <button
-                          onclick={() => onFilterCategory?.(cat.category_id, data!.period_start, data!.period_end)}
+                          onclick={() => onFilterCategory?.(cat.category_id, data!.period_start, data!.period_end, cat.category_name)}
                           class="flex max-w-[200px] items-center gap-2 text-left text-slate-100 hover:text-emerald-300 hover:underline"
                         >
                           <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {cat.category_color}"></span>
@@ -914,7 +914,7 @@
                         {#if onFilterTag}
                           <button
                             type="button"
-                            onclick={() => onFilterTag?.(tr.tag_id, analytics!.period_start, analytics!.period_end)}
+                            onclick={() => onFilterTag?.(tr.tag_id, analytics!.period_start, analytics!.period_end, tr.tag_name)}
                             class="inline-flex items-center gap-1.5 font-medium text-slate-100 hover:text-emerald-300 hover:underline"
                           >
                             <span class="h-2 w-2 rounded-full" style="background-color: {tr.tag_color}"></span>

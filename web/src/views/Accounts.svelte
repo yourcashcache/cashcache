@@ -7,7 +7,7 @@
   import type { Account } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
-  let { onFilterAccount }: { onFilterAccount?: (accountID: string) => void } = $props();
+  let { onFilterAccount }: { onFilterAccount?: (accountID: string, accountName?: string) => void } = $props();
 
   let accounts = $state<Account[]>([]);
   let rentcastConfigured = $state(false);
@@ -330,7 +330,7 @@
                   />
                   <div class="min-w-0 flex-1">
                   <button
-                    onclick={() => onFilterAccount?.(acc.id)}
+                    onclick={() => onFilterAccount?.(acc.id, acc.custom_name || acc.name)}
                     class="block max-w-full truncate text-left font-medium text-white hover:text-emerald-300 hover:underline"
                     title={acc.name}
                   >

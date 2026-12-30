@@ -28,7 +28,7 @@
     onFilterUncategorized
   }: {
     onNavigate: (tab: string) => void;
-    onFilterAccount?: (accountID: string) => void;
+    onFilterAccount?: (accountID: string, accountName?: string) => void;
     onFilterUncategorized?: () => void;
   } = $props();
 
@@ -523,7 +523,7 @@
             {#each data.accounts as acc}
               <div class="flex items-center justify-between gap-2 py-2.5 text-sm">
                 <button
-                  onclick={() => onFilterAccount?.(acc.id)}
+                  onclick={() => onFilterAccount?.(acc.id, acc.custom_name || acc.name)}
                   class="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:text-emerald-300"
                 >
                   <InstitutionIcon

@@ -244,10 +244,17 @@
       <form onsubmit={handleCreateTag} class="mb-4 flex gap-2">
         <input
           bind:value={newTagName}
+          aria-label="New tag name"
           placeholder="vacation-2026"
           class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
         />
-        <input type="color" bind:value={newTagColor} class="h-8 w-8 rounded border border-slate-700 bg-slate-950" />
+        <input
+          type="color"
+          bind:value={newTagColor}
+          aria-label="Tag color"
+          title="Tag color"
+          class="h-8 w-8 rounded border border-slate-700 bg-slate-950"
+        />
         <button type="submit" class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Add</button>
       </form>
 

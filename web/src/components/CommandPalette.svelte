@@ -200,6 +200,7 @@
           bind:this={inputEl}
           bind:value={query}
           onkeydown={onInputKeydown}
+          aria-label="Command palette search"
           placeholder="Jump to page, account, or action..."
           class="w-full bg-transparent text-sm text-white placeholder-slate-500 outline-none"
         />

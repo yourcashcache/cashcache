@@ -946,6 +946,7 @@
               {#if holdingAccounts.length > 1}
                 <select
                   bind:value={holdingAccountFilter}
+                  aria-label="Filter holdings by account"
                   class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
                 >
                   <option value="">All Accounts</option>
@@ -956,6 +957,7 @@
               {/if}
               <select
                 bind:value={holdingSort}
+                aria-label="Sort holdings"
                 class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
               >
                 <option value="value_desc">Sort: Value ↓</option>
@@ -1007,6 +1009,7 @@
                   <div class="flex shrink-0 items-center gap-1.5">
                     <select
                       value={h.asset_class}
+                      aria-label="Asset class for {h.ticker || h.security_name}"
                       onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
                       class="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
                     >
@@ -1061,6 +1064,7 @@
                     <td class="px-4 py-3 whitespace-nowrap">
                       <select
                         value={h.asset_class}
+                        aria-label="Asset class for {h.ticker || h.security_name}"
                         onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
                         class="w-36 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
                       >

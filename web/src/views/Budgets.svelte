@@ -380,6 +380,7 @@
                     {#if editingCatID === item.category.id}
                       <input
                         bind:value={editingValue}
+                        aria-label="Budgeted amount for {item.category.name}"
                         onblur={() => saveEdit(item)}
                         onkeydown={(e) => {
                           if (e.key === 'Enter') saveEdit(item);
@@ -464,6 +465,7 @@
                       {#if editingCatID === item.category.id}
                         <input
                           bind:value={editingValue}
+                          aria-label="Budgeted amount for {item.category.name}"
                           onblur={() => saveEdit(item)}
                           onkeydown={(e) => {
                             if (e.key === 'Enter') saveEdit(item);
@@ -566,14 +568,20 @@
         </div>
         {#if showAddGroup}
           <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-            <input bind:value={newGroupName} placeholder="Group name (e.g. Home)" class="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white" />
-            <div class="flex gap-2">
-              <select bind:value={newGroupKind} class="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white">
-                <option value="expense">Expense</option>
-                <option value="income">Income</option>
-                <option value="transfer">Transfer</option>
-              </select>
-              <button type="button" onclick={handleCreateGroup} class="rounded bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Add</button>
+            <div>
+              <label for="ng-name" class="mb-1 block text-[11px] font-medium text-slate-400">Group Name</label>
+              <input id="ng-name" bind:value={newGroupName} placeholder="e.g. Home" class="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white" />
+            </div>
+            <div>
+              <label for="ng-kind" class="mb-1 block text-[11px] font-medium text-slate-400">Kind</label>
+              <div class="flex gap-2">
+                <select id="ng-kind" bind:value={newGroupKind} class="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white">
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                  <option value="transfer">Transfer</option>
+                </select>
+                <button type="button" onclick={handleCreateGroup} class="rounded bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Add</button>
+              </div>
             </div>
           </div>
         {/if}

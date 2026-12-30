@@ -927,12 +927,14 @@
         <p class="mb-3 text-[11px] text-slate-400">
           Add this device to unlock Money and sign in with Face ID, Touch ID, or your device biometric. You can always fall back to your password.
         </p>
+        <label for="passkey-label" class="mb-1 block text-[11px] font-medium text-slate-400">Device Label</label>
         <div class="flex flex-col gap-2 sm:flex-row">
           <input
+            id="passkey-label"
             type="text"
             maxlength="64"
             bind:value={passkeyLabel}
-            placeholder="Device label (e.g. iPhone Face ID)"
+            placeholder="e.g. iPhone Face ID"
             class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           />
           <button
@@ -1080,8 +1082,14 @@
       {#if user.totp_enabled}
         <form onsubmit={handleDisableTOTP} class="space-y-3">
           <p class="text-xs text-slate-400">Enter your password and a current 6-digit authenticator code to disable 2FA.</p>
-          <input type="password" required placeholder="Password" bind:value={disablePass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
-          <input type="text" inputmode="numeric" maxlength="6" required placeholder="6-digit code" bind:value={disableCode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          <div>
+            <label for="totp-disable-pw" class="mb-1 block text-xs text-slate-300">Password</label>
+            <input id="totp-disable-pw" type="password" required placeholder="Password" bind:value={disablePass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label for="totp-disable-code" class="mb-1 block text-xs text-slate-300">6-digit code</label>
+            <input id="totp-disable-code" type="text" inputmode="numeric" maxlength="6" required placeholder="123456" bind:value={disableCode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          </div>
           <button type="submit" class="rounded-lg border border-rose-500/50 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20">
             Disable 2FA
           </button>
@@ -1091,7 +1099,10 @@
           <p class="text-xs text-slate-400">Add this key to your authenticator app (1Password, Bitwarden, Authy, Google Authenticator):</p>
           <div class="break-all rounded-lg bg-slate-950 p-2.5 font-mono text-xs text-emerald-300">{totpSetup.secret}</div>
           <div class="break-all text-[10px] text-slate-500">{totpSetup.otpauth_uri}</div>
-          <input type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit code to verify" bind:value={totpCode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          <div>
+            <label for="totp-confirm-code" class="mb-1 block text-xs text-slate-300">Verification code (6 digits)</label>
+            <input id="totp-confirm-code" type="text" inputmode="numeric" maxlength="6" required placeholder="123456" bind:value={totpCode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          </div>
           <div class="flex gap-2">
             <button type="button" onclick={() => (totpSetup = null)} class="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300">Cancel</button>
             <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950">Verify &amp; Enable</button>
@@ -1133,13 +1144,22 @@
         {/each}
       </div>
 
-      <form onsubmit={handleAddUser} class="grid gap-2 sm:grid-cols-4">
-        <input required placeholder="Username" bind:value={newUsername} class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-        <input type="password" required minlength="8" placeholder="Password (8+)" bind:value={newUserPass} class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-        <select bind:value={newUserRole} class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
-          <option value="member">Member</option>
-          <option value="owner">Owner</option>
-        </select>
+      <form onsubmit={handleAddUser} class="grid items-end gap-2 sm:grid-cols-4">
+        <div>
+          <label for="new-user-name" class="mb-1 block text-[11px] font-medium text-slate-400">Username</label>
+          <input id="new-user-name" required placeholder="Username" bind:value={newUsername} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label for="new-user-pass" class="mb-1 block text-[11px] font-medium text-slate-400">Password (8+)</label>
+          <input id="new-user-pass" type="password" required minlength="8" placeholder="Password (8+)" bind:value={newUserPass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label for="new-user-role" class="mb-1 block text-[11px] font-medium text-slate-400">Role</label>
+          <select id="new-user-role" bind:value={newUserRole} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+            <option value="member">Member</option>
+            <option value="owner">Owner</option>
+          </select>
+        </div>
         <button type="submit" class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Add Member</button>
       </form>
     </div>

@@ -372,17 +372,18 @@
       </div>
       {#if customMode}
         <div class="flex flex-wrap items-center gap-1.5">
+          <label for="rep-start" class="text-[11px] font-medium text-slate-400">From</label>
           <input
+            id="rep-start"
             type="date"
             bind:value={customStart}
-            aria-label="Report start date"
             class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
           />
-          <span class="text-xs text-slate-500">→</span>
+          <label for="rep-end" class="text-[11px] font-medium text-slate-400">To</label>
           <input
+            id="rep-end"
             type="date"
             bind:value={customEnd}
-            aria-label="Report end date"
             class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
           />
           <button
@@ -589,6 +590,7 @@
           <h3 class="text-sm font-semibold text-white">Category Spending Trends</h3>
           <select
             bind:value={selectedTrendCat}
+            aria-label="Filter category trend"
             class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
           >
             <option value="all">All Top Categories (Stacked)</option>

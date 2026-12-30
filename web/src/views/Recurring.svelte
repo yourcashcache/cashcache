@@ -321,7 +321,11 @@
     <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-semibold text-white">90-Day Projected Balance Curve</h3>
-        <select bind:value={chartAccountID} class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200">
+        <select
+          bind:value={chartAccountID}
+          aria-label="Filter projection chart by account"
+          class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+        >
           <option value="__net_worth__">Total Net Worth</option>
           {#each projections.accounts as a}
             <option value={a.account_id}>{a.account_name}</option>

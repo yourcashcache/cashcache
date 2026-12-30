@@ -139,58 +139,82 @@
           {/each}
         </div>
 
-        <input
-          required
-          placeholder="Description / merchant"
-          bind:value={description}
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-        />
-
-        <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label for="qa-desc" class="mb-1 block text-xs text-slate-300">Description</label>
           <input
+            id="qa-desc"
             required
-            type="text"
-            inputmode="decimal"
-            placeholder="Amount ($)"
-            bind:value={amount}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-emerald-500"
-          />
-          <input
-            required
-            type="date"
-            bind:value={date}
+            placeholder="Merchant or description"
+            bind:value={description}
             class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
           />
         </div>
 
-        <select
-          required
-          bind:value={accountID}
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-        >
-          {#if accounts.length === 0}
-            <option value="">No accounts yet</option>
-          {/if}
-          {#each accounts as acc}
-            <option value={acc.id}>{acc.name}</option>
-          {/each}
-        </select>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="qa-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
+            <input
+              id="qa-amt"
+              required
+              type="text"
+              inputmode="decimal"
+              placeholder="0.00"
+              bind:value={amount}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label for="qa-date" class="mb-1 block text-xs text-slate-300">Date</label>
+            <input
+              id="qa-date"
+              required
+              type="date"
+              bind:value={date}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
 
-        <select
-          bind:value={categoryID}
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-        >
-          <option value="">Uncategorized</option>
-          {#each allCategories as item}
-            <option value={item.cat.id}>{item.group}: {item.cat.name}</option>
-          {/each}
-        </select>
+        <div>
+          <label for="qa-account" class="mb-1 block text-xs text-slate-300">Account</label>
+          <select
+            id="qa-account"
+            required
+            bind:value={accountID}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          >
+            {#if accounts.length === 0}
+              <option value="">No accounts yet</option>
+            {/if}
+            {#each accounts as acc}
+              <option value={acc.id}>{acc.name}</option>
+            {/each}
+          </select>
+        </div>
 
-        <input
-          placeholder="Notes (optional)"
-          bind:value={notes}
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
-        />
+        <div>
+          <label for="qa-category" class="mb-1 block text-xs text-slate-300">Category</label>
+          <select
+            id="qa-category"
+            bind:value={categoryID}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          >
+            <option value="">Uncategorized</option>
+            {#each allCategories as item}
+              <option value={item.cat.id}>{item.group}: {item.cat.name}</option>
+            {/each}
+          </select>
+        </div>
+
+        <div>
+          <label for="qa-notes" class="mb-1 block text-xs text-slate-300">Notes (optional)</label>
+          <input
+            id="qa-notes"
+            placeholder="Add context..."
+            bind:value={notes}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+          />
+        </div>
 
         <div class="flex justify-end gap-2 pt-1">
           <button

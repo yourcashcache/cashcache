@@ -741,6 +741,7 @@
         <input
           bind:value={search}
           oninput={onSearchInput}
+          aria-label="Search transactions"
           placeholder="Search description, merchant, notes..."
           class="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pr-3 pl-9 text-sm text-white outline-none focus:border-emerald-500"
         />
@@ -763,6 +764,7 @@
       <select
         bind:value={sortBy}
         onchange={() => loadTxns(false)}
+        aria-label="Sort transactions"
         class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-200"
       >
         <option value="date_desc">Sort: Newest</option>
@@ -802,90 +804,120 @@
     </div>
 
     {#if showFilters}
-      <div class="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <select
-          bind:value={filterAccount}
-          onchange={() => loadTxns(false)}
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-        >
-          <option value="">All Accounts</option>
-          {#each accounts as acc}
-            <option value={acc.id}>{acc.name}</option>
-          {/each}
-        </select>
-        <select
-          bind:value={filterCategory}
-          onchange={() => loadTxns(false)}
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-        >
-          <option value="">All Categories</option>
-          <option value="uncategorized">Uncategorized</option>
-          {#each allCategories as item}
-            <option value={item.cat.id}>{item.group}: {item.cat.name}</option>
-          {/each}
-        </select>
-        <select
-          bind:value={filterTag}
-          onchange={() => loadTxns(false)}
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-        >
-          <option value="">All Tags</option>
-          {#each tags as tg}
-            <option value={tg.id}>#{tg.name}</option>
-          {/each}
-        </select>
-        <select
-          bind:value={filterType}
-          onchange={() => loadTxns(false)}
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-        >
-          <option value="">All Types</option>
-          <option value="expense">Expenses</option>
-          <option value="income">Income</option>
-          <option value="transfer">Transfers</option>
-        </select>
-        <input
-          type="date"
-          bind:value={filterStart}
-          onchange={() => loadTxns(false)}
-          aria-label="Start date"
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-        />
-        <input
-          type="date"
-          bind:value={filterEnd}
-          onchange={() => loadTxns(false)}
-          aria-label="End date"
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-        />
-        <input
-          type="number"
-          min="0"
-          step="1"
-          bind:value={filterMinAmt}
-          onchange={() => loadTxns(false)}
-          placeholder="Min $"
-          class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
-        />
-        <div class="flex gap-2">
+      <div class="grid grid-cols-1 items-end gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label for="txn-f-account" class="mb-1 block text-[11px] font-medium text-slate-400">Account</label>
+          <select
+            id="txn-f-account"
+            bind:value={filterAccount}
+            onchange={() => loadTxns(false)}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          >
+            <option value="">All Accounts</option>
+            {#each accounts as acc}
+              <option value={acc.id}>{acc.name}</option>
+            {/each}
+          </select>
+        </div>
+        <div>
+          <label for="txn-f-category" class="mb-1 block text-[11px] font-medium text-slate-400">Category</label>
+          <select
+            id="txn-f-category"
+            bind:value={filterCategory}
+            onchange={() => loadTxns(false)}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          >
+            <option value="">All Categories</option>
+            <option value="uncategorized">Uncategorized</option>
+            {#each allCategories as item}
+              <option value={item.cat.id}>{item.group}: {item.cat.name}</option>
+            {/each}
+          </select>
+        </div>
+        <div>
+          <label for="txn-f-tag" class="mb-1 block text-[11px] font-medium text-slate-400">Tag</label>
+          <select
+            id="txn-f-tag"
+            bind:value={filterTag}
+            onchange={() => loadTxns(false)}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          >
+            <option value="">All Tags</option>
+            {#each tags as tg}
+              <option value={tg.id}>#{tg.name}</option>
+            {/each}
+          </select>
+        </div>
+        <div>
+          <label for="txn-f-type" class="mb-1 block text-[11px] font-medium text-slate-400">Type</label>
+          <select
+            id="txn-f-type"
+            bind:value={filterType}
+            onchange={() => loadTxns(false)}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          >
+            <option value="">All Types</option>
+            <option value="expense">Expenses</option>
+            <option value="income">Income</option>
+            <option value="transfer">Transfers</option>
+          </select>
+        </div>
+        <div>
+          <label for="txn-f-start" class="mb-1 block text-[11px] font-medium text-slate-400">Start Date</label>
           <input
+            id="txn-f-start"
+            type="date"
+            bind:value={filterStart}
+            onchange={() => loadTxns(false)}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          />
+        </div>
+        <div>
+          <label for="txn-f-end" class="mb-1 block text-[11px] font-medium text-slate-400">End Date</label>
+          <input
+            id="txn-f-end"
+            type="date"
+            bind:value={filterEnd}
+            onchange={() => loadTxns(false)}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          />
+        </div>
+        <div>
+          <label for="txn-f-min" class="mb-1 block text-[11px] font-medium text-slate-400">Min Amount ($)</label>
+          <input
+            id="txn-f-min"
             type="number"
             min="0"
             step="1"
-            bind:value={filterMaxAmt}
+            bind:value={filterMinAmt}
             onchange={() => loadTxns(false)}
-            placeholder="Max $"
-            class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
+            placeholder="0"
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
           />
-          {#if activeFilterCount > 0}
-            <button
-              type="button"
-              onclick={resetAllFilters}
-              class="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
-            >
-              Reset
-            </button>
-          {/if}
+        </div>
+        <div>
+          <label for="txn-f-max" class="mb-1 block text-[11px] font-medium text-slate-400">Max Amount ($)</label>
+          <div class="flex gap-2">
+            <input
+              id="txn-f-max"
+              type="number"
+              min="0"
+              step="1"
+              bind:value={filterMaxAmt}
+              onchange={() => loadTxns(false)}
+              placeholder="Any"
+              class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
+            />
+            {#if activeFilterCount > 0}
+              <button
+                type="button"
+                onclick={resetAllFilters}
+                class="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Reset
+              </button>
+            {/if}
+          </div>
         </div>
       </div>
     {/if}
@@ -915,6 +947,7 @@
       <span class="font-semibold text-emerald-200">{selectedIDs.length} selected</span>
       <select
         bind:value={bulkCategoryID}
+        aria-label="Bulk set category"
         class="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
       >
         <option value="">Set Category...</option>
@@ -927,6 +960,7 @@
       {/if}
       <select
         bind:value={bulkTagID}
+        aria-label="Bulk add tag"
         class="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
       >
         <option value="">Add Tag...</option>
@@ -1560,17 +1594,23 @@
       {/if}
 
       <form onsubmit={saveSplits} class="space-y-3">
+        <div class="grid grid-cols-12 gap-2 px-0.5 text-[11px] font-medium text-slate-400">
+          <span class="col-span-5">Category</span>
+          <span class="col-span-3">Amount ($)</span>
+          <span class="col-span-3">Note</span>
+          <span class="col-span-1"></span>
+        </div>
         {#each splitRows as row, idx}
           <div class="grid grid-cols-12 gap-2">
-            <select bind:value={row.category_id} class="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white">
+            <select bind:value={row.category_id} aria-label="Split row {idx + 1} category" class="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white">
               <option value="">Uncategorized</option>
               {#each allCategories as item}
                 <option value={item.cat.id}>{item.group}: {item.cat.name}</option>
               {/each}
             </select>
-            <input bind:value={row.amount} class="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white tabular-nums" />
-            <input bind:value={row.notes} placeholder="Note" class="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white" />
-            <button type="button" onclick={() => (splitRows = splitRows.filter((_, i) => i !== idx))} class="col-span-1 flex items-center justify-center text-slate-500 hover:text-rose-400">
+            <input bind:value={row.amount} aria-label="Split row {idx + 1} amount" placeholder="0.00" class="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white tabular-nums" />
+            <input bind:value={row.notes} aria-label="Split row {idx + 1} note" placeholder="Note" class="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white" />
+            <button type="button" aria-label="Remove split row {idx + 1}" onclick={() => (splitRows = splitRows.filter((_, i) => i !== idx))} class="col-span-1 flex items-center justify-center text-slate-500 hover:text-rose-400">
               <X class="h-4 w-4" />
             </button>
           </div>

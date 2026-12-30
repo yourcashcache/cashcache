@@ -823,6 +823,7 @@ export interface PushSubscriptionInfo {
   user_id: string;
   endpoint: string;
   device_label: string;
+  privacy_mode?: boolean | null;
   created_at: string;
   last_used_at?: string;
 }

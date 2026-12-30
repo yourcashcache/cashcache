@@ -1034,6 +1034,7 @@ type PushSubscription struct {
 	P256DHEncrypted string  `json:"-"`
 	AuthEncrypted   string  `json:"-"`
 	DeviceLabel     string  `json:"device_label"`
+	PrivacyMode     *bool   `json:"privacy_mode"`
 	CreatedAt       string  `json:"created_at"`
 	LastUsedAt      *string `json:"last_used_at,omitempty"`
 }

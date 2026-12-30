@@ -26,12 +26,13 @@ func (s *Store) UpsertPushSubscription(ctx context.Context, sub *domain.PushSubs
 	defer func() { _ = tx.Rollback() }()
 
 	var existingID, existingUserID string
+	var existingPrivacy scanNullBool
 	var existingCreated scanTime
 	var existingLastUsed scanNullTime
 	err = s.txQueryRow(ctx, tx,
-		`SELECT id, user_id, created_at, last_used_at FROM push_subscriptions WHERE endpoint = ?`,
+		`SELECT id, user_id, privacy_mode, created_at, last_used_at FROM push_subscriptions WHERE endpoint = ?`,
 		sub.Endpoint,
-	).Scan(&existingID, &existingUserID, &existingCreated, &existingLastUsed)
+	).Scan(&existingID, &existingUserID, &existingPrivacy, &existingCreated, &existingLastUsed)
 	switch {
 	case err == nil:
 		if existingUserID != sub.UserID {
@@ -46,6 +47,7 @@ func (s *Store) UpsertPushSubscription(ctx context.Context, sub *domain.PushSubs
 			return fmt.Errorf("update push subscription: %w", err)
 		}
 		sub.ID = existingID
+		sub.PrivacyMode = existingPrivacy.Val
 		sub.CreatedAt = existingCreated.Val
 		sub.LastUsedAt = existingLastUsed.Val
 	case errors.Is(err, sql.ErrNoRows):
@@ -58,9 +60,9 @@ func (s *Store) UpsertPushSubscription(ctx context.Context, sub *domain.PushSubs
 		}
 		if _, err := s.txExec(ctx, tx, `
 			INSERT INTO push_subscriptions (
-				id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, created_at, last_used_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			sub.ID, sub.UserID, sub.Endpoint, sub.P256DHEncrypted, sub.AuthEncrypted, sub.DeviceLabel, sub.CreatedAt, sub.LastUsedAt,
+				id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, privacy_mode, created_at, last_used_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sub.ID, sub.UserID, sub.Endpoint, sub.P256DHEncrypted, sub.AuthEncrypted, sub.DeviceLabel, s.nullableBoolArg(sub.PrivacyMode), sub.CreatedAt, sub.LastUsedAt,
 		); err != nil {
 			if isUniqueConstraintErr(err) {
 				return store.ErrConflict
@@ -78,7 +80,7 @@ func (s *Store) UpsertPushSubscription(ctx context.Context, sub *domain.PushSubs
 
 func (s *Store) ListPushSubscriptionsByUser(ctx context.Context, userID string) ([]domain.PushSubscription, error) {
 	rows, err := s.queryRead(ctx, `
-		SELECT id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, created_at, last_used_at
+		SELECT id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, privacy_mode, created_at, last_used_at
 		FROM push_subscriptions
 		WHERE user_id = ?
 		ORDER BY created_at DESC`, userID)
@@ -91,7 +93,7 @@ func (s *Store) ListPushSubscriptionsByUser(ctx context.Context, userID string) 
 
 func (s *Store) ListAllPushSubscriptions(ctx context.Context) ([]domain.PushSubscription, error) {
 	rows, err := s.queryRead(ctx, `
-		SELECT id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, created_at, last_used_at
+		SELECT id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, privacy_mode, created_at, last_used_at
 		FROM push_subscriptions
 		ORDER BY created_at DESC`)
 	if err != nil {
@@ -101,18 +103,61 @@ func (s *Store) ListAllPushSubscriptions(ctx context.Context) ([]domain.PushSubs
 	return scanPushSubscriptions(rows)
 }
 
+func (s *Store) UpdatePushSubscriptionPrivacy(ctx context.Context, userID, id string, privacyMode *bool) (*domain.PushSubscription, error) {
+	res, err := s.execWrite(ctx, `
+		UPDATE push_subscriptions
+		SET privacy_mode = ?
+		WHERE id = ? AND user_id = ?`,
+		s.nullableBoolArg(privacyMode), id, userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("update push subscription privacy: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected == 0 {
+		return nil, store.ErrNotFound
+	}
+	var sub domain.PushSubscription
+	var privacy scanNullBool
+	var createdAt scanTime
+	var lastUsedAt scanNullTime
+	err = s.queryRowRead(ctx, `
+		SELECT id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, privacy_mode, created_at, last_used_at
+		FROM push_subscriptions
+		WHERE id = ? AND user_id = ?`, id, userID,
+	).Scan(
+		&sub.ID, &sub.UserID, &sub.Endpoint, &sub.P256DHEncrypted, &sub.AuthEncrypted,
+		&sub.DeviceLabel, &privacy, &createdAt, &lastUsedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, store.ErrNotFound
+		}
+		return nil, fmt.Errorf("reload push subscription: %w", err)
+	}
+	sub.PrivacyMode = privacy.Val
+	sub.CreatedAt = createdAt.Val
+	sub.LastUsedAt = lastUsedAt.Val
+	return &sub, nil
+}
+
 func scanPushSubscriptions(rows *sql.Rows) ([]domain.PushSubscription, error) {
 	out := make([]domain.PushSubscription, 0)
 	for rows.Next() {
 		var sub domain.PushSubscription
+		var privacy scanNullBool
 		var createdAt scanTime
 		var lastUsedAt scanNullTime
 		if err := rows.Scan(
 			&sub.ID, &sub.UserID, &sub.Endpoint, &sub.P256DHEncrypted, &sub.AuthEncrypted,
-			&sub.DeviceLabel, &createdAt, &lastUsedAt,
+			&sub.DeviceLabel, &privacy, &createdAt, &lastUsedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan push subscription: %w", err)
 		}
+		sub.PrivacyMode = privacy.Val
 		sub.CreatedAt = createdAt.Val
 		sub.LastUsedAt = lastUsedAt.Val
 		out = append(out, sub)

@@ -613,6 +613,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body)
     }),
+  updatePushSubscriptionPrivacy: (id: string, privacy_mode: boolean | null) =>
+    request<PushSubscriptionInfo>(`/notifications/subscriptions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ privacy_mode })
+    }),
   sendTestNotification: () =>
     request<{ sent: number; failed: number; detail?: string }>('/notifications/test', {
       method: 'POST',

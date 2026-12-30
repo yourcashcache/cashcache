@@ -188,6 +188,7 @@ type Store interface {
 	UpsertPushSubscription(ctx context.Context, sub *domain.PushSubscription) error
 	ListPushSubscriptionsByUser(ctx context.Context, userID string) ([]domain.PushSubscription, error)
 	ListAllPushSubscriptions(ctx context.Context) ([]domain.PushSubscription, error)
+	UpdatePushSubscriptionPrivacy(ctx context.Context, userID, id string, privacyMode *bool) (*domain.PushSubscription, error)
 	DeletePushSubscriptionByEndpoint(ctx context.Context, userID, endpoint string) error
 	DeletePushSubscriptionByID(ctx context.Context, userID, id string) error
 	DeletePushSubscriptionGlobalByEndpoint(ctx context.Context, endpoint string) error

@@ -338,6 +338,22 @@
     }
   }
 
+  async function handleDevicePrivacyChange(sub: PushSubscriptionInfo, raw: string) {
+    error = '';
+    notice = '';
+    const nextVal: boolean | null = raw === 'true' ? true : raw === 'false' ? false : null;
+    try {
+      const updated = await api.updatePushSubscriptionPrivacy(sub.id, nextVal);
+      subscriptions = subscriptions.map((s) => (s.id === sub.id ? updated : s));
+      const label = sub.device_label || 'device';
+      const modeLabel =
+        nextVal === null ? 'Default' : nextVal ? 'Private (hidden details)' : 'Full details';
+      ui.toast.success(`Lock-screen privacy for ${label}: ${modeLabel}`);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed updating device privacy mode';
+    }
+  }
+
   async function handleRemoveSubscription(sub: PushSubscriptionInfo) {
     error = '';
     notice = '';
@@ -686,7 +702,7 @@
         </div>
         <div class="divide-y divide-slate-800/70 text-xs">
           {#each subscriptions as sub}
-            <div class="flex items-center justify-between gap-2 py-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 py-2">
               <div class="flex min-w-0 items-center gap-2">
                 <Smartphone class="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span class="truncate text-slate-200">{sub.device_label || 'Registered device'}</span>
@@ -699,14 +715,26 @@
                   </span>
                 {/if}
               </div>
-              <button
-                type="button"
-                onclick={() => handleRemoveSubscription(sub)}
-                aria-label="Remove device"
-                class="shrink-0 rounded p-1 text-slate-500 hover:text-rose-400"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </button>
+              <div class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
+                <select
+                  aria-label="Lock-screen privacy mode for {sub.device_label || 'device'}"
+                  value={sub.privacy_mode === true ? 'true' : sub.privacy_mode === false ? 'false' : ''}
+                  onchange={(e) => handleDevicePrivacyChange(sub, (e.currentTarget as HTMLSelectElement).value)}
+                  class="min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200"
+                >
+                  <option value="">Default ({prefs.privacy_mode ? 'Private' : 'Full'})</option>
+                  <option value="true">Private (hide details)</option>
+                  <option value="false">Full details</option>
+                </select>
+                <button
+                  type="button"
+                  onclick={() => handleRemoveSubscription(sub)}
+                  aria-label="Remove device"
+                  class="shrink-0 rounded p-1 text-slate-500 hover:text-rose-400"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           {/each}
         </div>
@@ -728,9 +756,9 @@
           <input type="checkbox" bind:checked={prefs.privacy_mode} class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500" />
           <div class="min-w-0 text-xs">
             <div class="flex items-center gap-1.5 font-semibold text-emerald-200">
-              <EyeOff class="h-3.5 w-3.5 shrink-0" /> Lock-Screen Privacy Mode
+              <EyeOff class="h-3.5 w-3.5 shrink-0" /> Default Lock-Screen Privacy Mode
             </div>
-            <div class="text-slate-400">Hide dollar amounts, merchant names, and account names from push payloads.</div>
+            <div class="text-slate-400">Default for subscribed devices without a per-device override above.</div>
           </div>
         </label>
       </div>

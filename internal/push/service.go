@@ -305,6 +305,11 @@ func (s *Service) DeleteSubscriptionByID(ctx context.Context, userID, id string)
 	return s.store.DeletePushSubscriptionByID(ctx, userID, strings.TrimSpace(id))
 }
 
+// UpdateSubscriptionPrivacy sets or clears the per-device lock-screen privacy override for userID.
+func (s *Service) UpdateSubscriptionPrivacy(ctx context.Context, userID, id string, privacyMode *bool) (*domain.PushSubscription, error) {
+	return s.store.UpdatePushSubscriptionPrivacy(ctx, userID, strings.TrimSpace(id), privacyMode)
+}
+
 // SendToUser delivers either the redacted or full payload to all of userID's active devices.
 func (s *Service) SendToUser(ctx context.Context, userID string, full, redacted Payload, bypassQuietHours bool) (int, int, error) {
 	sent, failed, _, err := s.sendToUserInternal(ctx, userID, full, redacted, bypassQuietHours)
@@ -333,11 +338,11 @@ func (s *Service) sendToUserInternal(ctx context.Context, userID string, full, r
 		return 0, 0, "", err
 	}
 
-	chosen := full
-	if prefs.PrivacyMode {
-		chosen = redacted
+	fullBytes, err := json.Marshal(full)
+	if err != nil {
+		return 0, 0, "", err
 	}
-	bodyBytes, err := json.Marshal(chosen)
+	redactedBytes, err := json.Marshal(redacted)
 	if err != nil {
 		return 0, 0, "", err
 	}
@@ -380,6 +385,15 @@ func (s *Service) sendToUserInternal(ctx context.Context, userID string, full, r
 			failed++
 			lastDetail = "invalid stored subscription secret"
 			continue
+		}
+
+		usePrivacy := prefs.PrivacyMode
+		if sub.PrivacyMode != nil {
+			usePrivacy = *sub.PrivacyMode
+		}
+		bodyBytes := fullBytes
+		if usePrivacy {
+			bodyBytes = redactedBytes
 		}
 
 		status, reason, err := sendRawWithOptions(ctx, s.httpClient, keys, sub.Endpoint, p256dh, authBytes, bodyBytes, 86400, "normal", now, s.allowPrivateHTTP)

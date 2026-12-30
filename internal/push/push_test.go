@@ -444,3 +444,100 @@ func TestRunScheduledChecksAndDedup(t *testing.T) {
 		t.Fatalf("expected 1 low_balance and 1 upcoming_bill alert, got %+v (%+v)", kinds, received)
 	}
 }
+
+func TestPerDevicePrivacyModeOverride(t *testing.T) {
+	_, _, svc, user := newTestPushEnv(t)
+	ctx := context.Background()
+
+	phonePriv, phonePubB64, phoneAuth, phoneAuthB64 := makeTestReceiver(t)
+	deskPriv, deskPubB64, deskAuth, deskAuthB64 := makeTestReceiver(t)
+	defPriv, defPubB64, defAuth, defAuthB64 := makeTestReceiver(t)
+
+	var (
+		mu       sync.Mutex
+		byDevice = map[string]Payload{}
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var (
+			plain []byte
+			err   error
+			key   string
+		)
+		switch r.URL.Path {
+		case "/phone":
+			plain, err = decryptPayload(phonePriv, phoneAuth, body)
+			key = "phone"
+		case "/desktop":
+			plain, err = decryptPayload(deskPriv, deskAuth, body)
+			key = "desktop"
+		case "/default":
+			plain, err = decryptPayload(defPriv, defAuth, body)
+			key = "default"
+		}
+		if err == nil {
+			var p Payload
+			_ = json.Unmarshal(plain, &p)
+			mu.Lock()
+			byDevice[key] = p
+			mu.Unlock()
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer ts.Close()
+
+	phoneSub, err := svc.Subscribe(ctx, user.ID, ts.URL+"/phone", phonePubB64, phoneAuthB64, "iPhone")
+	if err != nil {
+		t.Fatalf("subscribe phone: %v", err)
+	}
+	deskSub, err := svc.Subscribe(ctx, user.ID, ts.URL+"/desktop", deskPubB64, deskAuthB64, "Desktop")
+	if err != nil {
+		t.Fatalf("subscribe desktop: %v", err)
+	}
+	_, err = svc.Subscribe(ctx, user.ID, ts.URL+"/default", defPubB64, defAuthB64, "Tablet")
+	if err != nil {
+		t.Fatalf("subscribe tablet: %v", err)
+	}
+
+	// Global default: private (true)
+	prefs := DefaultPrefs()
+	prefs.PrivacyMode = true
+	_, _ = svc.SavePrefs(ctx, user.ID, prefs)
+
+	trueVal, falseVal := true, false
+	if _, err := svc.UpdateSubscriptionPrivacy(ctx, user.ID, phoneSub.ID, &trueVal); err != nil {
+		t.Fatalf("set phone privacy=true: %v", err)
+	}
+	if _, err := svc.UpdateSubscriptionPrivacy(ctx, user.ID, deskSub.ID, &falseVal); err != nil {
+		t.Fatalf("set desktop privacy=false: %v", err)
+	}
+
+	// Re-subscribing existing endpoint must preserve privacy_mode override
+	reSub, err := svc.Subscribe(ctx, user.ID, ts.URL+"/desktop", deskPubB64, deskAuthB64, "Desktop Renamed")
+	if err != nil {
+		t.Fatalf("resubscribe desktop: %v", err)
+	}
+	if reSub.PrivacyMode == nil || *reSub.PrivacyMode != false {
+		t.Fatalf("expected privacy_mode=false preserved on resubscribe, got %+v", reSub.PrivacyMode)
+	}
+
+	full := Payload{Title: "Large Transaction", Body: "$742.50 at Best Buy", URL: "/transactions"}
+	redacted := Payload{Title: "Money", Body: "A large transaction was recorded.", URL: "/transactions"}
+
+	sent, failed, err := svc.SendToUser(ctx, user.ID, full, redacted, true)
+	if err != nil || sent != 3 || failed != 0 {
+		t.Fatalf("SendToUser: sent=%d failed=%d err=%v", sent, failed, err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if byDevice["phone"].Body != redacted.Body {
+		t.Fatalf("phone expected redacted payload, got %+v", byDevice["phone"])
+	}
+	if byDevice["desktop"].Body != full.Body {
+		t.Fatalf("desktop expected full payload, got %+v", byDevice["desktop"])
+	}
+	if byDevice["default"].Body != redacted.Body {
+		t.Fatalf("tablet (nil override) expected global default redacted payload, got %+v", byDevice["default"])
+	}
+}

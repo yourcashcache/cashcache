@@ -1737,6 +1737,40 @@ func TestWebPushNotificationsAPI(t *testing.T) {
 		t.Fatalf("unexpected subscribe response: code=%d sub=%+v", resp.StatusCode, sub)
 	}
 
+	// 4b. Update per-device lock-screen privacy override (true -> false -> null)
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/notifications/subscriptions/"+sub.ID, map[string]any{
+		"privacy_mode": true,
+	})
+	var patched domain.PushSubscription
+	_ = json.NewDecoder(resp.Body).Decode(&patched)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || patched.PrivacyMode == nil || !*patched.PrivacyMode {
+		t.Fatalf("expected privacy_mode=true, code=%d sub=%+v", resp.StatusCode, patched)
+	}
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/notifications/subscriptions/"+sub.ID, map[string]any{
+		"privacy_mode": false,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&patched)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || patched.PrivacyMode == nil || *patched.PrivacyMode {
+		t.Fatalf("expected privacy_mode=false, code=%d sub=%+v", resp.StatusCode, patched)
+	}
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/notifications/subscriptions/"+sub.ID, map[string]any{
+		"privacy_mode": nil,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&patched)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || patched.PrivacyMode != nil {
+		t.Fatalf("expected privacy_mode=nil, code=%d sub=%+v", resp.StatusCode, patched)
+	}
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/notifications/subscriptions/nonexistent", map[string]any{
+		"privacy_mode": true,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown subscription id, got %d", resp.StatusCode)
+	}
+
 	// 5. Send test notification
 	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/notifications/test", map[string]any{})
 	var testRes struct {

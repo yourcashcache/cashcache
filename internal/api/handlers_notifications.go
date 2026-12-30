@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
+
 	"money/internal/auth"
 	"money/internal/domain"
 	"money/internal/store"
@@ -104,6 +106,40 @@ func (s *Server) handleSubscribePush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, sub)
+}
+
+func (s *Server) handleUpdatePushSubscription(w http.ResponseWriter, r *http.Request) {
+	if s.push == nil {
+		writeError(w, http.StatusServiceUnavailable, "push notifications are not configured")
+		return
+	}
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "subscription id is required")
+		return
+	}
+	var req struct {
+		PrivacyMode *bool `json:"privacy_mode"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	updated, err := s.push.UpdateSubscriptionPrivacy(r.Context(), user.ID, id, req.PrivacyMode)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "subscription not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed updating push subscription")
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) handleUnsubscribePush(w http.ResponseWriter, r *http.Request) {

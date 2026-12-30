@@ -145,6 +145,13 @@ func (s *Store) boolArg(v bool) any {
 	return 0
 }
 
+func (s *Store) nullableBoolArg(v *bool) any {
+	if v == nil {
+		return nil
+	}
+	return s.boolArg(*v)
+}
+
 func (s *Store) rebind(query string) string {
 	if s.dialect != DialectPostgres {
 		return query
@@ -240,6 +247,35 @@ func (b *scanBool) Scan(src any) error {
 	default:
 		return fmt.Errorf("cannot scan %T into bool", src)
 	}
+	return nil
+}
+
+// scanNullBool scans a nullable SQLite INTEGER (0/1/NULL) or PostgreSQL BOOLEAN into *bool.
+type scanNullBool struct{ Val *bool }
+
+func (b *scanNullBool) Scan(src any) error {
+	if src == nil {
+		b.Val = nil
+		return nil
+	}
+	var inner bool
+	switch v := src.(type) {
+	case bool:
+		inner = v
+	case int64:
+		inner = v != 0
+	case int:
+		inner = v != 0
+	case []byte:
+		s := strings.ToLower(string(v))
+		inner = s == "1" || s == "true" || s == "t"
+	case string:
+		s := strings.ToLower(v)
+		inner = s == "1" || s == "true" || s == "t"
+	default:
+		return fmt.Errorf("cannot scan %T into *bool", src)
+	}
+	b.Val = &inner
 	return nil
 }
 

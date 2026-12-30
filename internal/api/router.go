@@ -346,6 +346,7 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Get("/notifications/status", s.handleNotificationStatus)
 				priv.Put("/notifications/prefs", s.handleUpdateNotificationPrefs)
 				priv.Post("/notifications/subscribe", s.handleSubscribePush)
+				priv.Patch("/notifications/subscriptions/{id}", s.handleUpdatePushSubscription)
 				priv.Post("/notifications/unsubscribe", s.handleUnsubscribePush)
 				priv.Post("/notifications/test", s.handleTestNotification)
 

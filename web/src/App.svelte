@@ -768,7 +768,7 @@
 {:else}
   <div class="flex min-h-screen bg-slate-950 text-slate-100">
     <!-- Desktop Sidebar -->
-    <aside class="hidden w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70 p-3.5 md:flex xl:w-60">
+    <aside class="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70 p-3.5 md:flex xl:w-60">
       <div class="mb-4 flex items-center gap-2.5 px-2">
         <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
           <Wallet class="h-5 w-5" />
@@ -802,7 +802,7 @@
         </button>
       </div>
 
-      <nav class="flex-1 space-y-4 overflow-y-auto px-1">
+      <nav class="min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
         {#each desktopNavGroups as group}
           <div>
             <div class="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -832,7 +832,7 @@
         {/each}
       </nav>
 
-      <div class="relative mt-4 border-t border-slate-800 pt-3">
+      <div class="relative mt-4 shrink-0 border-t border-slate-800 pt-3">
         {#if profileMenuOpen === 'desktop'}
           <button
             type="button"

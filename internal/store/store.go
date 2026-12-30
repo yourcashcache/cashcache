@@ -172,6 +172,8 @@ type Store interface {
 	UpdateSecurityClassification(ctx context.Context, securityID, assetClass, securityType string) error
 	ListInvestmentTransactions(ctx context.Context, limit int) ([]domain.InvestmentTransactionView, error)
 	ListInvestmentTransactionsSince(ctx context.Context, startDate string) ([]domain.InvestmentTransactionView, error)
+	ListHoldingSnapshots(ctx context.Context, securityID, ticker, accountID, startDate string) ([]domain.HoldingSnapshotPoint, error)
+	ListFilteredInvestmentTransactions(ctx context.Context, filter domain.InvestmentTxnFilter) ([]domain.InvestmentTransactionView, error)
 	MonthlyInvestmentIncome(ctx context.Context, months int) ([]domain.MonthlyAmountPoint, error)
 	CreateManualInvestmentTransaction(ctx context.Context, txn *domain.InvestmentTransactionView) error
 

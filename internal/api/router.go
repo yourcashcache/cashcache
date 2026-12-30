@@ -76,9 +76,10 @@ type Server struct {
 	lastBackupAt  time.Time
 	iconRefreshMu sync.Mutex
 	lastIconRefAt time.Time
-	valRefreshMu  sync.Mutex
-	valRefreshAt  map[string]time.Time
-	costBasisMu   sync.Mutex
+	valRefreshMu   sync.Mutex
+	valRefreshAt   map[string]time.Time
+	costBasisMu    sync.Mutex
+	expenseRatioMu sync.Mutex
 
 	webhookMu       sync.Mutex
 	webhookRunning  bool
@@ -333,12 +334,18 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Delete("/connections/{id}", s.handleDeleteConnection)
 
 				priv.Get("/investments/portfolio", s.handleGetPortfolio)
+				priv.Get("/investments/holding-detail", s.handleGetHoldingDetail)
+				priv.Get("/investments/activity", s.handleGetInvestmentActivity)
 				priv.Put("/investments/targets", s.handleSetAllocationTargets)
 				priv.Put("/investments/cost-basis", s.handleSetCostBasisOverride)
+				priv.Put("/investments/expense-ratio", s.handleSetExpenseRatioOverride)
 				priv.Post("/investments/holdings", s.handleCreateHolding)
 				priv.Delete("/investments/holdings/{id}", s.handleDeleteHolding)
 				priv.Patch("/investments/securities/{id}", s.handleUpdateSecurity)
 				priv.Post("/investments/transactions", s.handleCreateInvestmentTxn)
+
+				priv.Get("/tax-profile", s.handleGetTaxProfile)
+				priv.Put("/tax-profile", s.handleSaveTaxProfile)
 
 				priv.Get("/net-worth", s.handleGetNetWorth)
 				priv.Post("/net-worth/backfill", s.handleBackfillNetWorth)

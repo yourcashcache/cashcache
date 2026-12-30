@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"money/internal/auth"
 	"money/internal/domain"
 	"money/internal/networth"
 	"money/internal/providers"
 	"money/internal/store"
+	"money/internal/taxprofile"
 )
 
 const (
@@ -54,6 +57,7 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 	if rawOv, err := s.store.GetAppSetting(ctx, costBasisOverridesKey); err == nil && rawOv != "" {
 		_ = json.Unmarshal([]byte(rawOv), &overrides)
 	}
+	expenseOverrides := s.loadExpenseRatioOverrides(ctx)
 
 	var totalHoldings, totalTrackedMV, totalCost, totalGain int64
 	var missingCBCount int
@@ -104,6 +108,19 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		tickerStr := ""
+		if h.Ticker != nil {
+			tickerStr = *h.Ticker
+		}
+		if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, tickerStr, h.SecurityType, h.AssetClass, expenseOverrides); erKnown {
+			v := erPct
+			h.ExpenseRatioPct = &v
+			h.ExpenseRatioSource = erSrc
+			if h.MarketValueCents > 0 {
+				h.AnnualFeeCents = int64(math.Round(float64(h.MarketValueCents) * (erPct / 100.0)))
+			}
+		}
+
 		if h.CostBasisCents != nil {
 			totalTrackedMV += h.MarketValueCents
 			totalCost += *h.CostBasisCents
@@ -135,13 +152,28 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load investment activity")
 		return
 	}
-	oneYearAgo := time.Now().UTC().AddDate(-1, 0, 0).Format("2006-01-02")
-	trailingTxns, _ := s.store.ListInvestmentTransactionsSince(ctx, oneYearAgo)
+	now := time.Now().UTC()
+	fifteenMonthsAgo := now.AddDate(0, -15, 0).Format("2006-01-02")
+	prevYearStart := fmt.Sprintf("%04d-01-01", now.Year()-1)
+	txnSince := fifteenMonthsAgo
+	if prevYearStart < txnSince {
+		txnSince = prevYearStart
+	}
+	allRecentTxns, _ := s.store.ListInvestmentTransactionsSince(ctx, txnSince)
 
 	targets := make(map[string]float64)
 	if rawTargets, err := s.store.GetAppSetting(ctx, allocationTargetsKey); err == nil && rawTargets != "" {
 		_ = json.Unmarshal([]byte(rawTargets), &targets)
 	}
+
+	var tp taxprofile.Profile
+	var tpSaved bool
+	if user, ok := auth.UserFromContext(ctx); ok {
+		tp, tpSaved = s.loadTaxProfile(ctx, user.ID)
+	} else {
+		tp = taxprofile.DefaultProfile()
+	}
+	resolvedTax := taxprofile.Resolve(tp)
 
 	invAccounts := make([]domain.Account, 0)
 	sumByAcc := make(map[string]*domain.InvestmentAccountSummary)
@@ -187,7 +219,21 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	analytics := buildInvestmentAnalytics(holdings, trailingTxns, totalHoldings, totalTrackedMV, totalCost, totalGain, missingCBCount)
+	analytics := buildInvestmentAnalytics(
+		holdings,
+		allRecentTxns,
+		totalHoldings,
+		totalTrackedMV,
+		totalCost,
+		totalGain,
+		missingCBCount,
+		tp,
+		resolvedTax,
+		tpSaved,
+		targets,
+		expenseOverrides,
+		now,
+	)
 
 	writeJSON(w, http.StatusOK, domain.PortfolioSummary{
 		TotalHoldingsValueCents:      totalHoldings,
@@ -265,308 +311,436 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": key, "cost_basis_cents": req.CostBasisCents})
 }
 
-func buildInvestmentAnalytics(
-	holdings []domain.HoldingView,
-	trailingTxns []domain.InvestmentTransactionView,
-	totalHoldings, totalTrackedMV, totalCost, totalGain int64,
-	missingCBCount int,
-) domain.InvestmentAnalytics {
-	out := domain.InvestmentAnalytics{
-		TotalTrackedMarketValueCents: totalTrackedMV,
-		MissingCostBasisCount:        missingCBCount,
-		PositionsByTicker:            make([]domain.AggregatedPosition, 0),
-		TaxLossCandidates:            make([]domain.TaxLossCandidate, 0),
-		DividendsByHolding:           make([]domain.HoldingIncomeSummary, 0),
-		TaxLocationInsights:          make([]domain.TaxLocationInsight, 0),
-		Concentration:                domain.ConcentrationMetrics{Alerts: make([]string, 0)},
+func (s *Server) loadExpenseRatioOverrides(ctx context.Context) map[string]float64 {
+	overrides := make(map[string]float64)
+	if rawOv, err := s.store.GetAppSetting(ctx, expenseRatioOverridesKey); err == nil && rawOv != "" {
+		_ = json.Unmarshal([]byte(rawOv), &overrides)
 	}
-	if totalHoldings > 0 {
-		out.CostBasisCoveragePct = math.Round((float64(totalTrackedMV)/float64(totalHoldings))*1000) / 10
+	return overrides
+}
+
+func (s *Server) handleSetExpenseRatioOverride(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SecurityID      string   `json:"security_id"`
+		Ticker          string   `json:"ticker"`
+		ExpenseRatioPct *float64 `json:"expense_ratio_pct"`
 	}
-	if totalCost > 0 {
-		out.TotalUnrealizedGainPct = math.Round((float64(totalGain)/float64(totalCost))*1000) / 10
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	secID := strings.TrimSpace(req.SecurityID)
+	tUpper := strings.ToUpper(strings.TrimSpace(req.Ticker))
+	if secID == "" && tUpper == "" {
+		writeError(w, http.StatusBadRequest, "security_id or ticker is required")
+		return
+	}
+	if req.ExpenseRatioPct != nil {
+		v := *req.ExpenseRatioPct
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 5.0 {
+			writeError(w, http.StatusBadRequest, "expense_ratio_pct must be between 0 and 5.0")
+			return
+		}
 	}
 
-	// Trailing 12M investment transactions: flows, dividends, cap gains, RSUs.
-	divBySecKey := make(map[string]*domain.HoldingIncomeSummary)
-	divByTickerOnly := make(map[string]int64)
-	for _, tx := range trailingTxns {
-		descLower := strings.ToLower(tx.Description)
+	s.expenseRatioMu.Lock()
+	defer s.expenseRatioMu.Unlock()
+
+	overrides := s.loadExpenseRatioOverrides(r.Context())
+	key := tUpper
+	if secID != "" {
+		key = secID
+	}
+	if req.ExpenseRatioPct == nil {
+		if secID != "" {
+			delete(overrides, secID)
+		}
+		if tUpper != "" {
+			delete(overrides, tUpper)
+		}
+	} else {
+		val := math.Round(*req.ExpenseRatioPct*1000) / 1000
+		if _, exists := overrides[key]; !exists && len(overrides) >= 500 {
+			writeError(w, http.StatusConflict, "expense ratio override limit reached")
+			return
+		}
+		overrides[key] = val
+		if tUpper != "" && secID != "" {
+			delete(overrides, tUpper)
+		}
+	}
+
+	raw, err := json.Marshal(overrides)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed encoding expense ratio overrides")
+		return
+	}
+	if err := s.store.SetAppSetting(r.Context(), expenseRatioOverridesKey, string(raw)); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed saving expense ratio override")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": key, "expense_ratio_pct": req.ExpenseRatioPct})
+}
+
+func resolveInvestmentDateRange(rng, startParam, endParam string, now time.Time) (normRange, startDate, endDate string) {
+	now = now.UTC()
+	rUpper := strings.ToUpper(strings.TrimSpace(rng))
+	switch rUpper {
+	case "1M":
+		return "1M", now.AddDate(0, -1, 0).Format("2006-01-02"), ""
+	case "3M":
+		return "3M", now.AddDate(0, -3, 0).Format("2006-01-02"), ""
+	case "6M":
+		return "6M", now.AddDate(0, -6, 0).Format("2006-01-02"), ""
+	case "YTD":
+		return "YTD", fmt.Sprintf("%04d-01-01", now.Year()), ""
+	case "1Y":
+		return "1Y", now.AddDate(-1, 0, 0).Format("2006-01-02"), ""
+	case "ALL":
+		return "ALL", "", ""
+	case "CUSTOM":
+		return "CUSTOM", strings.TrimSpace(startParam), strings.TrimSpace(endParam)
+	default:
+		if strings.TrimSpace(startParam) != "" || strings.TrimSpace(endParam) != "" {
+			return "CUSTOM", strings.TrimSpace(startParam), strings.TrimSpace(endParam)
+		}
+		return "1Y", now.AddDate(-1, 0, 0).Format("2006-01-02"), ""
+	}
+}
+
+func summarizeInvestmentActivity(txns []domain.InvestmentTransactionView) domain.InvestmentActivitySummary {
+	var sum domain.InvestmentActivitySummary
+	sum.Count = len(txns)
+	for _, tx := range txns {
 		absAmt := tx.AmountCents
 		if absAmt < 0 {
 			absAmt = -absAmt
 		}
-		if strings.Contains(descLower, "restricted stock") && tx.QuantityMicros > 0 {
-			out.Trailing12MRSUSharesMicros += tx.QuantityMicros
-		}
-		if strings.Contains(descLower, "capital gain") {
-			out.Trailing12MCapGainsDistCents += absAmt
-		}
 		switch tx.Subtype {
-		case "dividend", "interest":
-			out.Trailing12MDividendsCents += absAmt
-			ticker := ""
-			if tx.Ticker != nil {
-				ticker = strings.ToUpper(strings.TrimSpace(*tx.Ticker))
-			}
-			secName := tx.Description
-			if tx.SecurityName != nil && strings.TrimSpace(*tx.SecurityName) != "" {
-				secName = strings.TrimSpace(*tx.SecurityName)
-			}
-			posKey := ticker
-			if posKey == "" {
-				posKey = strings.ToLower(secName)
-			}
-			rowKey := tx.AccountID + ":" + posKey
-			sm, ok := divBySecKey[rowKey]
-			if !ok {
-				sm = &domain.HoldingIncomeSummary{
-					Key:          rowKey,
-					Ticker:       ticker,
-					SecurityName: secName,
-					AccountName:  tx.AccountName,
-					LastPaidDate: tx.Date,
-				}
-				divBySecKey[rowKey] = sm
-			}
-			sm.Trailing12MCents += absAmt
-			sm.PaymentCount++
-			if tx.Date > sm.LastPaidDate {
-				sm.LastPaidDate = tx.Date
-			}
-			if posKey != "" {
-				divByTickerOnly[posKey] += absAmt
-			}
 		case "buy":
-			out.Trailing12MBuysCents += absAmt
+			sum.BuysCents += absAmt
 		case "sell":
-			out.Trailing12MSellsCents += absAmt
+			sum.SellsCents += absAmt
+		case "dividend":
+			sum.DividendsCents += absAmt
+		case "interest":
+			sum.InterestCents += absAmt
 		case "fee":
-			out.Trailing12MFeesCents += absAmt
+			sum.FeesCents += absAmt
 		}
 	}
-	out.Trailing12MNetFlowsCents = out.Trailing12MBuysCents - out.Trailing12MSellsCents
-	out.ProjectedAnnualIncomeCents = out.Trailing12MDividendsCents
-	if totalHoldings > 0 && out.Trailing12MDividendsCents > 0 {
-		out.TrailingPortfolioYieldPct = math.Round((float64(out.Trailing12MDividendsCents)/float64(totalHoldings))*10000) / 100
+	sum.NetFlowsCents = sum.BuysCents - sum.SellsCents
+	return sum
+}
+
+func (s *Server) handleGetInvestmentActivity(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	now := time.Now().UTC()
+	_, startDate, endDate := resolveInvestmentDateRange(q.Get("range"), q.Get("start_date"), q.Get("end_date"), now)
+	if startDate != "" {
+		if err := domain.ValidateDateISO(startDate); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid start_date")
+			return
+		}
 	}
-	if totalCost > 0 && out.Trailing12MDividendsCents > 0 {
-		out.PortfolioYieldOnCostPct = math.Round((float64(out.Trailing12MDividendsCents)/float64(totalCost))*10000) / 100
+	if endDate != "" {
+		if err := domain.ValidateDateISO(endDate); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid end_date")
+			return
+		}
+	}
+	subtype := strings.ToLower(strings.TrimSpace(q.Get("subtype")))
+	if subtype != "" && subtype != "all" {
+		switch subtype {
+		case "buy", "sell", "dividend", "interest", "fee", "tax", "transfer", "split", "other":
+		default:
+			writeError(w, http.StatusBadRequest, "invalid subtype")
+			return
+		}
+	} else {
+		subtype = ""
 	}
 
-	// Aggregate positions by ticker/security across accounts + tax-loss candidates + location checks.
-	type posAgg struct {
-		pos          domain.AggregatedPosition
-		accounts     map[string]bool
-		trackedCB    int64
-		hasCB        bool
-		trackedMVFor int64
-	}
-	posMap := make(map[string]*posAgg)
-	var taxableBondsCents, taxableCashCents, rothEquityCents, totalSingleStockCents, cashCents, unclassCents int64
-
-	for _, h := range holdings {
-		ticker := ""
-		if h.Ticker != nil {
-			ticker = strings.ToUpper(strings.TrimSpace(*h.Ticker))
-		}
-		key := ticker
-		if key == "" {
-			key = strings.ToLower(strings.TrimSpace(h.SecurityName))
-		}
-		pa, ok := posMap[key]
-		if !ok {
-			pa = &posAgg{
-				pos: domain.AggregatedPosition{
-					Key:          key,
-					Ticker:       ticker,
-					SecurityName: h.SecurityName,
-					AssetClass:   h.AssetClass,
-					SecurityType: h.SecurityType,
-				},
-				accounts: make(map[string]bool),
+	limit := 250
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		var parsed int
+		if _, err := fmt.Sscanf(rawLimit, "%d", &parsed); err == nil && parsed > 0 {
+			if parsed > 1000 {
+				parsed = 1000
 			}
-			posMap[key] = pa
+			limit = parsed
 		}
-		pa.accounts[h.AccountID] = true
-		pa.pos.QuantityMicros += h.QuantityMicros
-		pa.pos.MarketValueCents += h.MarketValueCents
-		if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
-			pa.hasCB = true
-			pa.trackedCB += *h.CostBasisCents
-			pa.trackedMVFor += h.MarketValueCents
-		}
+	}
 
-		// Attach holding MV & cost basis to dividend summaries if matching account/security
-		rowKey := h.AccountID + ":" + key
-		if sm, ok := divBySecKey[rowKey]; ok {
-			sm.MarketValueCents += h.MarketValueCents
-			if h.MarketValueCents > 0 {
-				sm.TrailingYieldPct = math.Round((float64(sm.Trailing12MCents)/float64(sm.MarketValueCents))*10000) / 100
-			}
-			if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
-				sm.YieldOnCostPct = math.Round((float64(sm.Trailing12MCents)/float64(*h.CostBasisCents))*10000) / 100
-			}
-		}
+	txns, err := s.store.ListFilteredInvestmentTransactions(r.Context(), domain.InvestmentTxnFilter{
+		StartDate:  startDate,
+		EndDate:    endDate,
+		AccountID:  strings.TrimSpace(q.Get("account_id")),
+		SecurityID: strings.TrimSpace(q.Get("security_id")),
+		Ticker:     strings.TrimSpace(q.Get("ticker")),
+		Subtype:    subtype,
+		Limit:      limit,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load investment activity")
+		return
+	}
 
-		if h.AssetClass == "cash" || h.SecurityType == "cash" {
-			cashCents += h.MarketValueCents
-		}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"transactions": txns,
+		"summary":      summarizeInvestmentActivity(txns),
+		"start_date":   startDate,
+		"end_date":     endDate,
+	})
+}
+
+func (s *Server) handleGetHoldingDetail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	secID := strings.TrimSpace(q.Get("security_id"))
+	ticker := strings.ToUpper(strings.TrimSpace(q.Get("ticker")))
+	accID := strings.TrimSpace(q.Get("account_id"))
+	if secID == "" && ticker == "" {
+		writeError(w, http.StatusBadRequest, "security_id or ticker is required")
+		return
+	}
+
+	now := time.Now().UTC()
+	rng, startDate, _ := resolveInvestmentDateRange(q.Get("range"), "", "", now)
+
+	holdings, err := s.store.ListLatestHoldings(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load holdings")
+		return
+	}
+	overrides := make(map[string]int64)
+	if rawOv, err := s.store.GetAppSetting(ctx, costBasisOverridesKey); err == nil && rawOv != "" {
+		_ = json.Unmarshal([]byte(rawOv), &overrides)
+	}
+	expenseOverrides := s.loadExpenseRatioOverrides(ctx)
+
+	var totalPortfolioMV int64
+	matched := make([]domain.HoldingView, 0)
+	accBucketByID := make(map[string]string, len(holdings))
+
+	for i := range holdings {
+		h := holdings[i]
+		totalPortfolioMV += h.MarketValueCents
+		accBucketByID[h.AccountID] = classifyTaxBucket(h.AccountSubtype)
+
 		if h.AssetClass == "" || h.AssetClass == "unclassified" {
-			unclassCents += h.MarketValueCents
-		}
-		if h.SecurityType == "equity" {
-			totalSingleStockCents += h.MarketValueCents
+			if cls := providers.ClassifyAssetClass(h.Ticker, h.SecurityName, h.SecurityType); cls != "" && cls != "unclassified" {
+				h.AssetClass = cls
+			}
 		}
 
-		tb := classifyTaxBucket(h.AccountSubtype)
-		if tb == "taxable" {
-			if h.AssetClass == "fixed_income" || h.SecurityType == "bond" {
-				taxableBondsCents += h.MarketValueCents
+		// Apply cost basis override precedence
+		ovKey := h.AccountID + ":" + h.SecurityID
+		if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
+			cb := ovCents
+			h.CostBasisCents = &cb
+			h.CostBasisSource = "manual_override"
+		} else if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
+			if h.Source == "provider" {
+				h.CostBasisSource = "plaid"
+			} else {
+				h.CostBasisSource = "manual"
 			}
-			if h.AssetClass == "cash" || h.SecurityType == "cash" {
-				taxableCashCents += h.MarketValueCents
-			}
-		} else if tb == "roth" && (h.AssetClass == "us_equity" || h.AssetClass == "intl_equity") {
-			rothEquityCents += h.MarketValueCents
+		} else if h.SecurityType == "cash" || h.AssetClass == "cash" {
+			cb := h.MarketValueCents
+			h.CostBasisCents = &cb
+			h.CostBasisSource = "cash_par"
+		} else {
+			h.CostBasisCents = nil
+			h.CostBasisSource = "missing"
 		}
-
-		// Tax-loss harvesting candidates: unrealized loss > $100
-		if h.CostBasisCents != nil && h.UnrealizedGainCents != nil && *h.UnrealizedGainCents < -10000 {
-			loss := -*h.UnrealizedGainCents
-			lossPct := 0.0
+		if h.CostBasisCents != nil {
+			gain := h.MarketValueCents - *h.CostBasisCents
+			h.UnrealizedGainCents = &gain
 			if *h.CostBasisCents > 0 {
-				lossPct = math.Round((float64(loss)/float64(*h.CostBasisCents))*1000) / 10
+				pct := math.Round((float64(gain)/float64(*h.CostBasisCents))*1000) / 10
+				h.UnrealizedGainPct = &pct
 			}
-			taxable := tb == "taxable"
-			estSavings := int64(0)
-			if taxable {
-				estSavings = int64(math.Round(float64(loss) * 0.24))
+		}
+
+		hTicker := ""
+		if h.Ticker != nil {
+			hTicker = strings.ToUpper(strings.TrimSpace(*h.Ticker))
+		}
+		if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, hTicker, h.SecurityType, h.AssetClass, expenseOverrides); erKnown {
+			v := erPct
+			h.ExpenseRatioPct = &v
+			h.ExpenseRatioSource = erSrc
+			if h.MarketValueCents > 0 {
+				h.AnnualFeeCents = int64(math.Round(float64(h.MarketValueCents) * (erPct / 100.0)))
 			}
-			out.TaxLossCandidates = append(out.TaxLossCandidates, domain.TaxLossCandidate{
-				AccountID:            h.AccountID,
-				AccountName:          h.AccountName,
-				TaxBucket:            taxBucketLabel(tb),
-				SecurityID:           h.SecurityID,
-				Ticker:               ticker,
-				SecurityName:         h.SecurityName,
-				Taxable:              taxable,
-				MarketValueCents:     h.MarketValueCents,
-				CostBasisCents:       *h.CostBasisCents,
-				UnrealizedLossCents:  loss,
-				LossPct:              lossPct,
-				EstTaxSavings24Cents: estSavings,
-			})
+		}
+
+		if accID != "" && h.AccountID != accID {
+			continue
+		}
+		match := false
+		if ticker != "" && accID == "" {
+			match = hTicker == ticker
+		} else if secID != "" {
+			match = h.SecurityID == secID
+		} else if ticker != "" {
+			match = hTicker == ticker
+		}
+		if match {
+			matched = append(matched, h)
 		}
 	}
 
-	for _, pa := range posMap {
-		p := pa.pos
-		p.AccountCount = len(pa.accounts)
-		if totalHoldings > 0 {
-			p.WeightPct = math.Round((float64(p.MarketValueCents)/float64(totalHoldings))*1000) / 10
-		}
-		if pa.hasCB {
-			cb := pa.trackedCB
-			gain := pa.trackedMVFor - cb
-			p.CostBasisCents = &cb
-			p.UnrealizedGainCents = &gain
-			if cb > 0 {
-				pct := math.Round((float64(gain)/float64(cb))*1000) / 10
-				p.UnrealizedGainPct = &pct
-			}
-		}
-		if div := divByTickerOnly[p.Key]; div > 0 {
-			p.Trailing12MDividendsCents = div
-			if p.MarketValueCents > 0 {
-				p.TrailingYieldPct = math.Round((float64(div)/float64(p.MarketValueCents))*10000) / 100
-			}
-			if p.CostBasisCents != nil && *p.CostBasisCents > 0 {
-				p.YieldOnCostPct = math.Round((float64(div)/float64(*p.CostBasisCents))*10000) / 100
-			}
-		}
-		out.PositionsByTicker = append(out.PositionsByTicker, p)
+	if len(matched) == 0 {
+		writeError(w, http.StatusNotFound, "holding not found")
+		return
 	}
-	sort.Slice(out.PositionsByTicker, func(i, j int) bool {
-		return out.PositionsByTicker[i].MarketValueCents > out.PositionsByTicker[j].MarketValueCents
-	})
-	sort.Slice(out.TaxLossCandidates, func(i, j int) bool {
-		if out.TaxLossCandidates[i].Taxable != out.TaxLossCandidates[j].Taxable {
-			return out.TaxLossCandidates[i].Taxable
-		}
-		return out.TaxLossCandidates[i].UnrealizedLossCents > out.TaxLossCandidates[j].UnrealizedLossCents
-	})
-	for _, sm := range divBySecKey {
-		out.DividendsByHolding = append(out.DividendsByHolding, *sm)
-	}
-	sort.Slice(out.DividendsByHolding, func(i, j int) bool {
-		return out.DividendsByHolding[i].Trailing12MCents > out.DividendsByHolding[j].Trailing12MCents
-	})
 
-	// Concentration metrics & actionable alerts
-	cm := domain.ConcentrationMetrics{
-		CashDragCents:     cashCents,
-		UnclassifiedCents: unclassCents,
-		Alerts:            make([]string, 0),
-	}
-	if totalHoldings > 0 {
-		cm.CashDragPct = math.Round((float64(cashCents)/float64(totalHoldings))*1000) / 10
-		cm.UnclassifiedPct = math.Round((float64(unclassCents)/float64(totalHoldings))*1000) / 10
-		cm.SingleStockWeightPct = math.Round((float64(totalSingleStockCents)/float64(totalHoldings))*1000) / 10
-		for i, p := range out.PositionsByTicker {
-			if i == 0 {
-				lbl := p.SecurityName
-				if p.Ticker != "" {
-					lbl = p.Ticker
-				}
-				cm.TopHoldingLabel = lbl
-				cm.TopHoldingPct = p.WeightPct
-			}
-			if i < 3 {
-				cm.Top3WeightPct = math.Round((cm.Top3WeightPct+p.WeightPct)*10) / 10
-			}
-			if i < 5 {
-				cm.Top5WeightPct = math.Round((cm.Top5WeightPct+p.WeightPct)*10) / 10
-			}
-		}
-		if cm.SingleStockWeightPct >= 10 {
-			cm.Alerts = append(cm.Alerts, fmt.Sprintf("Single-stock exposure is %.1f%% of your portfolio (consider trimming below 10%% for diversification).", cm.SingleStockWeightPct))
-		}
-		if cm.CashDragPct >= 10 {
-			cm.Alerts = append(cm.Alerts, fmt.Sprintf("Cash & money market funds make up %.1f%% of investments — confirm if earmarked for near-term goals.", cm.CashDragPct))
-		}
-		if cm.UnclassifiedPct > 0.5 {
-			cm.Alerts = append(cm.Alerts, fmt.Sprintf("%.1f%% of holdings are unclassified — assign asset classes in the Holdings tab.", cm.UnclassifiedPct))
-		}
-		if missingCBCount > 0 {
-			cm.Alerts = append(cm.Alerts, fmt.Sprintf("%d holding%s lack provider cost basis (e.g. RSU awards or 401k trusts) — add manual basis in Holdings.", missingCBCount, pluralS(missingCBCount)))
+	for i := range matched {
+		if totalPortfolioMV > 0 {
+			matched[i].WeightPct = math.Round((float64(matched[i].MarketValueCents)/float64(totalPortfolioMV))*1000) / 10
 		}
 	}
-	out.Concentration = cm
 
-	// Tax location insights
-	if taxableBondsCents > 0 {
-		out.TaxLocationInsights = append(out.TaxLocationInsights, domain.TaxLocationInsight{
-			Severity: "warning",
-			Title:    "Bonds held in taxable brokerage",
-			Detail:   fmt.Sprintf("%s in taxable fixed-income funds generate ordinary-income interest; holding bonds inside tax-deferred IRAs/401(k)s is generally more tax-efficient.", formatCompactUSD(taxableBondsCents)),
-		})
+	primary := matched[0]
+	primaryTicker := ""
+	if primary.Ticker != nil {
+		primaryTicker = strings.ToUpper(strings.TrimSpace(*primary.Ticker))
 	}
-	if taxableCashCents >= 10000000 { // >= $100k
-		out.TaxLocationInsights = append(out.TaxLocationInsights, domain.TaxLocationInsight{
-			Severity: "info",
-			Title:    "Large cash sweep in taxable account",
-			Detail:   fmt.Sprintf("%s sits in taxable money market/cash funds; compare state-tax-exempt Treasury ETFs/funds (like SGOV or VUSXX) if you live in a high-tax state.", formatCompactUSD(taxableCashCents)),
-		})
+	if secID == "" {
+		secID = primary.SecurityID
 	}
-	if rothEquityCents > 0 {
-		out.TaxLocationInsights = append(out.TaxLocationInsights, domain.TaxLocationInsight{
-			Severity: "info",
-			Title:    "Growth equities placed in Roth",
-			Detail:   fmt.Sprintf("%s of equities sit in tax-free Roth space, maximizing long-term tax-free compounding.", formatCompactUSD(rothEquityCents)),
-		})
+	if ticker == "" {
+		ticker = primaryTicker
 	}
-	return out
+
+	var totalQty, totalMV, totalCB, totalCBTrackedMV, totalAnnFee int64
+	hasCB := false
+	for _, h := range matched {
+		totalQty += h.QuantityMicros
+		totalMV += h.MarketValueCents
+		totalAnnFee += h.AnnualFeeCents
+		if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
+			hasCB = true
+			totalCB += *h.CostBasisCents
+			totalCBTrackedMV += h.MarketValueCents
+		}
+	}
+
+	var priceMicros, avgCostMicros int64
+	if totalQty > 0 {
+		priceMicros = (totalMV * 10_000_000_000) / totalQty
+		if hasCB {
+			avgCostMicros = (totalCB * 10_000_000_000) / totalQty
+		}
+	} else {
+		priceMicros = primary.PriceMicros
+	}
+
+	detail := domain.HoldingDetail{
+		SecurityID:            secID,
+		Ticker:                ticker,
+		SecurityName:          primary.SecurityName,
+		SecurityType:          primary.SecurityType,
+		AssetClass:            primary.AssetClass,
+		Range:                 rng,
+		ExpenseRatioPct:       primary.ExpenseRatioPct,
+		ExpenseRatioSource:    primary.ExpenseRatioSource,
+		AnnualFeeCents:        totalAnnFee,
+		QuantityMicros:        totalQty,
+		PriceMicros:           priceMicros,
+		AvgCostPerShareMicros: avgCostMicros,
+		MarketValueCents:      totalMV,
+		AccountBreakdown:      matched,
+	}
+	if totalPortfolioMV > 0 {
+		detail.PortfolioWeightPct = math.Round((float64(totalMV)/float64(totalPortfolioMV))*1000) / 10
+	}
+	if hasCB {
+		cb := totalCB
+		gain := totalCBTrackedMV - totalCB
+		detail.CostBasisCents = &cb
+		detail.UnrealizedGainCents = &gain
+		if totalCB > 0 {
+			pct := math.Round((float64(gain)/float64(totalCB))*1000) / 10
+			detail.UnrealizedGainPct = &pct
+		}
+	}
+
+	snaps, err := s.store.ListHoldingSnapshots(ctx, secID, ticker, accID, startDate)
+	if err != nil {
+		snaps = []domain.HoldingSnapshotPoint{}
+	}
+	detail.Snapshots = snaps
+	if len(snaps) >= 2 {
+		detail.PeriodStartValueCents = snaps[0].MarketValueCents
+		detail.PeriodChangeCents = snaps[len(snaps)-1].MarketValueCents - snaps[0].MarketValueCents
+		if snaps[0].MarketValueCents > 0 {
+			detail.PeriodChangePct = math.Round((float64(detail.PeriodChangeCents)/float64(snaps[0].MarketValueCents))*1000) / 10
+		}
+	}
+
+	allHoldingTxns, err := s.store.ListFilteredInvestmentTransactions(ctx, domain.InvestmentTxnFilter{
+		AccountID:  accID,
+		SecurityID: secID,
+		Ticker:     ticker,
+		Limit:      1000,
+	})
+	if err != nil {
+		allHoldingTxns = []domain.InvestmentTransactionView{}
+	}
+
+	oneYearAgo := now.AddDate(-1, 0, 0).Format("2006-01-02")
+	var allDivs, allFees, div12M int64
+	divDates := make([]string, 0)
+	periodActivity := make([]domain.InvestmentTransactionView, 0)
+	for _, tx := range allHoldingTxns {
+		absAmt := tx.AmountCents
+		if absAmt < 0 {
+			absAmt = -absAmt
+		}
+		if tx.Subtype == "dividend" || tx.Subtype == "interest" {
+			allDivs += absAmt
+			divDates = append(divDates, tx.Date)
+			if tx.Date >= oneYearAgo {
+				div12M += absAmt
+			}
+		}
+		if tx.Subtype == "fee" {
+			allFees += absAmt
+		}
+		if startDate == "" || tx.Date >= startDate {
+			periodActivity = append(periodActivity, tx)
+		}
+	}
+	detail.AllTimeDividendsCents = allDivs
+	detail.AllTimeFeesCents = allFees
+	detail.Trailing12MDivCents = div12M
+	if detail.UnrealizedGainCents != nil {
+		tot := *detail.UnrealizedGainCents + allDivs - allFees
+		detail.TotalReturnCents = &tot
+	}
+	if totalMV > 0 && div12M > 0 {
+		detail.TrailingYieldPct = math.Round((float64(div12M)/float64(totalMV))*10000) / 100
+	}
+	if hasCB && totalCB > 0 && div12M > 0 {
+		detail.YieldOnCostPct = math.Round((float64(div12M)/float64(totalCB))*10000) / 100
+	}
+	detail.PaymentCadence, detail.NextEstPayDate = detectCadenceAndNextPay(divDates, now)
+	detail.Activity = periodActivity
+	detail.PeriodSummary = summarizeInvestmentActivity(periodActivity)
+
+	thirtyDaysAgo := now.AddDate(0, 0, -30).Format("2006-01-02")
+	if recentAll, err := s.store.ListInvestmentTransactionsSince(ctx, thirtyDaysAgo); err == nil {
+		ws := checkWashSaleRisk(recentAll, accBucketByID, secID, ticker, now)
+		detail.WashSaleRisk = ws.Risk
+		detail.WashSaleInIRA = ws.InIRA
+		detail.WashSaleDetails = ws.Details
+		detail.WashSaleClearDate = ws.ClearDate
+	}
+
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func pluralS(n int) string {

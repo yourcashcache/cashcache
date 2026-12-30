@@ -2906,3 +2906,237 @@ func TestRetirementPlannerEndpoints(t *testing.T) {
 		t.Fatalf("expected 423 Locked when session is locked, got %d", resp.StatusCode)
 	}
 }
+
+func TestInvestorAnalyticsAndTaxProfileAPI(t *testing.T) {
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "inv_analytics.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(t.Context()); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	authSvc := auth.NewService(st, false, "")
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	// Setup owner
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "investor",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup status = %d", resp.StatusCode)
+	}
+
+	// Save a retirement profile first to verify sync_retirement
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/retirement/plan", nil)
+	var retGet struct {
+		Profile map[string]any `json:"profile"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&retGet); err != nil {
+		t.Fatalf("decode retirement plan: %v", err)
+	}
+	resp.Body.Close()
+	retGet.Profile["state_tax_rate_pct"] = 5.0
+	retGet.Profile["filing_status"] = "single"
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/retirement/profile", retGet.Profile)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("save retirement profile status = %d", resp.StatusCode)
+	}
+
+	// GET default tax profile (should seed 5.0% override & single from retirement profile)
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/tax-profile", nil)
+	var tpResp struct {
+		Profile  map[string]any `json:"profile"`
+		Saved    bool           `json:"saved"`
+		Resolved map[string]any `json:"resolved"`
+		States   []any          `json:"states"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tpResp); err != nil {
+		t.Fatalf("decode tax profile: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(tpResp.States) != 51 || tpResp.Saved {
+		t.Fatalf("unexpected GET /tax-profile status=%d states=%d saved=%v", resp.StatusCode, len(tpResp.States), tpResp.Saved)
+	}
+	if tpResp.Resolved["effective_state_rate_pct"] != 5.0 {
+		t.Fatalf("expected seeded state rate 5.0, got %v", tpResp.Resolved["effective_state_rate_pct"])
+	}
+
+	// PUT CA tax profile with default sync_retirement=true
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/tax-profile", map[string]any{
+		"state_code":                   "CA",
+		"filing_status":                "mfj",
+		"federal_marginal_pct":         24.0,
+		"long_term_cap_gains_pct":      15.0,
+		"treasury_yield_benchmark_pct": 4.2,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT CA tax profile status=%d", resp.StatusCode)
+	}
+
+	// Verify retirement profile synced to CA (13.3%, mfj)
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/retirement/plan", nil)
+	var retSynced struct {
+		Profile map[string]any `json:"profile"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&retSynced)
+	resp.Body.Close()
+	if retSynced.Profile["state_tax_rate_pct"] != 13.3 || retSynced.Profile["filing_status"] != "mfj" {
+		t.Fatalf("expected retirement synced to CA 13.3 mfj, got %v %v", retSynced.Profile["state_tax_rate_pct"], retSynced.Profile["filing_status"])
+	}
+
+	// Create taxable brokerage and Roth IRA accounts
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Taxable Brokerage", "type": "investment", "subtype": "brokerage", "current_balance_cents": 15_000_000,
+	})
+	var taxAcc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&taxAcc)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Roth IRA", "type": "investment", "subtype": "roth", "current_balance_cents": 5_000_000,
+	})
+	var rothAcc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&rothAcc)
+	resp.Body.Close()
+
+	today := domain.TodayISO()
+	tenDaysAgo := time.Now().UTC().AddDate(0, 0, -10).Format("2006-01-02")
+	sixMonthsAgo := time.Now().UTC().AddDate(0, -6, 0).Format("2006-01-02")
+
+	// Add holdings: taxable SPAXX cash sweep ($100k), taxable VTI loss ($8k mv / $10k basis), Roth VTI ($5k)
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id": taxAcc.ID, "ticker": "SPAXX", "security_name": "Fidelity Gov Money Market",
+		"security_type": "cash", "asset_class": "cash", "snapshot_date": today,
+		"quantity_micros": 100_000_000_000, "market_value_cents": 10_000_000, "cost_basis_cents": 10_000_000,
+	})
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id": taxAcc.ID, "ticker": "VTI", "security_name": "Vanguard Total Stock Market",
+		"security_type": "etf", "asset_class": "us_equity", "snapshot_date": today,
+		"quantity_micros": 30_000_000, "market_value_cents": 800_000, "cost_basis_cents": 1_000_000,
+	})
+	var vtiTax domain.HoldingView
+	_ = json.NewDecoder(resp.Body).Decode(&vtiTax)
+	resp.Body.Close()
+
+	// Earlier snapshot for holding-detail chart
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id": taxAcc.ID, "ticker": "VTI", "security_name": "Vanguard Total Stock Market",
+		"security_type": "etf", "asset_class": "us_equity", "snapshot_date": sixMonthsAgo,
+		"quantity_micros": 30_000_000, "market_value_cents": 750_000, "cost_basis_cents": 1_000_000,
+	})
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id": rothAcc.ID, "ticker": "VTI", "security_name": "Vanguard Total Stock Market",
+		"security_type": "etf", "asset_class": "us_equity", "snapshot_date": today,
+		"quantity_micros": 18_000_000, "market_value_cents": 500_000, "cost_basis_cents": 500_000,
+	})
+	resp.Body.Close()
+
+	// Log IRA wash-sale DRIP purchase of VTI 10 days ago + older taxable buy
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/transactions", map[string]any{
+		"account_id": rothAcc.ID, "security_id": vtiTax.SecurityID, "date": tenDaysAgo,
+		"subtype": "dividend", "quantity_micros": 100_000, "amount_cents": 2_500, "description": "Dividend Reinvestment VTI",
+	})
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/transactions", map[string]any{
+		"account_id": taxAcc.ID, "security_id": vtiTax.SecurityID, "date": sixMonthsAgo,
+		"subtype": "buy", "quantity_micros": 30_000_000, "amount_cents": 1_000_000, "description": "Buy VTI",
+	})
+	resp.Body.Close()
+
+	// 1. Portfolio in CA: quantified cash sweep & IRA wash sale detection
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio?range=6M", nil)
+	var port domain.PortfolioSummary
+	if err := json.NewDecoder(resp.Body).Decode(&port); err != nil {
+		t.Fatalf("decode portfolio: %v", err)
+	}
+	resp.Body.Close()
+	if port.Analytics == nil {
+		t.Fatalf("expected analytics on portfolio")
+	}
+	var foundCash bool
+	for _, ins := range port.Analytics.TaxLocationInsights {
+		if ins.Category == "cash_sweep" && ins.Comparison != nil && ins.Comparison.StateTaxSavingsCents > 0 {
+			foundCash = true
+		}
+	}
+	if !foundCash {
+		t.Fatalf("expected CA quantified cash_sweep insight, got %+v", port.Analytics.TaxLocationInsights)
+	}
+	if len(port.Analytics.TaxLossCandidates) != 1 || !port.Analytics.TaxLossCandidates[0].WashSaleInIRA {
+		t.Fatalf("expected 1 TLH candidate with WashSaleInIRA=true, got %+v", port.Analytics.TaxLossCandidates)
+	}
+
+	// 2. Switch to TX: state tax savings on cash sweep disappears
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/tax-profile", map[string]any{
+		"state_code": "TX", "filing_status": "mfj", "federal_marginal_pct": 24.0,
+		"long_term_cap_gains_pct": 15.0, "treasury_yield_benchmark_pct": 4.2, "sync_retirement": false,
+	})
+	resp.Body.Close()
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio?range=6M", nil)
+	var portTX domain.PortfolioSummary
+	_ = json.NewDecoder(resp.Body).Decode(&portTX)
+	resp.Body.Close()
+	for _, ins := range portTX.Analytics.TaxLocationInsights {
+		if ins.Category == "cash_sweep" && ins.Comparison != nil && ins.Comparison.StateTaxSavingsCents > 0 {
+			t.Fatalf("TX should have 0 state tax savings, got %+v", ins.Comparison)
+		}
+	}
+
+	// 3. Holding Detail endpoint
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/holding-detail?ticker=VTI&range=1Y", nil)
+	var hd domain.HoldingDetail
+	if err := json.NewDecoder(resp.Body).Decode(&hd); err != nil {
+		t.Fatalf("decode holding-detail: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(hd.AccountBreakdown) != 2 || len(hd.Snapshots) < 2 || !hd.WashSaleInIRA {
+		t.Fatalf("unexpected holding detail: status=%d accts=%d snaps=%d ira=%v", resp.StatusCode, len(hd.AccountBreakdown), len(hd.Snapshots), hd.WashSaleInIRA)
+	}
+
+	// 4. Activity filter endpoint
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/activity?range=1M&subtype=dividend", nil)
+	var actResp struct {
+		Transactions []domain.InvestmentTransactionView `json:"transactions"`
+		Summary      domain.InvestmentActivitySummary   `json:"summary"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&actResp); err != nil {
+		t.Fatalf("decode activity: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(actResp.Transactions) != 1 || actResp.Summary.DividendsCents != 2_500 {
+		t.Fatalf("unexpected activity filter result: status=%d len=%d sum=%+v", resp.StatusCode, len(actResp.Transactions), actResp.Summary)
+	}
+
+	// 5. Expense ratio override endpoint
+	ov := 0.35
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/investments/expense-ratio", map[string]any{
+		"security_id": vtiTax.SecurityID, "ticker": "VTI", "expense_ratio_pct": ov,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT expense-ratio status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/holding-detail?security_id="+vtiTax.SecurityID, nil)
+	var hdOv domain.HoldingDetail
+	_ = json.NewDecoder(resp.Body).Decode(&hdOv)
+	resp.Body.Close()
+	if hdOv.ExpenseRatioPct == nil || *hdOv.ExpenseRatioPct != 0.35 || hdOv.ExpenseRatioSource != "override" {
+		t.Fatalf("expected ER override 0.35, got %v %q", hdOv.ExpenseRatioPct, hdOv.ExpenseRatioSource)
+	}
+}

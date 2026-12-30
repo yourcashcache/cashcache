@@ -16,6 +16,7 @@ import (
 	"money/internal/providers"
 	"money/internal/retirement"
 	"money/internal/store"
+	"money/internal/taxprofile"
 )
 
 const retirementProfileKeyPrefix = "retirement_profile:"
@@ -113,6 +114,15 @@ func (s *Server) loadRetirementProfile(ctx context.Context, userID string, snap 
 	if err != nil || strings.TrimSpace(raw) == "" {
 		if err != nil && !errors.Is(err, store.ErrNotFound) && s.logger != nil {
 			s.logger.Warn("failed loading retirement profile", "error", err)
+		}
+		if tp, ok := s.loadTaxProfile(ctx, userID); ok {
+			res := taxprofile.Resolve(tp)
+			if res.EffectiveStateRatePct > 0 || tp.StateTaxRateOverridePct != nil {
+				def.StateTaxRatePct = res.EffectiveStateRatePct
+			}
+			if tp.FilingStatus != "" {
+				def.FilingStatus = tp.FilingStatus
+			}
 		}
 		return def, false
 	}

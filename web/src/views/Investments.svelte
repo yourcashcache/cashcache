@@ -1,13 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AlertTriangle, Info, Pencil, Plus, Trash2, TrendingDown, X } from 'lucide-svelte';
+  import { ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
+  import HoldingDetailModal from '../components/HoldingDetailModal.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import InvestmentAnalyticsTab from '../components/InvestmentAnalyticsTab.svelte';
+  import InvestmentIncomeTab from '../components/InvestmentIncomeTab.svelte';
+  import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend, zoomedValueYAxis } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
-  import type { Account, AllocationSlice, HoldingView, PortfolioSummary } from '../lib/types';
+  import type { Account, AllocationSlice, HoldingView, PortfolioSummary, TaxProfileResponse } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let accounts = $state<Account[]>([]);
@@ -26,6 +30,22 @@
   let cbHolding = $state<HoldingView | null>(null);
   let cbValue = $state('');
   let cbBusy = $state(false);
+
+  // Holding detail drill-down modal
+  let selectedHolding = $state<{ securityId?: string; ticker?: string; accountId?: string } | null>(null);
+
+  // Quick tax profile modal
+  let taxModalOpen = $state(false);
+  let taxProfileData = $state<TaxProfileResponse | null>(null);
+
+  async function openTaxProfileModal() {
+    try {
+      taxProfileData = await api.getTaxProfile();
+      taxModalOpen = true;
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to load tax profile';
+    }
+  }
 
   const targetKeys = [
     { key: 'us_equity', label: 'US Equity' },
@@ -638,224 +658,42 @@
         {:else}
           <p class="text-xs text-slate-500">Click <strong>Edit Targets</strong> to set your desired allocation (e.g. 70% US / 20% Intl / 10% Bonds).</p>
         {/if}
-      </div>
-    {:else if subTab === 'analytics' && data.analytics}
-      <!-- Concentration & Risk Diagnostics -->
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-        <h3 class="mb-3 text-sm font-semibold text-white">Concentration &amp; Risk Diagnostics</h3>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Top Holding</div>
-            <div class="mt-0.5 text-base font-semibold text-white tabular-nums">{data.analytics.concentration.top_holding_pct.toFixed(1)}%</div>
-            <div class="truncate text-[10px] text-slate-500">{data.analytics.concentration.top_holding_label || '—'}</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Top 3 Weight</div>
-            <div class="mt-0.5 text-base font-semibold text-white tabular-nums">{data.analytics.concentration.top3_weight_pct.toFixed(1)}%</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Top 5 Weight</div>
-            <div class="mt-0.5 text-base font-semibold text-white tabular-nums">{data.analytics.concentration.top5_weight_pct.toFixed(1)}%</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Single-Stock</div>
-            <div class="mt-0.5 text-base font-semibold tabular-nums {data.analytics.concentration.single_stock_weight_pct >= 10 ? 'text-amber-300' : 'text-emerald-400'}">
-              {data.analytics.concentration.single_stock_weight_pct.toFixed(1)}%
+
+        {#if data.analytics?.tax_aware_rebalance?.has_targets && (data.analytics.tax_aware_rebalance.steps.length ?? 0) > 0}
+          <div class="mt-4 border-t border-slate-800 pt-4">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-xs font-semibold text-white">Tax-Aware Rebalancing Plan</h4>
+              <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300 tabular-nums">
+                {data.analytics.tax_aware_rebalance.tax_advantaged_covered_pct.toFixed(0)}% tax-advantaged coverage
+              </span>
             </div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Cash Drag</div>
-            <div class="mt-0.5 text-base font-semibold text-sky-300 tabular-nums">{data.analytics.concentration.cash_drag_pct.toFixed(1)}%</div>
-            <div class="truncate text-[10px] text-slate-500 tabular-nums">{formatMoney(data.analytics.concentration.cash_drag_cents)}</div>
-          </div>
-        </div>
-        {#if data.analytics.concentration.alerts.length > 0}
-          <div class="mt-3 space-y-2">
-            {#each data.analytics.concentration.alerts as al}
-              <div class="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>{al}</span>
-              </div>
-            {/each}
+            <div class="space-y-2">
+              {#each data.analytics.tax_aware_rebalance.steps as step}
+                <div class="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="rounded px-1.5 py-0.5 text-[10px] font-semibold {step.priority === 1 ? 'bg-emerald-500/20 text-emerald-300' : step.priority === 2 ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/20 text-amber-300'}">
+                        P{step.priority}
+                      </span>
+                      <span class="font-semibold text-white capitalize">{step.action} {step.asset_class_label}</span>
+                      <span class="text-[11px] text-slate-400">· {step.bucket}</span>
+                    </div>
+                    <p class="mt-0.5 text-[11px] text-slate-400">{step.rationale}</p>
+                  </div>
+                  <span class="shrink-0 font-semibold text-white tabular-nums">{formatMoney(step.amount_cents)}</span>
+                </div>
+              {/each}
+            </div>
           </div>
         {/if}
       </div>
-
-      <!-- 12-Month Portfolio Flows -->
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-        <h3 class="mb-3 text-sm font-semibold text-white">Trailing 12M Cash Flows &amp; Equity Grants</h3>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Buys</div>
-            <div class="mt-0.5 truncate text-sm font-semibold text-emerald-400 tabular-nums">{formatMoney(data.analytics.trailing_12m_buys_cents)}</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Sells</div>
-            <div class="mt-0.5 truncate text-sm font-semibold text-rose-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_sells_cents)}</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Net Flows</div>
-            <div class="mt-0.5 truncate text-sm font-semibold text-white tabular-nums">{formatMoney(data.analytics.trailing_12m_net_flows_cents)}</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Cap Gain Dist.</div>
-            <div class="mt-0.5 truncate text-sm font-semibold text-sky-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_cap_gains_dist_cents)}</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">Fees</div>
-            <div class="mt-0.5 truncate text-sm font-semibold text-slate-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_fees_cents)}</div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
-            <div class="text-[11px] text-slate-400">RSU Vested</div>
-            <div class="mt-0.5 truncate text-sm font-semibold text-indigo-300 tabular-nums">{formatShares(data.analytics.trailing_12m_rsu_shares_micros)} sh</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Aggregated Positions by Ticker -->
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80">
-        <div class="px-5 pt-5 pb-3">
-          <h3 class="text-sm font-semibold text-white">Aggregated Exposure by Ticker</h3>
-          <p class="text-xs text-slate-500">Combines identical holdings (e.g. VFIAX) across taxable, IRA, and 401(k) accounts.</p>
-        </div>
-        <!-- Mobile Stacked Cards -->
-        <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
-          {#each data.analytics.positions_by_ticker as p}
-            <div class="space-y-1.5 py-3 text-xs">
-              <div class="flex items-start justify-between gap-3">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  {#if p.ticker}
-                    <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">{p.ticker}</span>
-                  {/if}
-                  <span class="truncate font-medium text-slate-100" title={p.security_name}>{p.security_name}</span>
-                </div>
-                <span class="shrink-0 font-semibold whitespace-nowrap text-white tabular-nums">{formatMoney(p.market_value_cents)}</span>
-              </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
-                <span>{p.account_count} acct{p.account_count === 1 ? '' : 's'} · {formatShares(p.quantity_micros)} sh · {p.weight_pct.toFixed(1)}%</span>
-                {#if p.unrealized_gain_cents != null}
-                  <span class="font-medium {p.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-                    {p.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(p.unrealized_gain_cents)}
-                    {#if p.unrealized_gain_pct != null} ({p.unrealized_gain_pct >= 0 ? '+' : ''}{p.unrealized_gain_pct}%){/if}
-                  </span>
-                {/if}
-              </div>
-            </div>
-          {/each}
-        </div>
-
-        <div class="hidden overflow-x-auto md:block">
-          <table class="w-full min-w-[800px] text-left text-xs">
-            <thead class="border-y border-slate-800 text-slate-400">
-              <tr>
-                <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Security</th>
-                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Accounts</th>
-                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Shares</th>
-                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Value</th>
-                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Weight</th>
-                <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Tracked Basis</th>
-                <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Gain / Loss</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800/70">
-              {#each data.analytics.positions_by_ticker as p}
-                <tr class="hover:bg-slate-800/25">
-                  <td class="py-2.5 pr-4 pl-5">
-                    <div class="flex max-w-[220px] items-center gap-1.5 xl:max-w-[280px]">
-                      {#if p.ticker}
-                        <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">{p.ticker}</span>
-                      {/if}
-                      <span class="truncate font-medium text-slate-100" title={p.security_name}>{p.security_name}</span>
-                    </div>
-                  </td>
-                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">{p.account_count}</td>
-                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">{formatShares(p.quantity_micros)}</td>
-                  <td class="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-white tabular-nums">{formatMoney(p.market_value_cents)}</td>
-                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-300 tabular-nums">{p.weight_pct.toFixed(1)}%</td>
-                  <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">
-                    {p.cost_basis_cents != null ? formatMoney(p.cost_basis_cents) : '—'}
-                  </td>
-                  <td class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap tabular-nums">
-                    {#if p.unrealized_gain_cents != null}
-                      <span class="{p.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-                        {p.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(p.unrealized_gain_cents)}
-                        {#if p.unrealized_gain_pct != null}
-                          <span class="ml-1 text-[10px]">({p.unrealized_gain_pct >= 0 ? '+' : ''}{p.unrealized_gain_pct}%)</span>
-                        {/if}
-                      </span>
-                    {:else}
-                      <span class="text-slate-600">—</span>
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Tax-Loss Harvesting & Tax Location -->
-      <div class="grid gap-6 lg:grid-cols-2">
-        <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <h3 class="mb-1 flex items-center gap-2 text-sm font-semibold text-white">
-            <TrendingDown class="h-4 w-4 text-rose-400" />
-            Tax-Loss Harvesting Candidates
-          </h3>
-          <p class="mb-3 text-[11px] text-slate-500">Positions with unrealized losses &gt; $100. Watch 30-day wash-sale rules across all accounts.</p>
-          {#if data.analytics.tax_loss_candidates.length === 0}
-            <p class="py-6 text-center text-xs text-slate-500">No material unrealized losses found.</p>
-          {:else}
-            <div class="space-y-2.5">
-              {#each data.analytics.tax_loss_candidates as c}
-                <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        {#if c.ticker}
-                          <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-white">{c.ticker}</span>
-                        {/if}
-                        <span class="truncate font-medium text-slate-200">{c.security_name}</span>
-                        <span class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold {c.taxable ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
-                          {c.taxable ? 'Taxable — Actionable' : c.tax_bucket}
-                        </span>
-                      </div>
-                      <div class="mt-0.5 truncate text-[11px] text-slate-500">{c.account_name}</div>
-                    </div>
-                    <div class="shrink-0 text-right tabular-nums">
-                      <div class="font-semibold text-rose-400">-{formatMoney(c.unrealized_loss_cents)}</div>
-                      <div class="text-[10px] text-slate-400">-{c.loss_pct.toFixed(1)}%</div>
-                    </div>
-                  </div>
-                  {#if c.taxable && c.est_tax_savings_24_cents > 0}
-                    <div class="mt-1.5 text-[11px] text-emerald-300 tabular-nums">
-                      Est. tax offset at 24%: ~{formatMoney(c.est_tax_savings_24_cents)}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-            <Info class="h-4 w-4 text-sky-400" />
-            Tax Location Insights
-          </h3>
-          {#if data.analytics.tax_location_insights.length === 0}
-            <p class="py-6 text-center text-xs text-slate-500">No tax-location flags detected.</p>
-          {:else}
-            <div class="space-y-2.5">
-              {#each data.analytics.tax_location_insights as ins}
-                <div class="rounded-xl border p-3 text-xs {ins.severity === 'warning' ? 'border-amber-500/35 bg-amber-500/10 text-amber-200' : 'border-sky-500/30 bg-sky-500/10 text-sky-200'}">
-                  <div class="font-semibold">{ins.title}</div>
-                  <p class="mt-0.5 leading-relaxed opacity-90">{ins.detail}</p>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      </div>
+    {:else if subTab === 'analytics' && data.analytics}
+      <InvestmentAnalyticsTab
+        analytics={data.analytics}
+        onSelectHolding={(opts) => (selectedHolding = opts)}
+        onEditTaxProfile={() => void openTaxProfileModal()}
+        onUpdated={() => void load()}
+      />
     {:else if subTab === 'holdings'}
       <!-- Accounts & Tax Buckets -->
       {#if (data.account_summaries?.length ?? 0) > 0}
@@ -980,7 +818,11 @@
           <!-- Mobile / Tablet Stacked Cards -->
           <div class="divide-y divide-slate-800/70 px-4 pb-2 lg:hidden">
             {#each filteredHoldings as h}
-              <div class="space-y-2.5 py-3">
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div
+                class="cursor-pointer space-y-2.5 py-3 hover:bg-slate-800/20"
+                onclick={() => (selectedHolding = { securityId: h.security_id, ticker: h.ticker, accountId: h.account_id })}
+              >
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0 flex-1">
                     <div class="flex min-w-0 items-center gap-1.5">
@@ -989,21 +831,29 @@
                       {/if}
                       <span class="truncate text-sm font-medium text-white" title={h.security_name}>{h.security_name}</span>
                     </div>
-                    <div class="mt-0.5 truncate text-xs text-slate-500">{h.account_name} · {h.snapshot_date}</div>
+                    <div class="mt-0.5 truncate text-xs text-slate-500">
+                      {h.account_name} · {h.snapshot_date}{#if h.expense_ratio_pct != null} · ER {h.expense_ratio_pct.toFixed(2)}%{/if}
+                    </div>
                   </div>
-                  <div class="shrink-0 text-right tabular-nums">
-                    <div class="text-sm font-semibold text-white">{formatMoney(h.market_value_cents)}</div>
-                    {#if h.unrealized_gain_cents != null}
-                      <div class="text-xs {h.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-                        {h.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(h.unrealized_gain_cents)}{#if h.unrealized_gain_pct != null} ({h.unrealized_gain_pct}%){/if}
-                      </div>
-                    {/if}
+                  <div class="flex shrink-0 items-start gap-1 text-right tabular-nums">
+                    <div>
+                      <div class="text-sm font-semibold text-white">{formatMoney(h.market_value_cents)}</div>
+                      {#if h.unrealized_gain_cents != null}
+                        <div class="text-xs {h.unrealized_gain_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                          {h.unrealized_gain_cents >= 0 ? '+' : ''}{formatMoney(h.unrealized_gain_cents)}{#if h.unrealized_gain_pct != null} ({h.unrealized_gain_pct}%){/if}
+                        </div>
+                      {/if}
+                    </div>
+                    <ChevronRight class="mt-0.5 h-4 w-4 text-slate-600" />
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <button
                     type="button"
-                    onclick={() => openCostBasisModal(h)}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      openCostBasisModal(h);
+                    }}
                     class="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-200"
                   >
                     <span class="tabular-nums">{h.cost_basis_cents != null ? `Basis ${formatMoney(h.cost_basis_cents)}` : 'Set Basis'}</span>
@@ -1015,6 +865,7 @@
                     <select
                       value={h.asset_class}
                       aria-label="Asset class for {h.ticker || h.security_name}"
+                      onclick={(e) => e.stopPropagation()}
                       onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
                       class="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
                     >
@@ -1026,7 +877,14 @@
                       <option value="unclassified">Unclassified</option>
                     </select>
                     {#if h.source === 'manual'}
-                      <button onclick={() => handleDeleteHolding(h.id)} class="rounded p-1 text-slate-500 hover:text-rose-400" title="Delete holding">
+                      <button
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteHolding(h.id);
+                        }}
+                        class="rounded p-1 text-slate-500 hover:text-rose-400"
+                        title="Delete holding"
+                      >
                         <Trash2 class="h-3.5 w-3.5" />
                       </button>
                     {/if}
@@ -1047,12 +905,15 @@
                   <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Value</th>
                   <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Cost Basis</th>
                   <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Gain / Loss</th>
-                  <th class="w-10 py-2.5 pr-5 pl-2"></th>
+                  <th class="w-14 py-2.5 pr-5 pl-2"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each filteredHoldings as h}
-                  <tr class="hover:bg-slate-800/25">
+                  <tr
+                    class="cursor-pointer hover:bg-slate-800/35"
+                    onclick={() => (selectedHolding = { securityId: h.security_id, ticker: h.ticker, accountId: h.account_id })}
+                  >
                     <td class="py-3 pr-4 pl-5">
                       <div class="max-w-[230px] xl:max-w-[290px]">
                         <div class="flex min-w-0 items-center gap-1.5">
@@ -1062,7 +923,7 @@
                           <span class="truncate font-medium text-white" title={h.security_name}>{h.security_name}</span>
                         </div>
                         <div class="mt-0.5 truncate text-xs text-slate-500" title="{h.account_name} · {h.snapshot_date}">
-                          {h.account_name} · {h.snapshot_date}
+                          {h.account_name} · {h.snapshot_date}{#if h.expense_ratio_pct != null} · ER {h.expense_ratio_pct.toFixed(2)}%{/if}
                         </div>
                       </div>
                     </td>
@@ -1070,6 +931,7 @@
                       <select
                         value={h.asset_class}
                         aria-label="Asset class for {h.ticker || h.security_name}"
+                        onclick={(e) => e.stopPropagation()}
                         onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
                         class="w-36 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
                       >
@@ -1092,7 +954,10 @@
                     <td class="px-4 py-3 text-right text-xs whitespace-nowrap tabular-nums">
                       <button
                         type="button"
-                        onclick={() => openCostBasisModal(h)}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          openCostBasisModal(h);
+                        }}
                         class="inline-flex flex-col items-end gap-0.5 rounded px-1.5 py-0.5 hover:bg-slate-800"
                         title="Edit manual cost basis override"
                       >
@@ -1119,12 +984,22 @@
                         <span class="text-slate-600">—</span>
                       {/if}
                     </td>
-                    <td class="w-10 py-3 pr-5 pl-2 text-right whitespace-nowrap">
-                      {#if h.source === 'manual'}
-                        <button onclick={() => handleDeleteHolding(h.id)} class="rounded p-1 text-slate-500 hover:text-rose-400" title="Delete holding">
-                          <Trash2 class="h-3.5 w-3.5" />
-                        </button>
-                      {/if}
+                    <td class="w-14 py-3 pr-5 pl-2 text-right whitespace-nowrap">
+                      <div class="inline-flex items-center justify-end gap-1">
+                        {#if h.source === 'manual'}
+                          <button
+                            onclick={(e) => {
+                              e.stopPropagation();
+                              void handleDeleteHolding(h.id);
+                            }}
+                            class="rounded p-1 text-slate-500 hover:text-rose-400"
+                            title="Delete holding"
+                          >
+                            <Trash2 class="h-3.5 w-3.5" />
+                          </button>
+                        {/if}
+                        <ChevronRight class="h-3.5 w-3.5 text-slate-600" />
+                      </div>
                     </td>
                   </tr>
                 {/each}
@@ -1134,133 +1009,11 @@
         {/if}
       </div>
     {:else if subTab === 'income'}
-      <!-- Dividends by Holding -->
-      <div class="rounded-2xl border border-slate-800 bg-slate-900/80">
-        <div class="px-5 pt-5 pb-3">
-          <h3 class="text-sm font-semibold text-white">Trailing 12M Dividends by Holding</h3>
-          <p class="text-xs text-slate-500">Projected annual income based on trailing payouts, with yield and yield-on-cost.</p>
-        </div>
-        {#if (data.analytics?.dividends_by_holding.length ?? 0) === 0}
-          <p class="px-5 pb-6 text-sm text-slate-500">No dividend or interest payouts found in the last 12 months.</p>
-        {:else}
-          <!-- Mobile Stacked Cards -->
-          <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
-            {#each data.analytics?.dividends_by_holding ?? [] as d}
-              <div class="space-y-1 py-2.5 text-xs">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0 flex-1">
-                    <div class="flex min-w-0 items-center gap-1.5">
-                      {#if d.ticker}
-                        <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">{d.ticker}</span>
-                      {/if}
-                      <span class="truncate font-medium text-slate-100">{d.security_name}</span>
-                    </div>
-                    <div class="truncate text-[11px] text-slate-500">{d.account_name} · {d.last_paid_date}</div>
-                  </div>
-                  <span class="shrink-0 font-semibold whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(d.trailing_12m_cents)}</span>
-                </div>
-                <div class="text-[11px] text-slate-400 tabular-nums">
-                  {d.payment_count} payout{d.payment_count === 1 ? '' : 's'}
-                  {#if d.trailing_yield_pct > 0} · Yield {d.trailing_yield_pct.toFixed(2)}%{/if}
-                  {#if d.yield_on_cost_pct > 0} · YoC {d.yield_on_cost_pct.toFixed(2)}%{/if}
-                </div>
-              </div>
-            {/each}
-          </div>
-
-          <div class="hidden overflow-x-auto md:block">
-            <table class="w-full min-w-[700px] text-left text-xs">
-              <thead class="border-y border-slate-800 text-slate-400">
-                <tr>
-                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Holding</th>
-                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Payouts</th>
-                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Yield</th>
-                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Yield on Cost</th>
-                  <th class="px-4 py-2.5 text-right font-medium whitespace-nowrap">Last Paid</th>
-                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">12M Total</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                {#each data.analytics?.dividends_by_holding ?? [] as d}
-                  <tr class="hover:bg-slate-800/25">
-                    <td class="py-2.5 pr-4 pl-5">
-                      <div class="max-w-[220px] xl:max-w-[280px]">
-                        <div class="flex min-w-0 items-center gap-1.5">
-                          {#if d.ticker}
-                            <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">{d.ticker}</span>
-                          {/if}
-                          <span class="truncate font-medium text-slate-100" title={d.security_name}>{d.security_name}</span>
-                        </div>
-                        <div class="truncate text-[11px] text-slate-500" title={d.account_name}>{d.account_name}</div>
-                      </div>
-                    </td>
-                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400 tabular-nums">{d.payment_count}</td>
-                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-sky-300 tabular-nums">{d.trailing_yield_pct > 0 ? `${d.trailing_yield_pct.toFixed(2)}%` : '—'}</td>
-                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-emerald-300 tabular-nums">{d.yield_on_cost_pct > 0 ? `${d.yield_on_cost_pct.toFixed(2)}%` : '—'}</td>
-                    <td class="px-4 py-2.5 text-right whitespace-nowrap text-slate-400">{d.last_paid_date}</td>
-                    <td class="py-2.5 pr-5 pl-4 text-right font-semibold whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(d.trailing_12m_cents)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {/if}
-      </div>
-
-      <!-- Recent Investment Activity -->
-      <div class="rounded-2xl border border-slate-800 bg-slate-900/80">
-        <div class="px-5 pt-5 pb-3">
-          <h3 class="text-sm font-semibold text-white">Recent Investment Activity</h3>
-        </div>
-        {#if data.recent_activity.length === 0}
-          <p class="px-5 pb-6 text-sm text-slate-500">No investment activity recorded yet.</p>
-        {:else}
-          <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
-            {#each data.recent_activity as act}
-              <div class="flex items-start justify-between gap-3 py-2.5">
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-sm text-slate-100" title={act.description}>{act.description}</div>
-                  <div class="mt-0.5 text-xs text-slate-500">
-                    {act.date} · <span class="uppercase text-sky-300">{act.subtype}</span> · {act.account_name}
-                  </div>
-                </div>
-                <div class="shrink-0 text-sm font-medium whitespace-nowrap text-emerald-400 tabular-nums">
-                  {formatMoney(act.amount_cents)}
-                </div>
-              </div>
-            {/each}
-          </div>
-
-          <div class="hidden overflow-x-auto md:block">
-            <table class="w-full min-w-[720px] text-left text-sm">
-              <thead class="border-y border-slate-800 text-xs text-slate-400">
-                <tr>
-                  <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Date</th>
-                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Type</th>
-                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Description</th>
-                  <th class="px-4 py-2.5 font-medium whitespace-nowrap">Account</th>
-                  <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Amount</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                {#each data.recent_activity as act}
-                  <tr class="hover:bg-slate-800/25">
-                    <td class="py-2.5 pr-4 pl-5 text-xs whitespace-nowrap text-slate-400">{act.date}</td>
-                    <td class="px-4 py-2.5 text-xs uppercase whitespace-nowrap text-sky-300">{act.subtype}</td>
-                    <td class="px-4 py-2.5">
-                      <div class="max-w-[260px] truncate text-slate-100" title={act.description}>{act.description}</div>
-                    </td>
-                    <td class="px-4 py-2.5">
-                      <div class="max-w-[200px] truncate text-xs text-slate-400" title={act.account_name}>{act.account_name}</div>
-                    </td>
-                    <td class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(act.amount_cents)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {/if}
-      </div>
+      <InvestmentIncomeTab
+        dividendsByHolding={data.analytics?.dividends_by_holding ?? []}
+        dividendForecast={data.analytics?.dividend_forecast}
+        {accounts}
+      />
     {/if}
   {/if}
 </div>
@@ -1444,4 +1197,31 @@
       </form>
     </div>
   </div>
+{/if}
+
+{#if selectedHolding}
+  <HoldingDetailModal
+    securityId={selectedHolding.securityId}
+    ticker={selectedHolding.ticker}
+    accountId={selectedHolding.accountId}
+    onClose={() => (selectedHolding = null)}
+    onUpdated={() => void load()}
+    onEditCostBasis={(h) => {
+      selectedHolding = null;
+      openCostBasisModal(h);
+    }}
+  />
+{/if}
+
+{#if taxModalOpen && taxProfileData}
+  <TaxProfileModal
+    profile={taxProfileData.profile}
+    states={taxProfileData.states}
+    resolved={taxProfileData.resolved}
+    onClose={() => (taxModalOpen = false)}
+    onSaved={() => {
+      taxModalOpen = false;
+      void load();
+    }}
+  />
 {/if}

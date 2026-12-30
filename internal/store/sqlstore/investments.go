@@ -349,6 +349,150 @@ func (s *Store) ListInvestmentTransactionsSince(ctx context.Context, startDate s
 	return out, rows.Err()
 }
 
+// ListHoldingSnapshots returns daily aggregated holding snapshots for a security/ticker (optionally scoped to account & startDate).
+func (s *Store) ListHoldingSnapshots(ctx context.Context, securityID, ticker, accountID, startDate string) ([]domain.HoldingSnapshotPoint, error) {
+	where := make([]string, 0, 3)
+	args := make([]any, 0, 3)
+
+	tUpper := strings.ToUpper(strings.TrimSpace(ticker))
+	secID := strings.TrimSpace(securityID)
+	accID := strings.TrimSpace(accountID)
+
+	if tUpper != "" && accID == "" {
+		where = append(where, "UPPER(s.ticker) = ?")
+		args = append(args, tUpper)
+	} else if secID != "" {
+		where = append(where, "h.security_id = ?")
+		args = append(args, secID)
+	} else if tUpper != "" {
+		where = append(where, "UPPER(s.ticker) = ?")
+		args = append(args, tUpper)
+	} else {
+		return []domain.HoldingSnapshotPoint{}, nil
+	}
+
+	if accID != "" {
+		where = append(where, "h.account_id = ?")
+		args = append(args, accID)
+	}
+	if sd := strings.TrimSpace(startDate); sd != "" {
+		where = append(where, "h.snapshot_date >= ?")
+		args = append(args, sd)
+	}
+
+	query := `
+		SELECT h.snapshot_date,
+		       SUM(h.quantity_micros),
+		       MAX(h.price_micros),
+		       SUM(h.market_value_cents),
+		       CASE WHEN COUNT(*) = COUNT(h.cost_basis_cents) THEN SUM(h.cost_basis_cents) ELSE NULL END
+		FROM holdings_snapshots h
+		JOIN securities s ON s.id = h.security_id
+		WHERE ` + strings.Join(where, " AND ") + `
+		GROUP BY h.snapshot_date
+		ORDER BY h.snapshot_date ASC`
+
+	rows, err := s.queryRead(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list holding snapshots: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.HoldingSnapshotPoint, 0)
+	for rows.Next() {
+		var pt domain.HoldingSnapshotPoint
+		var cb sql.NullInt64
+		if err := rows.Scan(&pt.Date, &pt.QuantityMicros, &pt.PriceMicros, &pt.MarketValueCents, &cb); err != nil {
+			return nil, fmt.Errorf("scan holding snapshot: %w", err)
+		}
+		if pt.QuantityMicros > 0 && pt.MarketValueCents > 0 {
+			// Compute value-weighted average price in micros (price * 1e6 = market_value_cents * 1e10 / qty_micros)
+			pt.PriceMicros = (pt.MarketValueCents * 10000000000) / pt.QuantityMicros
+		}
+		if cb.Valid {
+			v := cb.Int64
+			pt.CostBasisCents = &v
+			gain := pt.MarketValueCents - v
+			pt.UnrealizedGainCents = &gain
+		}
+		out = append(out, pt)
+	}
+	return out, rows.Err()
+}
+
+// ListFilteredInvestmentTransactions returns investment transactions matching optional date, account, security/ticker, and subtype filters.
+func (s *Store) ListFilteredInvestmentTransactions(ctx context.Context, filter domain.InvestmentTxnFilter) ([]domain.InvestmentTransactionView, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 250
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+
+	where := make([]string, 0, 6)
+	args := make([]any, 0, 7)
+	if sd := strings.TrimSpace(filter.StartDate); sd != "" {
+		where = append(where, "it.date >= ?")
+		args = append(args, sd)
+	}
+	if ed := strings.TrimSpace(filter.EndDate); ed != "" {
+		where = append(where, "it.date <= ?")
+		args = append(args, ed)
+	}
+	if accID := strings.TrimSpace(filter.AccountID); accID != "" {
+		where = append(where, "it.account_id = ?")
+		args = append(args, accID)
+	}
+	if tUpper := strings.ToUpper(strings.TrimSpace(filter.Ticker)); tUpper != "" && strings.TrimSpace(filter.AccountID) == "" {
+		where = append(where, "UPPER(s.ticker) = ?")
+		args = append(args, tUpper)
+	} else if secID := strings.TrimSpace(filter.SecurityID); secID != "" {
+		where = append(where, "it.security_id = ?")
+		args = append(args, secID)
+	} else if tUpper != "" {
+		where = append(where, "UPPER(s.ticker) = ?")
+		args = append(args, tUpper)
+	}
+	if sub := strings.ToLower(strings.TrimSpace(filter.Subtype)); sub != "" {
+		where = append(where, "it.subtype = ?")
+		args = append(args, sub)
+	}
+
+	query := `
+		SELECT it.id, it.account_id, a.name, it.security_id, s.ticker, s.name,
+		       it.date, it.subtype, it.quantity_micros, it.price_micros, it.fees_cents,
+		       it.amount_cents, it.currency, it.description
+		FROM investment_transactions it
+		JOIN accounts a ON a.id = it.account_id
+		LEFT JOIN securities s ON s.id = it.security_id`
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY it.date DESC, it.created_at DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := s.queryRead(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list filtered investment transactions: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.InvestmentTransactionView, 0)
+	for rows.Next() {
+		var v domain.InvestmentTransactionView
+		if err := rows.Scan(
+			&v.ID, &v.AccountID, &v.AccountName, &v.SecurityID, &v.Ticker, &v.SecurityName,
+			&v.Date, &v.Subtype, &v.QuantityMicros, &v.PriceMicros, &v.FeesCents,
+			&v.AmountCents, &v.Currency, &v.Description,
+		); err != nil {
+			return nil, fmt.Errorf("scan filtered investment transaction: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) MonthlyInvestmentIncome(ctx context.Context, months int) ([]domain.MonthlyAmountPoint, error) {
 	if months <= 0 {
 		months = 12

@@ -11,6 +11,8 @@ import type {
   CSVImportResult,
   DashboardSummary,
   Goal,
+  HoldingDetail,
+  InvestmentActivityResponse,
   MonthlyBudgetSummary,
   MortgageEvaluation,
   MortgageMarketRates,
@@ -36,6 +38,8 @@ import type {
   RuleApplyResult,
   SyncRun,
   Tag,
+  TaxProfile,
+  TaxProfileResponse,
   TOTPSetupResponse,
   Transaction,
   TransactionSplit,
@@ -561,6 +565,53 @@ export const api = {
 
   getPortfolio: (range = '6M') =>
     request<PortfolioSummary>(`/investments/portfolio?range=${encodeURIComponent(range)}`),
+  getHoldingDetail: (params: {
+    security_id?: string;
+    ticker?: string;
+    account_id?: string;
+    range?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.security_id) qs.set('security_id', params.security_id);
+    if (params.ticker) qs.set('ticker', params.ticker);
+    if (params.account_id) qs.set('account_id', params.account_id);
+    if (params.range) qs.set('range', params.range);
+    return request<HoldingDetail>(`/investments/holding-detail?${qs.toString()}`);
+  },
+  getInvestmentActivity: (params: {
+    range?: string;
+    start_date?: string;
+    end_date?: string;
+    account_id?: string;
+    subtype?: string;
+    security_id?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.range) qs.set('range', params.range);
+    if (params.start_date) qs.set('start_date', params.start_date);
+    if (params.end_date) qs.set('end_date', params.end_date);
+    if (params.account_id) qs.set('account_id', params.account_id);
+    if (params.subtype) qs.set('subtype', params.subtype);
+    if (params.security_id) qs.set('security_id', params.security_id);
+    if (params.limit) qs.set('limit', String(params.limit));
+    return request<InvestmentActivityResponse>(`/investments/activity?${qs.toString()}`);
+  },
+  setExpenseRatioOverride: (body: {
+    security_id?: string;
+    ticker?: string;
+    expense_ratio_pct: number | null;
+  }) =>
+    request<{ ok: boolean; key: string; expense_ratio_pct: number | null }>(
+      '/investments/expense-ratio',
+      { method: 'PUT', body: JSON.stringify(body) }
+    ),
+  getTaxProfile: () => request<TaxProfileResponse>('/tax-profile'),
+  saveTaxProfile: (body: TaxProfile & { sync_retirement?: boolean }) =>
+    request<Omit<TaxProfileResponse, 'states'>>('/tax-profile', {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }),
   setCostBasisOverride: (body: {
     account_id: string;
     security_id: string;

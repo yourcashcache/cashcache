@@ -10,6 +10,7 @@
     Fingerprint,
     HardDrive,
     KeyRound,
+    Landmark,
     Lock,
     Monitor,
     Moon,
@@ -20,6 +21,7 @@
     Trash2,
     Users
   } from 'lucide-svelte';
+  import TaxProfileForm from '../components/TaxProfileForm.svelte';
   import { api } from '../lib/api';
   import type {
     AppLockPrefs,
@@ -27,6 +29,9 @@
     NotificationPrefs,
     PasskeyInfo,
     PushSubscriptionInfo,
+    ResolvedTaxRates,
+    StateTaxInfo,
+    TaxProfile,
     TOTPSetupResponse,
     User
   } from '../lib/types';
@@ -54,6 +59,11 @@
   let household = $state<User[]>([]);
   let error = $state('');
   let notice = $state('');
+
+  // Tax & State Profile state
+  let taxProfile = $state<TaxProfile | null>(null);
+  let taxResolved = $state<ResolvedTaxRates | null>(null);
+  let taxStates = $state<StateTaxInfo[]>([]);
 
   // Web Push notifications state
   let pushSupported = $state(false);
@@ -352,6 +362,14 @@
       notice = 'Push notifications enabled on this device.';
       await loadNotifications();
       await loadPasskeys();
+      try {
+        const tpRes = await api.getTaxProfile();
+        taxProfile = tpRes.profile;
+        taxResolved = tpRes.resolved;
+        taxStates = tpRes.states;
+      } catch {
+        // Non-fatal if unavailable
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed enabling push notifications';
     } finally {
@@ -377,6 +395,14 @@
       notice = 'Push notifications disabled on this device.';
       await loadNotifications();
       await loadPasskeys();
+      try {
+        const tpRes = await api.getTaxProfile();
+        taxProfile = tpRes.profile;
+        taxResolved = tpRes.resolved;
+        taxStates = tpRes.states;
+      } catch {
+        // Non-fatal if unavailable
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed disabling push notifications';
     } finally {
@@ -416,6 +442,14 @@
       notice = 'Removed notification device.';
       await loadNotifications();
       await loadPasskeys();
+      try {
+        const tpRes = await api.getTaxProfile();
+        taxProfile = tpRes.profile;
+        taxResolved = tpRes.resolved;
+        taxStates = tpRes.states;
+      } catch {
+        // Non-fatal if unavailable
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed removing device';
     }
@@ -489,6 +523,14 @@
       }
       await loadNotifications();
       await loadPasskeys();
+      try {
+        const tpRes = await api.getTaxProfile();
+        taxProfile = tpRes.profile;
+        taxResolved = tpRes.resolved;
+        taxStates = tpRes.states;
+      } catch {
+        // Non-fatal if unavailable
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed loading settings';
     }
@@ -689,6 +731,31 @@
       </button>
     </div>
   </div>
+
+  <!-- Tax & State Profile -->
+  {#if taxProfile && taxResolved && taxStates.length > 0}
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-sm font-semibold text-white">
+          <Landmark class="h-4 w-4 text-emerald-400" />
+          Tax &amp; State Profile
+        </div>
+        <span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300 tabular-nums">
+          {taxResolved.state_code || 'Fed'} · {taxResolved.combined_ordinary_pct.toFixed(1)}% Combined Ord.
+        </span>
+      </div>
+      <TaxProfileForm
+        initialProfile={taxProfile}
+        states={taxStates}
+        initialResolved={taxResolved}
+        idPrefix="settings-tp"
+        onSaved={(p, r) => {
+          taxProfile = p;
+          taxResolved = r;
+        }}
+      />
+    </div>
+  {/if}
 
   <!-- Push Notifications & Configurable Alerts -->
   <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">

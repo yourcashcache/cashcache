@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Modal from '../components/Modal.svelte';
   import { Play, Plus, Sparkles, Tag as TagIcon, Trash2, X } from 'lucide-svelte';
   import { api } from '../lib/api';
   import { formatMoney, safeHexColor } from '../lib/format';
@@ -276,12 +277,7 @@
 </div>
 
 {#if showRuleModal}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">New Auto-Categorization Rule</h3>
-        <button onclick={() => (showRuleModal = false)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (showRuleModal = false)} title="New Auto-Categorization Rule" maxWidth="md" closeLabel="Close new rule modal">
       <form onsubmit={handleCreateRule} class="space-y-4">
         <div class="grid grid-cols-3 gap-3">
           <div class="col-span-2">
@@ -348,17 +344,11 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Create Rule</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if previewResult}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-3 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Dry-Run Preview</h3>
-        <button onclick={() => (previewResult = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (previewResult = null)} title="Dry-Run Preview" maxWidth="lg" headerClass="mb-3" closeLabel="Close dry-run preview modal">
       <p class="mb-3 text-xs text-slate-400">
         Matched <strong>{previewResult.matched_count}</strong> of {previewResult.scanned_count} unmodified transactions.
       </p>
@@ -377,6 +367,5 @@
         <button onclick={() => (previewResult = null)} class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">Close</button>
         <button onclick={() => runRules('', false)} class="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950">Apply to Unmodified</button>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}

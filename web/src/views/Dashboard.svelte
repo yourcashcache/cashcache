@@ -1,20 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
-    AlertCircle,
     AlertTriangle,
     ArrowDownRight,
     ArrowUpRight,
     CalendarClock,
-    Check,
     TrendingUp,
     X
   } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import MissingInfoBanner from '../components/MissingInfoBanner.svelte';
+  import QuickCategorizeModal from '../components/QuickCategorizeModal.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { formatMoney, formatMoneyParts, safeHexColor } from '../lib/format';
+  import { formatMoney, formatMoneyParts } from '../lib/format';
+  import { dismissMissingItem as persistDismissMissing, readDismissedMissing } from '../lib/missingInfo';
   import type {
     CategoryGroup,
     DashboardSummary,
@@ -54,26 +55,8 @@
   let taxProfileData = $state<TaxProfileResponse | null>(null);
   let lastDataVer = ui.dataVersion;
 
-  function readDismissedMissing(): string[] {
-    try {
-      const raw = sessionStorage.getItem('money.dismissedMissingInfo');
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-    } catch {
-      return [];
-    }
-  }
-
   function dismissMissingItem(id: string) {
-    if (!dismissedMissing.includes(id)) {
-      dismissedMissing = [...dismissedMissing, id];
-      try {
-        sessionStorage.setItem('money.dismissedMissingInfo', JSON.stringify(dismissedMissing));
-      } catch {
-        // ignore storage errors
-      }
-    }
+    dismissedMissing = persistDismissMissing(dismissedMissing, id);
   }
 
   let visibleMissingInfo = $derived(
@@ -180,17 +163,6 @@
   let catTxn = $state<Transaction | null>(null);
   let catBusy = $state(false);
   let catError = $state('');
-  let catApplySimilar = $state(false);
-  let catCreateRule = $state(false);
-
-  let visibleGroups = $derived.by(() =>
-    groups
-      .map((g) => ({
-        ...g,
-        categories: g.categories.filter((c) => !c.is_archived || c.id === catTxn?.category_id)
-      }))
-      .filter((g) => g.categories.length > 0)
-  );
 
   async function load() {
     const curMonth = new Date().toISOString().slice(0, 7);
@@ -241,24 +213,23 @@
   function openCategorize(txn: Transaction) {
     catTxn = txn;
     catError = '';
-    catApplySimilar = false;
-    catCreateRule = false;
   }
 
   function closeCategorize() {
     if (catBusy) return;
     catTxn = null;
     catError = '';
-    catApplySimilar = false;
-    catCreateRule = false;
   }
 
-  async function selectCategory(categoryID: string) {
+  async function selectCategory(
+    categoryID: string,
+    opts: { applySimilar: boolean; createRule: boolean }
+  ) {
     if (!catTxn || catBusy) return;
     const target = catTxn;
     const prevCategoryID = target.category_id ?? '';
-    const applySimilar = categoryID !== '' && catApplySimilar;
-    const createRule = categoryID !== '' && catCreateRule;
+    const applySimilar = categoryID !== '' && opts.applySimilar;
+    const createRule = categoryID !== '' && opts.createRule;
     catBusy = true;
     catError = '';
     try {
@@ -302,8 +273,6 @@
         });
       }
       catTxn = null;
-      catApplySimilar = false;
-      catCreateRule = false;
       try {
         const refreshed = await api.dashboard();
         data = refreshed;
@@ -321,19 +290,11 @@
     }
   }
 
-  function onWindowKeydown(e: KeyboardEvent) {
-    if (catTxn && e.key === 'Escape') {
-      closeCategorize();
-    }
-  }
-
   onMount(() => {
     dismissedMissing = readDismissedMissing();
     void load();
   });
 </script>
-
-<svelte:window onkeydown={onWindowKeydown} />
 
 <div class="space-y-6">
   <div class="flex items-end justify-between">
@@ -405,72 +366,13 @@
       </div>
     {/if}
 
-    {#if visibleMissingInfo.length > 0}
-      <div class="rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] p-4">
-        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 text-xs font-semibold text-amber-200">
-            <AlertCircle class="h-4 w-4 shrink-0 text-amber-400" />
-            <span>Complete your profile ({visibleMissingInfo.length} item{visibleMissingInfo.length === 1 ? '' : 's'})</span>
-          </div>
-          <span class="text-[11px] text-amber-200/75">Used for tax savings, fee drag &amp; retirement estimates</span>
-        </div>
-        <div class="space-y-2">
-          {#each visibleMissingInfo as item (item.id)}
-            <div
-              role="button"
-              tabindex="0"
-              onclick={() => handleMissingAction(item)}
-              onkeydown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleMissingAction(item);
-                }
-              }}
-              class="flex cursor-pointer flex-col gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs transition hover:border-amber-500/40 hover:bg-slate-900/80 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
-                      {item.severity}
-                    </span>
-                    <span class="font-semibold text-slate-100">{item.title}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      dismissMissingItem(item.id);
-                    }}
-                    class="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:hidden"
-                    aria-label="Dismiss {item.title}"
-                  >
-                    <X class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div class="mt-0.5 text-[11px] text-slate-400">{item.impacts}</div>
-              </div>
-              <div class="flex shrink-0 items-center gap-1.5">
-                <span class="inline-flex w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 sm:w-auto sm:py-1">
-                  {item.action_label}
-                </span>
-                <button
-                  type="button"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    dismissMissingItem(item.id);
-                  }}
-                  class="hidden rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:inline-flex"
-                  aria-label="Dismiss {item.title}"
-                >
-                  <X class="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
+    <MissingInfoBanner
+      items={visibleMissingInfo}
+      title="Complete your profile ({visibleMissingInfo.length} item{visibleMissingInfo.length === 1 ? '' : 's'})"
+      subtitle="Used for tax savings, fee drag & retirement estimates"
+      onAction={handleMissingAction}
+      onDismiss={dismissMissingItem}
+    />
 
     <!-- Interactive KPI cards -->
     <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -852,111 +754,14 @@
   {/if}
 </div>
 
-{#if catTxn}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div
-    class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4"
-    onclick={(e) => {
-      if (e.target === e.currentTarget) closeCategorize();
-    }}
-  >
-    <div class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl">
-      <div class="mb-4 flex items-start justify-between gap-3">
-        <div class="min-w-0 flex-1">
-          <h3 class="truncate text-base font-semibold text-white" title={catTxn.display_name}>
-            {catTxn.display_name}
-          </h3>
-          <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-            <span>{catTxn.date}</span>
-            <span>·</span>
-            <span class="truncate">{catTxn.account_name}</span>
-            <span>·</span>
-            <span class="font-medium tabular-nums {catTxn.amount_cents >= 0 ? 'text-emerald-400' : 'text-slate-200'}">
-              {formatMoney(catTxn.amount_cents, catTxn.currency)}
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onclick={closeCategorize}
-          disabled={catBusy}
-          class="shrink-0 text-slate-400 hover:text-white disabled:opacity-50"
-          aria-label="Close categorize modal"
-        >
-          <X class="h-5 w-5" />
-        </button>
-      </div>
-
-      {#if catError}
-        <div class="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-          {catError}
-        </div>
-      {/if}
-
-      <div class="space-y-4">
-        {#each visibleGroups as group}
-          <div>
-            <div class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 sm:mb-1.5 sm:text-[11px]">
-              {group.name}
-            </div>
-            <div class="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:gap-1.5">
-              {#each group.categories as cat}
-                <button
-                  type="button"
-                  disabled={catBusy}
-                  onclick={() => selectCategory(cat.id)}
-                  class="inline-flex min-h-[46px] min-w-0 items-center justify-start gap-2 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition active:scale-[0.98] disabled:opacity-60 sm:min-h-0 sm:gap-1.5 sm:rounded-full sm:px-3 sm:py-1.5 sm:text-xs {catTxn.category_id === cat.id
-                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                    : 'border-slate-700 bg-slate-950/70 text-slate-200 hover:border-slate-600 hover:bg-slate-800'}"
-                >
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" style:background-color={safeHexColor(cat.color)}></span>
-                  <span class="truncate">{cat.name}</span>
-                  {#if catTxn.category_id === cat.id}
-                    <Check class="ml-auto h-4 w-4 shrink-0 text-emerald-400 sm:ml-0 sm:h-3 sm:w-3" />
-                  {/if}
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/each}
-      </div>
-
-      <div class="mt-4 space-y-2 border-t border-slate-800 pt-3 text-xs text-slate-300">
-        <label class="flex cursor-pointer items-center gap-2">
-          <input type="checkbox" class="accent-emerald-500" bind:checked={catApplySimilar} />
-          <span>Apply to all similar uncategorized transactions</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input type="checkbox" class="accent-emerald-500" bind:checked={catCreateRule} />
-          <span>Save as automatic categorization rule</span>
-        </label>
-      </div>
-
-      <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-800 pt-3">
-        {#if catTxn.category_id}
-          <button
-            type="button"
-            disabled={catBusy}
-            onclick={() => selectCategory('')}
-            class="min-h-[44px] rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-60 sm:min-h-0 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs"
-          >
-            Uncategorized
-          </button>
-        {:else}
-          <span></span>
-        {/if}
-        <button
-          type="button"
-          onclick={closeCategorize}
-          disabled={catBusy}
-          class="min-h-[44px] rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-60 sm:min-h-0 sm:rounded-lg sm:px-3.5 sm:py-1.5 sm:text-xs"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
+<QuickCategorizeModal
+  txn={catTxn}
+  {groups}
+  busy={catBusy}
+  error={catError}
+  onClose={closeCategorize}
+  onSelect={selectCategory}
+/>
 
 {#if taxModalOpen && taxProfileData}
   <TaxProfileModal

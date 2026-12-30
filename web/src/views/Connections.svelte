@@ -13,8 +13,15 @@
     X
   } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import Modal from '../components/Modal.svelte';
   import { api } from '../lib/api';
-  import { isIOSStandalonePWA, openPlaidLink } from '../lib/plaid';
+  import {
+    clearPlaidSession,
+    getPlaidSession,
+    isIOSStandalonePWA,
+    openPlaidLink,
+    setPlaidSession
+  } from '../lib/plaid';
   import type { ProviderConnection, SyncRun } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -111,14 +118,12 @@
     notice = '';
     try {
       const { link_token } = await api.createPlaidLinkToken(connectionID);
-      sessionStorage.setItem('plaid_link_token', link_token);
-      sessionStorage.setItem('plaid_update_conn_id', connectionID);
+      setPlaidSession(link_token, connectionID);
 
       await openPlaidLink({
         token: link_token,
         onSuccess: async (publicToken, instName) => {
-          sessionStorage.removeItem('plaid_link_token');
-          sessionStorage.removeItem('plaid_update_conn_id');
+          clearPlaidSession();
           if (connectionID) {
             notice = 'Re-authenticated with Plaid. Running sync...';
             await handleSync(connectionID);
@@ -129,14 +134,12 @@
           }
         },
         onExit: (msg) => {
-          sessionStorage.removeItem('plaid_link_token');
-          sessionStorage.removeItem('plaid_update_conn_id');
+          clearPlaidSession();
           if (msg) error = msg;
         }
       });
     } catch (err) {
-      sessionStorage.removeItem('plaid_link_token');
-      sessionStorage.removeItem('plaid_update_conn_id');
+      clearPlaidSession();
       error = err instanceof Error ? err.message : 'Failed to start Plaid Link';
     }
   }
@@ -329,16 +332,14 @@
     await load();
     // Resume Plaid OAuth callback if redirected back with oauth_state_id
     if (new URLSearchParams(window.location.search).has('oauth_state_id')) {
-      const savedToken = sessionStorage.getItem('plaid_link_token');
-      const updateConnID = sessionStorage.getItem('plaid_update_conn_id') || '';
+      const { token: savedToken, connID: updateConnID } = getPlaidSession();
       if (savedToken) {
         try {
           await openPlaidLink({
             token: savedToken,
             receivedRedirectUri: window.location.href,
             onSuccess: async (publicToken, instName) => {
-              sessionStorage.removeItem('plaid_link_token');
-              sessionStorage.removeItem('plaid_update_conn_id');
+              clearPlaidSession();
               window.history.replaceState({}, '', '/connections');
               if (updateConnID) {
                 await handleSync(updateConnID);
@@ -349,13 +350,11 @@
               }
             },
             onExit: () => {
-              sessionStorage.removeItem('plaid_link_token');
-              sessionStorage.removeItem('plaid_update_conn_id');
+              clearPlaidSession();
             }
           });
         } catch (err) {
-          sessionStorage.removeItem('plaid_link_token');
-          sessionStorage.removeItem('plaid_update_conn_id');
+          clearPlaidSession();
           error = err instanceof Error ? err.message : 'Failed resuming Plaid OAuth';
         }
       }
@@ -597,14 +596,16 @@
 </div>
 
 {#if showSimpleFIN}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Connect SimpleFIN Bridge</h3>
-        <button onclick={() => { showSimpleFIN = false; sfinToken = ''; }} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal
+    open={true}
+    onClose={() => {
+      showSimpleFIN = false;
+      sfinToken = '';
+    }}
+    title="Connect SimpleFIN Bridge"
+    maxWidth="md"
+    closeLabel="Close SimpleFIN modal"
+  >
       <ol class="mb-4 list-decimal space-y-1 pl-4 text-xs text-slate-400">
         <li>Log into your SimpleFIN Bridge account and create a new <strong>Setup Token</strong>.</li>
         <li>Paste the base64 token below. It is claimed once and the Access URL is encrypted with AES-256-GCM.</li>
@@ -651,19 +652,23 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if pauseConn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+  <Modal
+    open={true}
+    onClose={closePauseModal}
+    closeDisabled={pauseBusy}
+    maxWidth="md"
+  >
+    {#snippet header()}
       <div class="mb-3 flex items-start justify-between gap-3">
         <div class="min-w-0 break-words">
-          <h3 class="text-lg font-semibold text-white">Pause Sync: {pauseConn.institution_name}</h3>
+          <h3 class="text-lg font-semibold text-white">Pause Sync: {pauseConn?.institution_name}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
-            {pauseConn.account_count} linked account{pauseConn.account_count === 1 ? '' : 's'} ·
-            <span class="uppercase">{pauseConn.provider}</span>
+            {pauseConn?.account_count} linked account{pauseConn?.account_count === 1 ? '' : 's'} ·
+            <span class="uppercase">{pauseConn?.provider}</span>
           </p>
         </div>
         <button
@@ -676,6 +681,7 @@
           <X class="h-5 w-5" />
         </button>
       </div>
+    {/snippet}
 
       <p class="mb-4 text-xs text-slate-400">
         Your encrypted credentials stay saved so you can resume syncing later without re-linking
@@ -750,18 +756,22 @@
           {/if}
         </button>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if clearDataConn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+  <Modal
+    open={true}
+    onClose={closeClearDataModal}
+    closeDisabled={clearDataBusy}
+    maxWidth="md"
+  >
+    {#snippet header()}
       <div class="mb-3 flex items-start justify-between gap-3">
         <div class="min-w-0 break-words">
-          <h3 class="text-lg font-semibold text-white">Clear Data: {clearDataConn.institution_name}</h3>
+          <h3 class="text-lg font-semibold text-white">Clear Data: {clearDataConn?.institution_name}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
-            {clearDataConn.account_count} linked account{clearDataConn.account_count === 1 ? '' : 's'}
+            {clearDataConn?.account_count} linked account{clearDataConn?.account_count === 1 ? '' : 's'}
           </p>
         </div>
         <button
@@ -774,6 +784,7 @@
           <X class="h-5 w-5" />
         </button>
       </div>
+    {/snippet}
       <p class="text-xs leading-relaxed text-slate-300">
         This will permanently delete all linked accounts and their transactions, balance snapshots, holdings,
         investment activity, and recurring rules. Your encrypted credentials will remain saved so you can resume
@@ -797,19 +808,23 @@
           {clearDataBusy ? 'Clearing...' : 'Clear Linked Data'}
         </button>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if disconnectConn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+  <Modal
+    open={true}
+    onClose={closeDisconnectModal}
+    closeDisabled={disconnectBusy}
+    maxWidth="md"
+  >
+    {#snippet header()}
       <div class="mb-3 flex items-start justify-between gap-3">
         <div class="min-w-0 break-words">
-          <h3 class="text-lg font-semibold text-white">Disconnect {disconnectConn.institution_name}</h3>
+          <h3 class="text-lg font-semibold text-white">Disconnect {disconnectConn?.institution_name}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
-            {disconnectConn.account_count} linked account{disconnectConn.account_count === 1 ? '' : 's'} ·
-            <span class="uppercase">{disconnectConn.provider}</span>
+            {disconnectConn?.account_count} linked account{disconnectConn?.account_count === 1 ? '' : 's'} ·
+            <span class="uppercase">{disconnectConn?.provider}</span>
           </p>
         </div>
         <button
@@ -822,6 +837,7 @@
           <X class="h-5 w-5" />
         </button>
       </div>
+    {/snippet}
 
       <p class="mb-4 text-xs text-slate-400">
         Choose what to do with the accounts and historical data imported from this connection:
@@ -911,6 +927,5 @@
           {/if}
         </button>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}

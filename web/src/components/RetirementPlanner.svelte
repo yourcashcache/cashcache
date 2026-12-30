@@ -20,6 +20,7 @@
     Users
   } from 'lucide-svelte';
   import EChart from './EChart.svelte';
+  import SegmentedControl from './SegmentedControl.svelte';
   import TaxProfileModal from './TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import {
@@ -1126,22 +1127,15 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
-        <button
-          type="button"
-          onclick={() => (displayMode = 'real')}
-          class="rounded-md px-2.5 py-1 font-medium transition {displayMode === 'real' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
-        >
-          Today's $
-        </button>
-        <button
-          type="button"
-          onclick={() => (displayMode = 'nominal')}
-          class="rounded-md px-2.5 py-1 font-medium transition {displayMode === 'nominal' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
-        >
-          Future $
-        </button>
-      </div>
+      <SegmentedControl
+        size="sm"
+        options={[
+          { value: 'real', label: "Today's $" },
+          { value: 'nominal', label: 'Future $' }
+        ]}
+        value={displayMode}
+        onChange={(m) => (displayMode = m)}
+      />
 
       <button
         type="button"
@@ -1315,47 +1309,28 @@
 
         <div class="flex flex-wrap items-center gap-2">
           {#if chartMode === 'montecarlo'}
-            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]" role="group" aria-label="Y-axis scale">
-              <button
-                type="button"
-                onclick={() => (yScale = 'linear')}
-                class="rounded-md px-2 py-1 font-medium transition {yScale === 'linear' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-              >
-                Linear
-              </button>
-              <button
-                type="button"
-                onclick={() => (yScale = 'log')}
-                class="rounded-md px-2 py-1 font-medium transition {yScale === 'log' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-              >
-                Log
-              </button>
-            </div>
+            <SegmentedControl
+              variant="slate"
+              ariaLabel="Y-axis scale"
+              options={[
+                { value: 'linear', label: 'Linear' },
+                { value: 'log', label: 'Log' }
+              ]}
+              value={yScale}
+              onChange={(s) => (yScale = s)}
+            />
           {/if}
 
-          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
-            <button
-              type="button"
-              onclick={() => (chartMode = 'montecarlo')}
-              class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'montecarlo' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-            >
-              Monte Carlo
-            </button>
-            <button
-              type="button"
-              onclick={() => (chartMode = 'buckets')}
-              class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'buckets' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-            >
-              Tax Buckets
-            </button>
-            <button
-              type="button"
-              onclick={() => (chartMode = 'cashflow')}
-              class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'cashflow' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-            >
-              Cash Flow
-            </button>
-          </div>
+          <SegmentedControl
+            variant="slate"
+            options={[
+              { value: 'montecarlo', label: 'Monte Carlo' },
+              { value: 'buckets', label: 'Tax Buckets' },
+              { value: 'cashflow', label: 'Cash Flow' }
+            ]}
+            value={chartMode}
+            onChange={(m) => (chartMode = m)}
+          />
         </div>
       </div>
 

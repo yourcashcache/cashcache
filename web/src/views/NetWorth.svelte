@@ -1,19 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { History, Home, RefreshCw, X } from 'lucide-svelte';
+  import { History, Home, RefreshCw } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
+  import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
   import EChart from '../components/EChart.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import SegmentedControl from '../components/SegmentedControl.svelte';
   import { api, getCachedApi } from '../lib/api';
   import {
     chartTheme,
-    chartTooltip,
-    formatAxisDate,
+    dateXAxis,
+    dollarTooltip,
     formatZoomedAxisDollars,
     scrollableLegend,
     zoomedValueYAxis
   } from '../lib/charts';
-  import { dollarsToCents, formatAccountType, formatMoney, todayISO } from '../lib/format';
+  import { formatAccountType, formatMoney } from '../lib/format';
   import type { Account, NetWorthHistory } from '../lib/types';
 
   const ranges = ['1M', '3M', '6M', 'YTD', '1Y', 'ALL'];
@@ -27,8 +29,6 @@
   let backfilling = $state(false);
 
   let valAccount = $state<Account | null>(null);
-  let valBalance = $state('');
-  let valDate = $state(todayISO());
 
   let homeEquityPairs = $derived.by(() => {
     const list = data?.accounts ?? [];
@@ -59,16 +59,9 @@
       const lineColor = isPositive ? '#10b981' : '#fb7185';
       return {
         backgroundColor: 'transparent',
-        tooltip: chartTooltip(ct, 'axis', {
-          valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-        }),
+        tooltip: dollarTooltip(ct, 'axis'),
         grid: { top: 20, right: 12, bottom: 28, left: 8, containLabel: true },
-        xAxis: {
-          type: 'category',
-          data: dates,
-          axisLine: { lineStyle: { color: ct.axisLine } },
-          axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-        },
+        xAxis: dateXAxis(ct, dates),
         yAxis: zoomedValueYAxis(ct, nwVals),
         series: [
           {
@@ -92,17 +85,10 @@
 
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       legend: scrollableLegend(ct),
       grid: { top: 20, right: 12, bottom: 56, left: 8, containLabel: true },
-      xAxis: {
-        type: 'category',
-        data: dates,
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
+      xAxis: dateXAxis(ct, dates),
       yAxis: {
         type: 'value',
         scale: true,
@@ -206,14 +192,11 @@
 
   function openValuation(acc: Account) {
     valAccount = acc;
-    valBalance = (acc.current_balance_cents / 100).toFixed(2);
-    valDate = todayISO();
   }
 
-  async function saveValuation(e: Event) {
-    e.preventDefault();
+  async function saveValuation(balanceCents: number, snapshotDate: string) {
     if (!valAccount) return;
-    await api.updateBalance(valAccount.id, dollarsToCents(valBalance), valDate);
+    await api.updateBalance(valAccount.id, balanceCents, snapshotDate);
     valAccount = null;
     await load();
   }
@@ -278,39 +261,21 @@
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div class="text-sm font-semibold text-white">Net Worth Trend ({data.start_date} → {data.end_date})</div>
         <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
-            <button
-              type="button"
-              onclick={() => (chartMode = 'networth')}
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition {chartMode === 'networth'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-400 hover:text-white'}"
-            >
-              Net Worth
-            </button>
-            <button
-              type="button"
-              onclick={() => (chartMode = 'breakdown')}
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition {chartMode === 'breakdown'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-400 hover:text-white'}"
-            >
-              Breakdown
-            </button>
-          </div>
-          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
-            {#each ranges as r}
-              <button
-                type="button"
-                onclick={() => selectRange(r)}
-                class="rounded-md px-2.5 py-1 text-xs font-medium transition {range === r
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-400 hover:text-white'}"
-              >
-                {r}
-              </button>
-            {/each}
-          </div>
+          <SegmentedControl
+            size="sm"
+            options={[
+              { value: 'networth', label: 'Net Worth' },
+              { value: 'breakdown', label: 'Breakdown' }
+            ]}
+            value={chartMode}
+            onChange={(m) => (chartMode = m)}
+          />
+          <SegmentedControl
+            size="sm"
+            options={ranges.map((r) => ({ value: r, label: r }))}
+            value={range}
+            onChange={selectRange}
+          />
         </div>
       </div>
       <EChart option={chartOption} height="340px" />
@@ -502,37 +467,14 @@
   {/if}
 </div>
 
-{#if valAccount}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-3 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Record Valuation</h3>
-        <button onclick={() => (valAccount = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
-      <p class="mb-3 text-xs text-slate-400">{valAccount.name}</p>
-      <form onsubmit={saveValuation} class="space-y-4">
-        <div>
-          <label for="val-bal" class="mb-1 block text-xs text-slate-300">
-            {(valAccount.ownership_pct ?? 100) < 100
-              ? `Full (100%) Value / Balance ($)`
-              : 'Balance / Value ($)'}
-          </label>
-          <input id="val-bal" required bind:value={valBalance} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          {#if (valAccount.ownership_pct ?? 100) < 100}
-            <p class="mt-1 text-[11px] text-indigo-300">
-              Your {valAccount.ownership_pct}% share: {formatMoney(Math.round(dollarsToCents(valBalance) * ((valAccount.ownership_pct ?? 100) / 100)), valAccount.currency)}
-            </p>
-          {/if}
-        </div>
-        <div>
-          <label for="val-date" class="mb-1 block text-xs text-slate-300">Date</label>
-          <input id="val-date" type="date" required bind:value={valDate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
-        </div>
-        <div class="flex justify-end gap-2">
-          <button type="button" onclick={() => (valAccount = null)} class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">Cancel</button>
-          <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950">Save</button>
-        </div>
-      </form>
-    </div>
-  </div>
-{/if}
+<BalanceSnapshotModal
+  account={valAccount}
+  title="Record Valuation"
+  valueLabel="Balance / Value ($)"
+  fullValueLabel="Full (100%) Value / Balance ($)"
+  dateLabel="Date"
+  submitLabel="Save"
+  idPrefix="val"
+  onClose={() => (valAccount = null)}
+  onSave={saveValuation}
+/>

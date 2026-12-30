@@ -120,10 +120,6 @@ export function formatAccountType(type: string): string {
   }
 }
 
-export function isLiability(type: string): boolean {
-  return type === 'credit' || type === 'loan' || type === 'liability';
-}
-
 export function safeHexColor(c: string | null | undefined, fallback = '#64748b'): string {
   if (!c) return fallback;
   const trimmed = c.trim();

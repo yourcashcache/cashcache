@@ -10,8 +10,8 @@
     Receipt,
     TrendingDown
   } from 'lucide-svelte';
-  import { api } from '../lib/api';
-  import { formatMoney, trimInput } from '../lib/format';
+  import { formatMoney } from '../lib/format';
+  import { formatShares, saveExpenseRatioOverride } from '../lib/investments';
   import type {
     HoldingFeeItem,
     InvestmentAnalytics
@@ -43,10 +43,6 @@
     return [...unknowns, ...knowns];
   });
 
-  function formatShares(micros: number): string {
-    return (micros / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 4 });
-  }
-
   function periodLabel(p: string): string {
     switch (p) {
       case 'short_term':
@@ -71,19 +67,18 @@
     erBusy = true;
     erErr = '';
     try {
-      const valStr = trimInput(erDraft);
-      const parsed = clear || !valStr ? null : Number(valStr);
-      if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0 || parsed > 5)) {
-        erErr = 'Enter a rate between 0% and 5.0%.';
+      const res = await saveExpenseRatioOverride({
+        securityId: editingFee.security_id,
+        ticker: editingFee.ticker || undefined,
+        rawValue: erDraft,
+        clear
+      });
+      if (!res.ok) {
+        erErr = res.error;
         erBusy = false;
         return;
       }
-      await api.setExpenseRatioOverride({
-        security_id: editingFee.security_id,
-        ticker: editingFee.ticker || undefined,
-        expense_ratio_pct: parsed
-      });
-      ui.toast.success(parsed === null ? 'Cleared ER override' : 'Saved ER override');
+      ui.toast.success(res.cleared ? 'Cleared ER override' : 'Saved ER override');
       editingFee = null;
       onUpdated();
     } catch (err) {

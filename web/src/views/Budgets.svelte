@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles, X } from 'lucide-svelte';
+  import Modal from '../components/Modal.svelte';
+  import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from 'lucide-svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney, safeHexColor } from '../lib/format';
   import type { BudgetCategoryView, MonthlyBudgetSummary } from '../lib/types';
@@ -527,12 +528,7 @@
 </div>
 
 {#if rolloverModal}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between gap-2">
-        <h3 class="min-w-0 truncate text-lg font-semibold text-white">Rollover: {rolloverModal.category.name}</h3>
-        <button onclick={() => (rolloverModal = null)} class="shrink-0 text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (rolloverModal = null)} title="Rollover: {rolloverModal.category.name}" maxWidth="sm" closeLabel="Close rollover modal">
       <div class="space-y-4 text-sm">
         <label class="flex items-center gap-2 text-slate-200">
           <input type="checkbox" bind:checked={rolloverEnabled} />
@@ -551,17 +547,11 @@
           <button onclick={() => saveRollover(false)} class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Save</button>
         </div>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if showAddCat && data}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">New Category</h3>
-        <button onclick={() => (showAddCat = false)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (showAddCat = false)} title="New Category" maxWidth="sm" closeLabel="Close new category modal">
       <form onsubmit={handleCreateCategory} class="space-y-4">
         <div>
           <div class="mb-1 flex items-center justify-between">
@@ -613,17 +603,11 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Create</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if editCat && data}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Edit Category</h3>
-        <button onclick={() => (editCat = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (editCat = null)} title="Edit Category" maxWidth="sm" closeLabel="Close edit category modal">
       <form onsubmit={handleSaveEditCat} class="space-y-4">
         <div>
           <label for="ec-grp" class="mb-1 block text-xs text-slate-300">Group</label>
@@ -654,6 +638,5 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Save</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}

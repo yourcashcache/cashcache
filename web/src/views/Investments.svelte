@@ -1,16 +1,38 @@
 <script lang="ts">
   import { tick, onMount } from 'svelte';
-  import { AlertCircle, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-svelte';
+  import { ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import HoldingDetailModal from '../components/HoldingDetailModal.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import InvestmentAnalyticsTab from '../components/InvestmentAnalyticsTab.svelte';
   import InvestmentIncomeTab from '../components/InvestmentIncomeTab.svelte';
+  import MissingInfoBanner from '../components/MissingInfoBanner.svelte';
+  import Modal from '../components/Modal.svelte';
+  import SegmentedControl from '../components/SegmentedControl.svelte';
   import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend, zoomedValueYAxis } from '../lib/charts';
-  import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
+  import {
+    chartTheme,
+    chartTooltip,
+    compactDollarYAxis,
+    dateXAxis,
+    dollarTooltip,
+    scrollableLegend,
+    zoomedValueYAxis
+  } from '../lib/charts';
+  import { dollarsToCents, formatMoney, todayISO } from '../lib/format';
+  import {
+    ASSET_CLASS_OPTIONS,
+    cbSourceBadgeClass,
+    cbSourceLabel,
+    formatPrice,
+    formatShares
+  } from '../lib/investments';
+  import {
+    dismissMissingItem as persistDismissMissing,
+    readDismissedMissing
+  } from '../lib/missingInfo';
   import type { Account, AllocationSlice, HoldingView, MissingInfoItem, PortfolioSummary, TaxProfileResponse } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -41,26 +63,8 @@
   let holdingSort = $state<'value_desc' | 'gain_desc' | 'gain_asc' | 'weight_desc' | 'name_asc'>('value_desc');
   let dismissedMissing = $state<string[]>([]);
 
-  function readDismissedMissing(): string[] {
-    try {
-      const raw = sessionStorage.getItem('money.dismissedMissingInfo');
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-    } catch {
-      return [];
-    }
-  }
-
   function dismissMissingItem(id: string) {
-    if (!dismissedMissing.includes(id)) {
-      dismissedMissing = [...dismissedMissing, id];
-      try {
-        sessionStorage.setItem('money.dismissedMissingInfo', JSON.stringify(dismissedMissing));
-      } catch {
-        // ignore storage errors
-      }
-    }
+    dismissedMissing = persistDismissMissing(dismissedMissing, id);
   }
 
   let visibleMissingInfo = $derived(
@@ -194,16 +198,9 @@
     const vals = pts.map((p) => p.balance_cents / 100);
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       grid: { top: 18, right: 12, bottom: 28, left: 8, containLabel: true },
-      xAxis: {
-        type: 'category',
-        data: pts.map((p) => p.date),
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
+      xAxis: dateXAxis(ct, pts.map((p) => p.date)),
       yAxis: zoomedValueYAxis(ct, vals),
       series: [
         {
@@ -311,21 +308,10 @@
     const ct = chartTheme();
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       grid: { top: 18, right: 12, bottom: 28, left: 52 },
-      xAxis: {
-        type: 'category',
-        data: pts.map((p) => p.month),
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, formatter: (v: number) => formatCompactDollars(v) }
-      },
+      xAxis: dateXAxis(ct, pts.map((p) => p.month)),
+      yAxis: compactDollarYAxis(ct),
       series: [
         {
           name: 'Dividends & Interest',
@@ -336,43 +322,6 @@
       ]
     };
   });
-
-  function formatShares(micros: number): string {
-    return (micros / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 4 });
-  }
-
-  function formatPrice(micros: number): string {
-    return formatMoney(Math.round(micros / 10_000));
-  }
-
-  function cbSourceLabel(src?: string): string {
-    switch (src) {
-      case 'plaid':
-        return 'Plaid';
-      case 'manual_override':
-        return 'Override';
-      case 'manual':
-        return 'Manual';
-      case 'cash_par':
-        return 'Par';
-      default:
-        return 'Missing';
-    }
-  }
-
-  function cbSourceBadgeClass(src?: string): string {
-    switch (src) {
-      case 'plaid':
-        return 'bg-sky-500/15 text-sky-300';
-      case 'manual_override':
-      case 'manual':
-        return 'bg-indigo-500/15 text-indigo-300';
-      case 'cash_par':
-        return 'bg-slate-800 text-slate-400';
-      default:
-        return 'bg-amber-500/15 text-amber-300';
-    }
-  }
 
   async function load(nextRange = historyRange) {
     const cachedAccs = getCachedApi<{ accounts: Account[] }>('/accounts');
@@ -635,73 +584,15 @@
       </div>
     </div>
 
-    {#if visibleMissingInfo.length > 0}
-      <div class="rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] p-4">
-        <div class="mb-2.5 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 text-xs font-semibold text-amber-200">
-            <AlertCircle class="h-4 w-4 shrink-0 text-amber-400" />
-            <span>Missing info affecting estimates ({visibleMissingInfo.length})</span>
-          </div>
-          <span class="hidden text-[11px] text-amber-200/70 sm:inline">Add these for more accurate calculations</span>
-        </div>
-        <div class="space-y-2">
-          {#each visibleMissingInfo as item (item.id)}
-            <div
-              role="button"
-              tabindex="0"
-              onclick={() => handleMissingAction(item)}
-              onkeydown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  void handleMissingAction(item);
-                }
-              }}
-              class="flex cursor-pointer flex-col gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs transition hover:border-amber-500/40 hover:bg-slate-900/80 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
-                      {item.severity}
-                    </span>
-                    <span class="font-semibold text-slate-100">{item.title}</span>
-                    <span class="hidden text-[11px] text-slate-500 md:inline">· {item.impacts}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      dismissMissingItem(item.id);
-                    }}
-                    class="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:hidden"
-                    aria-label="Dismiss {item.title}"
-                  >
-                    <X class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div class="mt-0.5 text-[11px] text-slate-400 md:hidden">{item.impacts}</div>
-              </div>
-              <div class="flex shrink-0 items-center gap-1.5">
-                <span class="inline-flex w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 sm:w-auto sm:py-1">
-                  {item.action_label}
-                </span>
-                <button
-                  type="button"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    dismissMissingItem(item.id);
-                  }}
-                  class="hidden rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:inline-flex"
-                  aria-label="Dismiss {item.title}"
-                >
-                  <X class="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
+    <MissingInfoBanner
+      items={visibleMissingInfo}
+      title="Missing info affecting estimates ({visibleMissingInfo.length})"
+      subtitle="Add these for more accurate calculations"
+      compactSubtitleOnMobile={true}
+      inlineImpactOnDesktop={true}
+      onAction={handleMissingAction}
+      onDismiss={dismissMissingItem}
+    />
 
     {#if subTab === 'overview'}
       <!-- Charts -->
@@ -709,11 +600,15 @@
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-semibold text-white">Allocation Breakdown</h3>
-            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
-              <button onclick={() => (allocMode = 'asset_class')} class="rounded px-2 py-1 {allocMode === 'asset_class' ? 'bg-emerald-500 text-slate-950 font-medium' : 'text-slate-400'}">Asset Class</button>
-              <button onclick={() => (allocMode = 'tax_bucket')} class="rounded px-2 py-1 {allocMode === 'tax_bucket' ? 'bg-emerald-500 text-slate-950 font-medium' : 'text-slate-400'}">Tax Bucket</button>
-              <button onclick={() => (allocMode = 'security_type')} class="rounded px-2 py-1 {allocMode === 'security_type' ? 'bg-emerald-500 text-slate-950 font-medium' : 'text-slate-400'}">Type</button>
-            </div>
+            <SegmentedControl
+              options={[
+                { value: 'asset_class', label: 'Asset Class' },
+                { value: 'tax_bucket', label: 'Tax Bucket' },
+                { value: 'security_type', label: 'Type' }
+              ]}
+              value={allocMode}
+              onChange={(m) => (allocMode = m)}
+            />
           </div>
           {#if activeSlices.length === 0}
             <p class="py-16 text-center text-sm text-slate-500">Add holdings or sync a brokerage account to see allocation.</p>
@@ -733,17 +628,16 @@
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-semibold text-white">Portfolio Value Trend ({historyRange})</h3>
-            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
-              {#each ['3M', '6M', '1Y', 'ALL'] as rng}
-                <button
-                  type="button"
-                  onclick={() => changeHistoryRange(rng as '3M' | '6M' | '1Y' | 'ALL')}
-                  class="rounded px-2.5 py-1 font-medium {historyRange === rng ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
-                >
-                  {rng}
-                </button>
-              {/each}
-            </div>
+            <SegmentedControl
+              options={[
+                { value: '3M', label: '3M' },
+                { value: '6M', label: '6M' },
+                { value: '1Y', label: '1Y' },
+                { value: 'ALL', label: 'ALL' }
+              ]}
+              value={historyRange}
+              onChange={changeHistoryRange}
+            />
           </div>
           <EChart option={historyOption} height="240px" />
         </div>
@@ -1065,12 +959,9 @@
                       onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
                       class="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
                     >
-                      <option value="us_equity">US Equity</option>
-                      <option value="intl_equity">Intl Equity</option>
-                      <option value="fixed_income">Fixed Income</option>
-                      <option value="cash">Cash</option>
-                      <option value="alternatives">Alternatives</option>
-                      <option value="unclassified">Unclassified</option>
+                      {#each ASSET_CLASS_OPTIONS as opt}
+                        <option value={opt.value}>{opt.label}</option>
+                      {/each}
                     </select>
                     {#if h.source === 'manual'}
                       <button
@@ -1131,12 +1022,9 @@
                         onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
                         class="w-36 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
                       >
-                        <option value="us_equity">US Equity</option>
-                        <option value="intl_equity">Intl Equity</option>
-                        <option value="fixed_income">Fixed Income</option>
-                        <option value="cash">Cash</option>
-                        <option value="alternatives">Alternatives</option>
-                        <option value="unclassified">Unclassified</option>
+                        {#each ASSET_CLASS_OPTIONS as opt}
+                          <option value={opt.value}>{opt.label}</option>
+                        {/each}
                       </select>
                     </td>
                     <td class="px-4 py-3 text-right text-xs whitespace-nowrap text-slate-300 tabular-nums">
@@ -1215,21 +1103,17 @@
 </div>
 
 {#if cbHolding}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div
-    class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4"
-    onclick={(e) => {
-      if (e.target === e.currentTarget) cbHolding = null;
-    }}
+  <Modal
+    open={true}
+    onClose={() => (cbHolding = null)}
+    closeDisabled={cbBusy}
+    title="Cost Basis Override"
+    subtitle="{cbHolding.ticker || cbHolding.security_name} · {cbHolding.account_name}"
+    titleClass="text-base font-semibold text-white"
+    headerClass="mb-3"
+    maxWidth="sm"
+    closeLabel="Close cost basis modal"
   >
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-3 flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white">Cost Basis Override</h3>
-          <p class="truncate text-xs text-slate-400">{cbHolding.ticker || cbHolding.security_name} · {cbHolding.account_name}</p>
-        </div>
-        <button onclick={() => (cbHolding = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
       <p class="mb-3 text-xs text-slate-400">
         Current value: <strong class="text-white tabular-nums">{formatMoney(cbHolding.market_value_cents)}</strong>.
         Overrides persist across Plaid syncs (useful for RSUs/Equity Awards or 401(k) trusts where providers omit tax-lot basis).
@@ -1270,17 +1154,11 @@
           </button>
         </div>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if showAddHolding}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Add Manual Holding</h3>
-        <button onclick={() => (showAddHolding = false)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (showAddHolding = false)} title="Add Manual Holding" maxWidth="md" closeLabel="Close add holding modal">
       <form onsubmit={handleAddHolding} class="space-y-3">
         <div>
           <label for="h-acc" class="mb-1 block text-xs text-slate-300">Account</label>
@@ -1342,17 +1220,11 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Save</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if showAddTxn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Log Investment Activity</h3>
-        <button onclick={() => (showAddTxn = false)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (showAddTxn = false)} title="Log Investment Activity" maxWidth="md" closeLabel="Close log activity modal">
       <form onsubmit={handleAddTxn} class="space-y-3">
         <div>
           <label for="it-acc" class="mb-1 block text-xs text-slate-300">Account</label>
@@ -1391,8 +1263,7 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Save</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if selectedHolding}

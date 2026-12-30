@@ -1,4 +1,35 @@
 const PLAID_SCRIPT_SRC = 'https://cdn.plaid.com/link/v2/stable/link-initialize.js';
+const PLAID_LINK_TOKEN_KEY = 'plaid_link_token';
+const PLAID_UPDATE_CONN_KEY = 'plaid_update_conn_id';
+
+export function setPlaidSession(token: string, connID: string): void {
+  try {
+    sessionStorage.setItem(PLAID_LINK_TOKEN_KEY, token);
+    sessionStorage.setItem(PLAID_UPDATE_CONN_KEY, connID);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getPlaidSession(): { token: string | null; connID: string } {
+  try {
+    return {
+      token: sessionStorage.getItem(PLAID_LINK_TOKEN_KEY),
+      connID: sessionStorage.getItem(PLAID_UPDATE_CONN_KEY) || ''
+    };
+  } catch {
+    return { token: null, connID: '' };
+  }
+}
+
+export function clearPlaidSession(): void {
+  try {
+    sessionStorage.removeItem(PLAID_LINK_TOKEN_KEY);
+    sessionStorage.removeItem(PLAID_UPDATE_CONN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface PlaidMetadata {
   institution?: { name?: string };

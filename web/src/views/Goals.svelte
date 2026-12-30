@@ -12,9 +12,9 @@
     Target,
     Trash2,
     TrendingDown,
-    TrendingUp,
-    X
+    TrendingUp
   } from 'lucide-svelte';
+  import Modal from '../components/Modal.svelte';
   import RetirementPlanner from '../components/RetirementPlanner.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -1048,12 +1048,7 @@
 </div>
 
 {#if showModal}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">{editGoal ? 'Edit Goal' : 'New Goal'}</h3>
-        <button onclick={() => (showModal = false)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (showModal = false)} title={editGoal ? 'Edit Goal' : 'New Goal'} maxWidth="md" closeLabel="Close goal modal">
       <form onsubmit={handleSave} class="space-y-4">
         <div>
           <label for="g-name" class="mb-1 block text-xs text-slate-300">Goal Name</label>
@@ -1095,6 +1090,5 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}

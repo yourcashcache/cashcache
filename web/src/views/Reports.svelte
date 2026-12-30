@@ -3,9 +3,17 @@
   import { Download } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
+  import SegmentedControl from '../components/SegmentedControl.svelte';
   import { api, buildReportsQuery, getCachedApi } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
-  import { formatCompactDollars, formatMoney, safeHexColor, sanitizeCSVCell } from '../lib/format';
+  import {
+    chartTheme,
+    chartTooltip,
+    compactDollarYAxis,
+    dateXAxis,
+    dollarTooltip,
+    scrollableLegend
+  } from '../lib/charts';
+  import { formatMoney, safeHexColor, sanitizeCSVCell } from '../lib/format';
   import type { CashFlowReport, ReportsAnalytics } from '../lib/types';
 
   let {
@@ -39,26 +47,11 @@
     const ct = chartTheme();
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       legend: scrollableLegend(ct),
       grid: { top: 20, right: 12, bottom: 56, left: 52 },
-      xAxis: {
-        type: 'category',
-        data: pts.map((p) => p.month),
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: {
-          color: ct.axisLabel,
-          fontSize: 10,
-          formatter: (v: number) => formatCompactDollars(v)
-        }
-      },
+      xAxis: dateXAxis(ct, pts.map((p) => p.month)),
+      yAxis: compactDollarYAxis(ct),
       series: [
         {
           name: 'Income',
@@ -158,22 +151,11 @@
       selectedTrendCat === 'all' ? list : list.filter((c) => c.category_id === selectedTrendCat);
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       legend: scrollableLegend(ct),
       grid: { top: 20, right: 12, bottom: 56, left: 52 },
-      xAxis: {
-        type: 'category',
-        data: analytics?.month_order ?? [],
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, formatter: (v: number) => formatCompactDollars(v) }
-      },
+      xAxis: dateXAxis(ct, analytics?.month_order ?? []),
+      yAxis: compactDollarYAxis(ct),
       series: active.map((c) => ({
         name: c.category_name,
         type: selectedTrendCat === 'all' ? 'bar' : 'line',
@@ -234,9 +216,7 @@
     const rows = analytics?.weekday_averages ?? [];
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       grid: { top: 18, right: 12, bottom: 28, left: 52 },
       xAxis: {
         type: 'category',
@@ -244,11 +224,7 @@
         axisLine: { lineStyle: { color: ct.axisLine } },
         axisLabel: { color: ct.axisLabel, fontSize: 11 }
       },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, formatter: (v: number) => formatCompactDollars(v) }
-      },
+      yAxis: compactDollarYAxis(ct),
       series: [
         {
           name: 'Avg Spend / Active Day',
@@ -359,26 +335,21 @@
       <p class="text-sm text-slate-400">Cash flow, Sankey flows, category trends, budget forecasts, health ratios &amp; tax tags</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
-        {#each [1, 3, 6, 12] as m}
-          <button
-            onclick={() => selectMonths(m)}
-            class="rounded-md px-3 py-1 text-xs font-medium transition {!customMode && months === m
-              ? 'bg-emerald-500 text-slate-950'
-              : 'text-slate-400 hover:text-white'}"
-          >
-            {m}M
-          </button>
-        {/each}
-        <button
-          onclick={toggleCustom}
-          class="rounded-md px-3 py-1 text-xs font-medium transition {customMode
-            ? 'bg-emerald-500 text-slate-950'
-            : 'text-slate-400 hover:text-white'}"
-        >
-          Custom
-        </button>
-      </div>
+      <SegmentedControl
+        size="sm"
+        options={[
+          { value: '1', label: '1M' },
+          { value: '3', label: '3M' },
+          { value: '6', label: '6M' },
+          { value: '12', label: '12M' },
+          { value: 'custom', label: 'Custom' }
+        ]}
+        value={customMode ? 'custom' : String(months)}
+        onChange={(v) => {
+          if (v === 'custom') toggleCustom();
+          else selectMonths(Number(v));
+        }}
+      />
       {#if customMode}
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex min-w-0 items-center gap-1.5">

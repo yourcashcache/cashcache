@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-svelte';
+  import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-svelte';
+  import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import Modal from '../components/Modal.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { dollarsToCents, formatAccountType, formatMoney, todayISO, trimInput } from '../lib/format';
+  import { dollarsToCents, formatAccountType, formatMoney, trimInput } from '../lib/format';
   import type { Account, MortgageProfile } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -90,8 +92,6 @@
   });
 
   let balAccount = $state<Account | null>(null);
-  let balValue = $state('');
-  let balDate = $state(todayISO());
 
   let addOwnershipNum = $derived.by(() => {
     const v = Number(addOwnership);
@@ -325,15 +325,12 @@
 
   function openBalance(acc: Account) {
     balAccount = acc;
-    balValue = (acc.current_balance_cents / 100).toFixed(2);
-    balDate = todayISO();
   }
 
-  async function handleUpdateBalance(e: Event) {
-    e.preventDefault();
+  async function handleUpdateBalance(balanceCents: number, snapshotDate: string) {
     if (!balAccount) return;
     try {
-      await api.updateBalance(balAccount.id, dollarsToCents(balValue), balDate);
+      await api.updateBalance(balAccount.id, balanceCents, snapshotDate);
       balAccount = null;
       await load();
     } catch (err) {
@@ -608,14 +605,7 @@
 </div>
 
 {#if showAdd}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Add Manual Account</h3>
-        <button onclick={() => (showAdd = false)} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal open={true} onClose={() => (showAdd = false)} title="Add Manual Account" maxWidth="md" closeLabel="Close add account modal">
       <form onsubmit={handleCreate} class="space-y-4">
         <div>
           <label for="acc-name" class="mb-1 block text-xs text-slate-300">Account Name</label>
@@ -759,46 +749,6 @@
             />
           </div>
         {/if}
-        {#if editType === 'loan' || editType === 'liability'}
-          <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Mortgage / Loan Terms</div>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label for="edit-loan-rate" class="mb-1 block text-[11px] text-slate-400">Interest Rate (APR %)</label>
-                <input id="edit-loan-rate" type="number" step="0.05" min="0" max="30" placeholder="e.g. 6.25" bind:value={editLoanRate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              </div>
-              <div>
-                <label for="edit-loan-pi" class="mb-1 block text-[11px] text-slate-400">Monthly P&amp;I ($)</label>
-                <input id="edit-loan-pi" type="number" min="0" placeholder="Auto" bind:value={editLoanPI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              </div>
-              <div>
-                <label for="edit-loan-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow ($)</label>
-                <input id="edit-loan-escrow" type="number" min="0" placeholder="Tax & Ins" bind:value={editLoanEscrow} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              </div>
-              <div>
-                <label for="edit-loan-pmi" class="mb-1 block text-[11px] text-slate-400">Monthly PMI ($)</label>
-                <input id="edit-loan-pmi" type="number" min="0" placeholder="0" bind:value={editLoanPMI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              </div>
-              <div class="min-w-0">
-                <label for="edit-loan-orig" class="mb-1 block text-[11px] text-slate-400">Origination Date</label>
-                <input id="edit-loan-orig" type="date" bind:value={editLoanOrigDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
-              </div>
-              <div class="min-w-0">
-                <label for="edit-loan-mat" class="mb-1 block text-[11px] text-slate-400">Maturity / Payoff Date</label>
-                <input id="edit-loan-mat" type="date" bind:value={editLoanMatDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
-              </div>
-              <div>
-                <label for="edit-loan-rem" class="mb-1 block text-[11px] text-slate-400">Remaining Months</label>
-                <input id="edit-loan-rem" type="number" min="0" max="600" placeholder="Auto" bind:value={editLoanRemMonths} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              </div>
-              <div>
-                <label for="edit-loan-extra" class="mb-1 block text-[11px] text-slate-400">Extra Principal / Mo ($)</label>
-                <input id="edit-loan-extra" type="number" min="0" placeholder="0" bind:value={editLoanExtra} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              </div>
-            </div>
-            <p class="text-[10px] text-slate-500">Shared automatically with the Mortgage Evaluator &amp; Retirement Planner.</p>
-          </div>
-        {/if}
         <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
           <label class="flex items-center gap-2">
             <input type="checkbox" bind:checked={addIncNW} /> Include in Net Worth
@@ -823,78 +773,23 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
-{#if balAccount}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Update Balance</h3>
-        <button onclick={() => (balAccount = null)} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
-      <p class="mb-3 text-xs text-slate-400">{balAccount.name}</p>
-      <form onsubmit={handleUpdateBalance} class="space-y-4">
-        <div>
-          <label for="bal-val" class="mb-1 block text-xs text-slate-300">
-            {(balAccount.ownership_pct ?? 100) < 100
-              ? 'Full (100%) Balance / Value ($)'
-              : 'Balance ($)'}
-          </label>
-          <input
-            id="bal-val"
-            required
-            bind:value={balValue}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
-          />
-          {#if (balAccount.ownership_pct ?? 100) < 100}
-            <p class="mt-1 text-[11px] text-indigo-300">
-              Your {balAccount.ownership_pct}% share: {formatMoney(Math.round(dollarsToCents(balValue) * ((balAccount.ownership_pct ?? 100) / 100)), balAccount.currency)}
-            </p>
-          {/if}
-        </div>
-        <div>
-          <label for="bal-date" class="mb-1 block text-xs text-slate-300">Snapshot Date</label>
-          <input
-            id="bal-date"
-            type="date"
-            required
-            bind:value={balDate}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-          />
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onclick={() => (balAccount = null)}
-            class="rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-300"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950"
-          >
-            Save Snapshot
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-{/if}
+<BalanceSnapshotModal
+  account={balAccount}
+  title="Update Balance"
+  valueLabel="Balance ($)"
+  fullValueLabel="Full (100%) Balance / Value ($)"
+  dateLabel="Snapshot Date"
+  submitLabel="Save Snapshot"
+  idPrefix="bal"
+  onClose={() => (balAccount = null)}
+  onSave={handleUpdateBalance}
+/>
 
 {#if editAcc}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Edit Account</h3>
-        <button onclick={() => (editAcc = null)} class="text-slate-400 hover:text-white" aria-label="Close edit modal">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal open={true} onClose={() => (editAcc = null)} closeDisabled={editBusy} title="Edit Account" maxWidth="md" closeLabel="Close edit modal">
       <form onsubmit={handleSaveEdit} class="space-y-4">
         <div>
           <label for="edit-name" class="mb-1 block text-xs text-slate-300">Account Name</label>
@@ -1097,6 +992,5 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}

@@ -1,3 +1,4 @@
+import { formatCompactDollars, formatMoney } from './format';
 import { ui } from './ui.svelte';
 
 export interface ChartTheme {
@@ -46,28 +47,6 @@ export function scrollableLegend(ct: ChartTheme) {
 }
 
 /**
- * Escapes HTML special characters for defense-in-depth inside any HTML formatter.
- */
-export function escapeHTML(s: string): string {
-  return String(s).replace(/[&<>"']/g, (ch) => {
-    switch (ch) {
-      case '&':
-        return '&amp;';
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '"':
-        return '&quot;';
-      case "'":
-        return '&#39;';
-      default:
-        return ch;
-    }
-  });
-}
-
-/**
  * Theme-aware tooltip that renders via canvas richText (eliminating innerHTML XSS sinks)
  * and stays confined inside the chart container on mobile.
  */
@@ -85,6 +64,21 @@ export function chartTooltip(
     textStyle: { color: ct.tooltipText, fontSize: 12 },
     ...extra
   };
+}
+
+export function dollarValueFormatter(v: unknown): string {
+  return formatMoney(Math.round(Number(v ?? 0) * 100));
+}
+
+export function dollarTooltip(
+  ct: ChartTheme,
+  trigger: 'axis' | 'item' = 'axis',
+  extra: Record<string, unknown> = {}
+) {
+  return chartTooltip(ct, trigger, {
+    valueFormatter: dollarValueFormatter,
+    ...extra
+  });
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -186,6 +180,27 @@ export function zoomedValueYAxis(ct: ChartTheme, values: number[]) {
       color: ct.axisLabel,
       fontSize: 10,
       formatter: (v: number) => formatZoomedAxisDollars(v, span)
+    }
+  };
+}
+
+export function dateXAxis(ct: ChartTheme, data: string[]) {
+  return {
+    type: 'category' as const,
+    data,
+    axisLine: { lineStyle: { color: ct.axisLine } },
+    axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
+  };
+}
+
+export function compactDollarYAxis(ct: ChartTheme) {
+  return {
+    type: 'value' as const,
+    splitLine: { lineStyle: { color: ct.splitLine } },
+    axisLabel: {
+      color: ct.axisLabel,
+      fontSize: 10,
+      formatter: (v: number) => formatCompactDollars(v)
     }
   };
 }

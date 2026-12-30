@@ -399,32 +399,10 @@ export const api = {
       by_history: number;
       by_heuristic: number;
     }>('/transactions/auto-categorize', { method: 'POST' }),
-  cashFlowReport: (opts: number | { months?: number; start_date?: string; end_date?: string } = 6) => {
-    if (typeof opts === 'number') {
-      return request<CashFlowReport>(`/reports/cashflow?months=${opts}`);
-    }
-    const qs = new URLSearchParams();
-    if (opts.start_date && opts.end_date) {
-      qs.set('start_date', opts.start_date);
-      qs.set('end_date', opts.end_date);
-    } else {
-      qs.set('months', String(opts.months ?? 6));
-    }
-    return request<CashFlowReport>(`/reports/cashflow?${qs.toString()}`);
-  },
-  reportsAnalytics: (opts: number | { months?: number; start_date?: string; end_date?: string } = 6) => {
-    if (typeof opts === 'number') {
-      return request<ReportsAnalytics>(`/reports/analytics?months=${opts}`);
-    }
-    const qs = new URLSearchParams();
-    if (opts.start_date && opts.end_date) {
-      qs.set('start_date', opts.start_date);
-      qs.set('end_date', opts.end_date);
-    } else {
-      qs.set('months', String(opts.months ?? 6));
-    }
-    return request<ReportsAnalytics>(`/reports/analytics?${qs.toString()}`);
-  },
+  cashFlowReport: (opts: number | { months?: number; start_date?: string; end_date?: string } = 6) =>
+    request<CashFlowReport>(`/reports/cashflow?${buildReportsQuery(opts)}`),
+  reportsAnalytics: (opts: number | { months?: number; start_date?: string; end_date?: string } = 6) =>
+    request<ReportsAnalytics>(`/reports/analytics?${buildReportsQuery(opts)}`),
   importCSV: (form: FormData) =>
     request<CSVImportResult>('/transactions/import/csv', { method: 'POST', body: form }),
   importOFX: (form: FormData) =>

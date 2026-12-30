@@ -3,9 +3,10 @@
   import { AlertTriangle, Check, Plus, SkipForward, Sparkles, Trash2, X } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
+  import Modal from '../components/Modal.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate, zoomedValueYAxis } from '../lib/charts';
-  import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
+  import { chartTheme, dateXAxis, dollarTooltip, zoomedValueYAxis } from '../lib/charts';
+  import { dollarsToCents, formatMoney, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, ProjectedEvent, ProjectionSummary, RecurringRule, RecurringSuggestion } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -82,16 +83,9 @@
     const vals = seriesPoints.map((p) => p.balance_cents / 100);
     return {
       backgroundColor: 'transparent',
-      tooltip: chartTooltip(ct, 'axis', {
-        valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-      }),
+      tooltip: dollarTooltip(ct, 'axis'),
       grid: { top: 18, right: 12, bottom: 28, left: 8, containLabel: true },
-      xAxis: {
-        type: 'category',
-        data: seriesPoints.map((p) => p.date),
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
+      xAxis: dateXAxis(ct, seriesPoints.map((p) => p.date)),
       yAxis: zoomedValueYAxis(ct, vals),
       series: [
         {
@@ -561,14 +555,7 @@
 </div>
 
 {#if showAdd}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">New Recurring Rule</h3>
-        <button onclick={() => (showAdd = false)} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal open={true} onClose={() => (showAdd = false)} title="New Recurring Rule" maxWidth="md" closeLabel="Close new recurring rule modal">
       <form onsubmit={handleCreate} class="space-y-4">
         <div>
           <label for="rec-name" class="mb-1 block text-xs text-slate-300">Name</label>
@@ -645,6 +632,5 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Create Rule</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}

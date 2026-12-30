@@ -36,6 +36,8 @@
   import QuickAddModal from './components/QuickAddModal.svelte';
   import ToastStack from './components/ToastStack.svelte';
   import { api, invalidateApiCache, setAuthHandlers } from './lib/api';
+  import { clearDismissedMissing } from './lib/missingInfo';
+  import { clearPlaidSession } from './lib/plaid';
   import type { AppLockPrefs, User } from './lib/types';
   import { ui } from './lib/ui.svelte';
   import Dashboard from './views/Dashboard.svelte';
@@ -684,11 +686,11 @@
       localStorage.removeItem(LOCK_LAST_ACTIVE_KEY);
       localStorage.removeItem('money_dismissed_recurring');
       localStorage.setItem('money.logoutEvent', String(Date.now()));
-      sessionStorage.removeItem('plaid_link_token');
-      sessionStorage.removeItem('plaid_update_conn_id');
     } catch {
       // ignore storage errors
     }
+    clearDismissedMissing();
+    clearPlaidSession();
     try {
       await api.logout();
     } finally {

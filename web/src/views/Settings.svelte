@@ -37,6 +37,8 @@
   } from '../lib/types';
   import { ui, type ThemeMode } from '../lib/ui.svelte';
   import {
+    base64urlToArrayBuffer,
+    bufferToBase64url,
     inferBiometricDeviceLabel,
     isWebAuthnSupported,
     registerPasskey
@@ -258,38 +260,6 @@
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  function inferDeviceLabel(): string {
-    const ua = navigator.userAgent || '';
-    if (/iPhone/i.test(ua)) return 'iPhone';
-    if (/iPad/i.test(ua)) return 'iPad';
-    if (/Android/i.test(ua)) return 'Android';
-    if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac Browser';
-    if (/Windows/i.test(ua)) return 'Windows Browser';
-    if (/Linux/i.test(ua)) return 'Linux Browser';
-    return 'Browser Device';
-  }
-
-  function urlBase64ToUint8Array(base64String: string): Uint8Array {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-    const rawData = window.atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-    for (let i = 0; i < rawData.length; ++i) {
-      outputArray[i] = rawData.charCodeAt(i);
-    }
-    return outputArray;
-  }
-
-  function uint8ArrayToBase64Url(buf: ArrayBuffer | null): string {
-    if (!buf) return '';
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    for (let i = 0; i < bytes.byteLength; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-
   async function loadNotifications() {
     detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
@@ -345,18 +315,18 @@
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {
-        const appServerKey = urlBase64ToUint8Array(vapidPublicKey);
+        const appServerKey = new Uint8Array(base64urlToArrayBuffer(vapidPublicKey));
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: appServerKey.buffer as ArrayBuffer
+          applicationServerKey: appServerKey
         });
       }
-      const p256dh = uint8ArrayToBase64Url(sub.getKey('p256dh'));
-      const auth = uint8ArrayToBase64Url(sub.getKey('auth'));
+      const p256dh = bufferToBase64url(sub.getKey('p256dh'));
+      const auth = bufferToBase64url(sub.getKey('auth'));
       await api.subscribePush({
         endpoint: sub.endpoint,
         keys: { p256dh, auth },
-        device_label: inferDeviceLabel()
+        device_label: inferBiometricDeviceLabel()
       });
       currentEndpoint = sub.endpoint;
       notice = 'Push notifications enabled on this device.';

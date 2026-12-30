@@ -517,7 +517,6 @@ export interface TaxLossCandidate {
   cost_basis_cents: number;
   unrealized_loss_cents: number;
   loss_pct: number;
-  est_tax_savings_24_cents: number;
   effective_tax_rate_pct: number;
   est_tax_savings_cents: number;
   holding_period: 'short_term' | 'long_term' | 'mixed' | 'unknown' | string;
@@ -821,7 +820,6 @@ export interface PortfolioSummary {
   portfolio_history?: DailyBalancePoint[];
   account_summaries?: InvestmentAccountSummary[];
   monthly_dividends: MonthlyAmountPoint[];
-  recent_activity: InvestmentTransactionView[];
   analytics?: InvestmentAnalytics;
 }
 

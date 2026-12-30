@@ -2,6 +2,8 @@
   import { onDestroy, onMount } from 'svelte';
   import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import Modal from '../components/Modal.svelte';
+  import QuickCategorizeModal from '../components/QuickCategorizeModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatDateHeading, formatMoney, safeHexColor, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, Tag, Transaction } from '../lib/types';
@@ -67,17 +69,6 @@
   let catTxn = $state<Transaction | null>(null);
   let catBusy = $state(false);
   let catError = $state('');
-  let catApplySimilar = $state(false);
-  let catCreateRule = $state(false);
-
-  let visibleGroups = $derived.by(() =>
-    groups
-      .map((g) => ({
-        ...g,
-        categories: g.categories.filter((c) => !c.is_archived || c.id === catTxn?.category_id)
-      }))
-      .filter((g) => g.categories.length > 0)
-  );
 
   let categoryColorByID = $derived.by(() => {
     const map = new Map<string, string>();
@@ -459,23 +450,22 @@
   function openCategorize(txn: Transaction) {
     catTxn = txn;
     catError = '';
-    catApplySimilar = false;
-    catCreateRule = false;
   }
 
   function closeCategorize() {
     if (catBusy) return;
     catTxn = null;
     catError = '';
-    catApplySimilar = false;
-    catCreateRule = false;
   }
 
-  async function selectCategoryFromPicker(categoryID: string) {
+  async function selectCategoryFromPicker(
+    categoryID: string,
+    opts: { applySimilar: boolean; createRule: boolean }
+  ) {
     if (!catTxn || catBusy) return;
     const target = catTxn;
-    const applySimilar = categoryID !== '' && catApplySimilar;
-    const createRule = categoryID !== '' && catCreateRule;
+    const applySimilar = categoryID !== '' && opts.applySimilar;
+    const createRule = categoryID !== '' && opts.createRule;
     catBusy = true;
     catError = '';
     try {
@@ -499,18 +489,10 @@
         lastCatAction = null;
       }
       catTxn = null;
-      catApplySimilar = false;
-      catCreateRule = false;
     } catch (err) {
       catError = err instanceof Error ? err.message : 'Failed to update category';
     } finally {
       catBusy = false;
-    }
-  }
-
-  function onPickerKeydown(e: KeyboardEvent) {
-    if (catTxn && e.key === 'Escape') {
-      closeCategorize();
     }
   }
 
@@ -754,8 +736,6 @@
     await Promise.all([loadMeta(), loadTxns()]);
   });
 </script>
-
-<svelte:window onkeydown={onPickerKeydown} />
 
 <div class="space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1370,14 +1350,7 @@
 </div>
 
 {#if showAdd}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Add Transaction</h3>
-        <button onclick={() => (showAdd = false)} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal open={true} onClose={() => (showAdd = false)} title="Add Transaction" maxWidth="md" closeLabel="Close add transaction modal">
       <form onsubmit={handleCreate} class="space-y-4">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="min-w-0">
@@ -1467,19 +1440,11 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if showOFX}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Import OFX / QFX Statement</h3>
-        <button onclick={() => (showOFX = false)} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal open={true} onClose={() => (showOFX = false)} title="Import OFX / QFX Statement" maxWidth="md" closeLabel="Close OFX import modal">
       <p class="mb-4 text-xs leading-relaxed text-slate-400">
         Upload a Quicken (<code class="rounded bg-slate-800 px-1">.qfx</code>) or OFX (<code class="rounded bg-slate-800 px-1">.ofx</code>) export (e.g., from Ally Bank: <strong>Activity → Download → Quicken</strong>). Transactions are deduplicated by bank <code class="rounded bg-slate-800 px-1">FITID</code> automatically.
       </p>
@@ -1538,19 +1503,11 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if showCSV}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Import CSV Transactions</h3>
-        <button onclick={() => (showCSV = false)} class="text-slate-400 hover:text-white">
-          <X class="h-5 w-5" />
-        </button>
-      </div>
+  <Modal open={true} onClose={() => (showCSV = false)} title="Import CSV Transactions" maxWidth="lg" closeLabel="Close CSV import modal">
       <form onsubmit={handleCSVImport} class="space-y-4">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="min-w-0">
@@ -1648,20 +1605,19 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if splitTxn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-3 flex items-start justify-between gap-2">
-        <div class="min-w-0 flex-1">
-          <h3 class="text-lg font-semibold text-white">Split Transaction</h3>
-          <p class="truncate text-xs text-slate-400">{splitTxn.display_name} · Total: {formatMoney(splitTxn.amount_cents)}</p>
-        </div>
-        <button onclick={() => (splitTxn = null)} class="shrink-0 text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal
+    open={true}
+    onClose={() => (splitTxn = null)}
+    title="Split Transaction"
+    subtitle="{splitTxn.display_name} · Total: {formatMoney(splitTxn.amount_cents)}"
+    maxWidth="lg"
+    headerClass="mb-3"
+    closeLabel="Close split modal"
+  >
 
       {#if splitError}
         <div class="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{splitError}</div>
@@ -1710,17 +1666,11 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950">Save Splits</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if tagTxn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-3 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Assign Tags</h3>
-        <button onclick={() => (tagTxn = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (tagTxn = null)} title="Assign Tags" maxWidth="sm" headerClass="mb-3" closeLabel="Close tags modal">
       {#if tags.length === 0}
         <p class="py-3 text-xs text-slate-400">No tags yet. Create tags in Rules &amp; Tags.</p>
       {:else}
@@ -1738,17 +1688,11 @@
         <button onclick={() => (tagTxn = null)} class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">Cancel</button>
         <button onclick={saveTags} class="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950">Save</button>
       </div>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if editTxn}
-  <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Edit Transaction</h3>
-        <button onclick={() => (editTxn = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
-      </div>
+  <Modal open={true} onClose={() => (editTxn = null)} title="Edit Transaction" maxWidth="md" closeLabel="Close edit transaction modal">
       <form onsubmit={saveEdit} class="space-y-4">
         <div>
           <label for="ed-desc" class="mb-1 block text-xs text-slate-300">Display Name</label>
@@ -1785,112 +1729,14 @@
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Save Changes</button>
         </div>
       </form>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
-{#if catTxn}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div
-    class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4"
-    onclick={(e) => {
-      if (e.target === e.currentTarget) closeCategorize();
-    }}
-  >
-    <div class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl">
-      <div class="mb-4 flex items-start justify-between gap-3">
-        <div class="min-w-0 flex-1">
-          <h3 class="truncate text-base font-semibold text-white" title={catTxn.display_name}>
-            {catTxn.display_name}
-          </h3>
-          <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-            <span>{catTxn.date}</span>
-            <span>·</span>
-            <span class="truncate">{catTxn.account_name}</span>
-            <span>·</span>
-            <span class="font-medium tabular-nums {catTxn.amount_cents >= 0 ? 'text-emerald-400' : 'text-slate-200'}">
-              {formatMoney(catTxn.amount_cents, catTxn.currency)}
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onclick={closeCategorize}
-          disabled={catBusy}
-          class="shrink-0 text-slate-400 hover:text-white disabled:opacity-50"
-          aria-label="Close categorize modal"
-        >
-          <X class="h-5 w-5" />
-        </button>
-      </div>
-
-      {#if catError}
-        <div class="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-          {catError}
-        </div>
-      {/if}
-
-      <div class="space-y-4">
-        {#each visibleGroups as group}
-          <div>
-            <div class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 sm:mb-1.5 sm:text-[11px]">
-              {group.name}
-            </div>
-            <div class="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:gap-1.5">
-              {#each group.categories as cat}
-                <button
-                  type="button"
-                  disabled={catBusy}
-                  onclick={() => selectCategoryFromPicker(cat.id)}
-                  class="inline-flex min-h-[46px] min-w-0 items-center justify-start gap-2 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition active:scale-[0.98] disabled:opacity-60 sm:min-h-0 sm:gap-1.5 sm:rounded-full sm:px-3 sm:py-1.5 sm:text-xs {catTxn.category_id === cat.id
-                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                    : 'border-slate-700 bg-slate-950/70 text-slate-200 hover:border-slate-600 hover:bg-slate-800'}"
-                >
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" style:background-color={safeHexColor(cat.color)}></span>
-                  <span class="truncate">{cat.name}</span>
-                  {#if catTxn.category_id === cat.id}
-                    <Check class="ml-auto h-4 w-4 shrink-0 text-emerald-400 sm:ml-0 sm:h-3 sm:w-3" />
-                  {/if}
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/each}
-      </div>
-
-      <div class="mt-4 space-y-2 border-t border-slate-800 pt-3 text-xs text-slate-300">
-        <label class="flex cursor-pointer items-center gap-2">
-          <input type="checkbox" class="accent-emerald-500" bind:checked={catApplySimilar} />
-          <span>Apply to all similar uncategorized transactions</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input type="checkbox" class="accent-emerald-500" bind:checked={catCreateRule} />
-          <span>Save as automatic categorization rule</span>
-        </label>
-      </div>
-
-      <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-800 pt-3">
-        {#if catTxn.category_id}
-          <button
-            type="button"
-            disabled={catBusy}
-            onclick={() => selectCategoryFromPicker('')}
-            class="min-h-[44px] rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-60 sm:min-h-0 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs"
-          >
-            Uncategorized
-          </button>
-        {:else}
-          <span></span>
-        {/if}
-        <button
-          type="button"
-          onclick={closeCategorize}
-          disabled={catBusy}
-          class="min-h-[44px] rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-60 sm:min-h-0 sm:rounded-lg sm:px-3.5 sm:py-1.5 sm:text-xs"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
+<QuickCategorizeModal
+  txn={catTxn}
+  {groups}
+  busy={catBusy}
+  error={catError}
+  onClose={closeCategorize}
+  onSelect={selectCategoryFromPicker}
+/>

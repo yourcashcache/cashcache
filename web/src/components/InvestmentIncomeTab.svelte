@@ -2,9 +2,16 @@
   import { onMount } from 'svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from './EChart.svelte';
+  import SegmentedControl from './SegmentedControl.svelte';
   import { api } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate } from '../lib/charts';
-  import { formatCompactDollars, formatMoney, todayISO } from '../lib/format';
+  import {
+    chartTheme,
+    chartTooltip,
+    compactDollarYAxis,
+    dateXAxis,
+    formatAxisDate
+  } from '../lib/charts';
+  import { formatMoney, todayISO } from '../lib/format';
   import type {
     Account,
     DividendForecast,
@@ -61,17 +68,8 @@
         }
       }),
       grid: { top: 18, right: 12, bottom: 28, left: 52 },
-      xAxis: {
-        type: 'category',
-        data: months.map((m) => m.month),
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, formatter: (v: number) => formatCompactDollars(v) }
-      },
+      xAxis: dateXAxis(ct, months.map((m) => m.month)),
+      yAxis: compactDollarYAxis(ct),
       series: [
         {
           name: 'Projected Dividends',
@@ -219,17 +217,19 @@
   <div class="space-y-3 px-5 pt-5 pb-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-semibold text-white">Investment Activity</h3>
-      <div class="flex flex-wrap gap-1 rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
-        {#each ['1M', '3M', '6M', 'YTD', '1Y', 'ALL', 'CUSTOM'] as rng}
-          <button
-            type="button"
-            onclick={() => selectRange(rng as typeof range)}
-            class="rounded px-2 py-1 font-medium {range === rng ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
-          >
-            {rng === 'CUSTOM' ? 'Custom' : rng}
-          </button>
-        {/each}
-      </div>
+      <SegmentedControl
+        options={[
+          { value: '1M', label: '1M' },
+          { value: '3M', label: '3M' },
+          { value: '6M', label: '6M' },
+          { value: 'YTD', label: 'YTD' },
+          { value: '1Y', label: '1Y' },
+          { value: 'ALL', label: 'ALL' },
+          { value: 'CUSTOM', label: 'Custom' }
+        ]}
+        value={range}
+        onChange={selectRange}
+      />
     </div>
 
     <div class="flex flex-wrap items-end gap-2">

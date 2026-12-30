@@ -3,9 +3,17 @@
   import { AlertTriangle, Pencil, X } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from './EChart.svelte';
+  import Modal from './Modal.svelte';
+  import SegmentedControl from './SegmentedControl.svelte';
   import { api } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate, zoomedValueYAxis } from '../lib/charts';
-  import { formatMoney, trimInput } from '../lib/format';
+  import { chartTheme, chartTooltip, dateXAxis, dollarTooltip, zoomedValueYAxis } from '../lib/charts';
+  import { formatMoney } from '../lib/format';
+  import {
+    ASSET_CLASS_OPTIONS,
+    formatPrice,
+    formatShares,
+    saveExpenseRatioOverride
+  } from '../lib/investments';
   import type { HoldingDetail, HoldingView } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -76,19 +84,18 @@
     erBusy = true;
     error = '';
     try {
-      const valStr = trimInput(erDraft);
-      const parsed = clear || !valStr ? null : Number(valStr);
-      if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0 || parsed > 5)) {
-        error = 'Expense ratio must be between 0% and 5.0%.';
+      const res = await saveExpenseRatioOverride({
+        securityId: detail.security_id,
+        ticker: detail.ticker || undefined,
+        rawValue: erDraft,
+        clear
+      });
+      if (!res.ok) {
+        error = res.error;
         erBusy = false;
         return;
       }
-      await api.setExpenseRatioOverride({
-        security_id: detail.security_id,
-        ticker: detail.ticker || undefined,
-        expense_ratio_pct: parsed
-      });
-      ui.toast.success(parsed === null ? 'Cleared expense ratio override' : 'Saved expense ratio override');
+      ui.toast.success(res.cleared ? 'Cleared expense ratio override' : 'Saved expense ratio override');
       editingER = false;
       onUpdated();
       await load();
@@ -99,14 +106,6 @@
     }
   }
 
-  function formatShares(micros: number): string {
-    return (micros / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 4 });
-  }
-
-  function formatPrice(micros: number): string {
-    return formatMoney(Math.round(micros / 10_000));
-  }
-
   let chartOption = $derived.by((): EChartsCoreOption => {
     const snaps = detail?.snapshots ?? [];
     const ct = chartTheme();
@@ -115,16 +114,9 @@
       const vals = snaps.map((s) => s.price_micros / 1_000_000);
       return {
         backgroundColor: 'transparent',
-        tooltip: chartTooltip(ct, 'axis', {
-          valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-        }),
+        tooltip: dollarTooltip(ct, 'axis'),
         grid: { top: 18, right: 12, bottom: 26, left: 8, containLabel: true },
-        xAxis: {
-          type: 'category',
-          data: dates,
-          axisLine: { lineStyle: { color: ct.axisLine } },
-          axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-        },
+        xAxis: dateXAxis(ct, dates),
         yAxis: zoomedValueYAxis(ct, vals),
         series: [
           {
@@ -144,16 +136,9 @@
       const vals = snaps.map((s) => (s.unrealized_gain_cents ?? 0) / 100);
       return {
         backgroundColor: 'transparent',
-        tooltip: chartTooltip(ct, 'axis', {
-          valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
-        }),
+        tooltip: dollarTooltip(ct, 'axis'),
         grid: { top: 18, right: 12, bottom: 26, left: 8, containLabel: true },
-        xAxis: {
-          type: 'category',
-          data: dates,
-          axisLine: { lineStyle: { color: ct.axisLine } },
-          axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-        },
+        xAxis: dateXAxis(ct, dates),
         yAxis: zoomedValueYAxis(ct, vals),
         series: [
           {
@@ -180,12 +165,7 @@
           v == null ? '—' : formatMoney(Math.round(Number(v) * 100))
       }),
       grid: { top: 18, right: 12, bottom: 26, left: 8, containLabel: true },
-      xAxis: {
-        type: 'category',
-        data: dates,
-        axisLine: { lineStyle: { color: ct.axisLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
-      },
+      xAxis: dateXAxis(ct, dates),
       yAxis: zoomedValueYAxis(ct, allNums),
       series: [
         {
@@ -216,22 +196,17 @@
 
   onMount(() => {
     void load();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   });
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-2 sm:items-center sm:p-4"
-  onclick={(e) => {
-    if (e.target === e.currentTarget) onClose();
-  }}
+<Modal
+  open={true}
+  {onClose}
+  maxWidth="3xl"
+  scrollableBody={true}
+  scrimPaddingClass="p-2 sm:items-center sm:p-4"
 >
-  <div class="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+  {#snippet header()}
     <!-- Header -->
     <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
       <div class="min-w-0 flex-1">
@@ -254,12 +229,9 @@
               onchange={(e) => handleAssetClassChange((e.currentTarget as HTMLSelectElement).value)}
               class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
             >
-              <option value="us_equity">US Equity</option>
-              <option value="intl_equity">Intl Equity</option>
-              <option value="fixed_income">Fixed Income</option>
-              <option value="cash">Cash</option>
-              <option value="alternatives">Alternatives</option>
-              <option value="unclassified">Unclassified</option>
+              {#each ASSET_CLASS_OPTIONS as opt}
+                <option value={opt.value}>{opt.label}</option>
+              {/each}
             </select>
 
             <button
@@ -318,6 +290,7 @@
         <X class="h-5 w-5" />
       </button>
     </div>
+  {/snippet}
 
     <!-- Scrollable Body -->
     <div class="flex-1 space-y-5 overflow-y-auto p-5">
@@ -347,33 +320,31 @@
         <!-- Range & Chart Mode Controls -->
         <div class="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-[11px]">
-              {#each [
-                { id: 'value', label: 'Value vs. Basis' },
-                { id: 'price', label: 'Price' },
-                { id: 'gain', label: 'Gain / Loss' }
-              ] as m}
-                <button
-                  type="button"
-                  onclick={() => (chartMode = m.id as typeof chartMode)}
-                  class="rounded px-2.5 py-1 font-medium {chartMode === m.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
-                >
-                  {m.label}
-                </button>
-              {/each}
-            </div>
+            <SegmentedControl
+              bgClass="bg-slate-900"
+              options={[
+                { value: 'value', label: 'Value vs. Basis' },
+                { value: 'price', label: 'Price' },
+                { value: 'gain', label: 'Gain / Loss' }
+              ]}
+              value={chartMode}
+              onChange={(m) => (chartMode = m)}
+            />
 
-            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-[11px]">
-              {#each ['1M', '3M', '6M', 'YTD', '1Y', 'ALL'] as rng}
-                <button
-                  type="button"
-                  onclick={() => changeRange(rng as typeof range)}
-                  class="rounded px-2 py-1 font-medium {range === rng ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}"
-                >
-                  {rng}
-                </button>
-              {/each}
-            </div>
+            <SegmentedControl
+              bgClass="bg-slate-900"
+              activeClass="bg-slate-700 text-white"
+              options={[
+                { value: '1M', label: '1M' },
+                { value: '3M', label: '3M' },
+                { value: '6M', label: '6M' },
+                { value: 'YTD', label: 'YTD' },
+                { value: '1Y', label: '1Y' },
+                { value: 'ALL', label: 'ALL' }
+              ]}
+              value={range}
+              onChange={changeRange}
+            />
           </div>
 
           {#if detail.snapshots.length < 2}
@@ -523,5 +494,4 @@
         </div>
       {/if}
     </div>
-  </div>
-</div>
+</Modal>

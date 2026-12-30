@@ -4,7 +4,7 @@
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate } from '../lib/charts';
+  import { chartTheme, chartTooltip, formatAxisDate, zoomedValueYAxis } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, ProjectedEvent, ProjectionSummary, RecurringRule, RecurringSuggestion } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -79,23 +79,20 @@
         ? 'Projected Net Worth'
         : projections.accounts.find((a) => a.account_id === chartAccountID)?.account_name ?? 'Balance';
     const ct = chartTheme();
+    const vals = seriesPoints.map((p) => p.balance_cents / 100);
     return {
       backgroundColor: 'transparent',
       tooltip: chartTooltip(ct, 'axis', {
         valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
       }),
-      grid: { top: 18, right: 12, bottom: 28, left: 52 },
+      grid: { top: 18, right: 12, bottom: 28, left: 8, containLabel: true },
       xAxis: {
         type: 'category',
         data: seriesPoints.map((p) => p.date),
         axisLine: { lineStyle: { color: ct.axisLine } },
         axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
       },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, formatter: (v: number) => formatCompactDollars(v) }
-      },
+      yAxis: zoomedValueYAxis(ct, vals),
       series: [
         {
           name: label,
@@ -104,7 +101,7 @@
           showSymbol: false,
           lineStyle: { width: 2.5, color: '#38bdf8' },
           areaStyle: { color: 'rgba(56, 189, 248, 0.14)' },
-          data: seriesPoints.map((p) => p.balance_cents / 100)
+          data: vals
         }
       ]
     };

@@ -104,3 +104,88 @@ export function formatAxisDate(raw: string): string {
   }
   return raw;
 }
+
+/**
+ * Computes a padded nice Y-axis domain tightly framing the given series values.
+ */
+export function computeZoomedYAxisRange(values: number[]): {
+  min?: number;
+  max?: number;
+  span: number;
+} {
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (finite.length === 0) return { span: 0 };
+
+  const rawMin = Math.min(...finite);
+  const rawMax = Math.max(...finite);
+  const rawSpan = rawMax - rawMin;
+  const pad = rawSpan === 0 ? Math.max(Math.abs(rawMax) * 0.02, 100) : rawSpan * 0.12;
+
+  const roughStep = (rawSpan + 2 * pad) / 5;
+  const mag = 10 ** Math.floor(Math.log10(Math.max(roughStep, 1)));
+  const norm = roughStep / mag;
+  const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  const step = Math.max(1, mult * mag);
+
+  let min = Math.floor((rawMin - pad) / step) * step;
+  const max = Math.ceil((rawMax + pad) / step) * step;
+  if (rawMin >= 0 && min < 0 && rawMin <= step * 0.5) {
+    min = 0;
+  }
+  return { min, max, span: max - min };
+}
+
+/**
+ * Formats Y-axis dollar ticks with precision driven by the visible span so zoomed
+ * axes never show duplicate rounded labels (e.g. "$202k, $202k").
+ */
+export function formatZoomedAxisDollars(value: number, span: number): string {
+  if (ui.privacyMask) return '•••';
+  const neg = value < 0;
+  const abs = Math.abs(value);
+  let out: string;
+  if (abs >= 1_000_000) {
+    if (span > 0 && span < 50_000) {
+      out = `$${(abs / 1_000_000).toFixed(3)}M`;
+    } else if (span > 0 && span < 500_000) {
+      out = `$${(abs / 1_000_000).toFixed(2)}M`;
+    } else {
+      out = `$${(abs / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`;
+    }
+  } else if (abs >= 10_000) {
+    if (span > 0 && span < 1_000) {
+      out = `$${Math.round(abs).toLocaleString('en-US')}`;
+    } else if (span > 0 && span < 20_000) {
+      out = `$${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+    } else {
+      out = `$${Math.round(abs / 1_000)}k`;
+    }
+  } else if (abs >= 1_000) {
+    if (span > 0 && span < 500) {
+      out = `$${Math.round(abs).toLocaleString('en-US')}`;
+    } else {
+      out = `$${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+    }
+  } else {
+    out = `$${Math.round(abs).toLocaleString('en-US')}`;
+  }
+  return neg ? `-${out}` : out;
+}
+
+/**
+ * Builds a zoomed ECharts value Y-axis tightly framed around the period's value range.
+ */
+export function zoomedValueYAxis(ct: ChartTheme, values: number[]) {
+  const { min, max, span } = computeZoomedYAxisRange(values);
+  return {
+    type: 'value' as const,
+    scale: true,
+    ...(min !== undefined && max !== undefined ? { min, max } : {}),
+    splitLine: { lineStyle: { color: ct.splitLine } },
+    axisLabel: {
+      color: ct.axisLabel,
+      fontSize: 10,
+      formatter: (v: number) => formatZoomedAxisDollars(v, span)
+    }
+  };
+}

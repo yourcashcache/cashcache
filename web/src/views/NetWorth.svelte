@@ -5,13 +5,21 @@
   import EChart from '../components/EChart.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
-  import { dollarsToCents, formatAccountType, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
+  import {
+    chartTheme,
+    chartTooltip,
+    formatAxisDate,
+    formatZoomedAxisDollars,
+    scrollableLegend,
+    zoomedValueYAxis
+  } from '../lib/charts';
+  import { dollarsToCents, formatAccountType, formatMoney, todayISO } from '../lib/format';
   import type { Account, NetWorthHistory } from '../lib/types';
 
   const ranges = ['1M', '3M', '6M', 'YTD', '1Y', 'ALL'];
 
   let range = $state('6M');
+  let chartMode = $state<'networth' | 'breakdown'>('networth');
   let data = $state<NetWorthHistory | null>(null);
   let loading = $state(true);
   let error = $state('');
@@ -44,13 +52,51 @@
     const pts = data?.series ?? [];
     const dates = pts.map((p) => p.date);
     const ct = chartTheme();
+
+    if (chartMode === 'networth') {
+      const nwVals = pts.map((p) => p.net_worth_cents / 100);
+      const isPositive = (data?.change_cents ?? 0) >= 0;
+      const lineColor = isPositive ? '#10b981' : '#fb7185';
+      return {
+        backgroundColor: 'transparent',
+        tooltip: chartTooltip(ct, 'axis', {
+          valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
+        }),
+        grid: { top: 20, right: 12, bottom: 28, left: 8, containLabel: true },
+        xAxis: {
+          type: 'category',
+          data: dates,
+          axisLine: { lineStyle: { color: ct.axisLine } },
+          axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
+        },
+        yAxis: zoomedValueYAxis(ct, nwVals),
+        series: [
+          {
+            name: 'Net Worth',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            lineStyle: { width: 2.5, color: lineColor },
+            areaStyle: { opacity: 0.16, color: lineColor },
+            itemStyle: { color: lineColor },
+            data: nwVals
+          }
+        ]
+      };
+    }
+
+    const stackedAssets = pts.map((p) => (p.cash_cents + p.investments_cents + p.other_assets_cents) / 100);
+    const negLiabs = pts.map((p) => -p.liabilities_cents / 100);
+    const allBreakdown = [...stackedAssets, ...negLiabs, ...pts.map((p) => p.net_worth_cents / 100)];
+    const breakdownSpan = allBreakdown.length > 0 ? Math.max(...allBreakdown) - Math.min(...allBreakdown) : 0;
+
     return {
       backgroundColor: 'transparent',
       tooltip: chartTooltip(ct, 'axis', {
         valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
       }),
       legend: scrollableLegend(ct),
-      grid: { top: 20, right: 12, bottom: 56, left: 52 },
+      grid: { top: 20, right: 12, bottom: 56, left: 8, containLabel: true },
       xAxis: {
         type: 'category',
         data: dates,
@@ -59,11 +105,12 @@
       },
       yAxis: {
         type: 'value',
+        scale: true,
         splitLine: { lineStyle: { color: ct.splitLine } },
         axisLabel: {
           color: ct.axisLabel,
           fontSize: 10,
-          formatter: (v: number) => formatCompactDollars(v)
+          formatter: (v: number) => formatZoomedAxisDollars(v, breakdownSpan)
         }
       },
       series: [
@@ -104,7 +151,7 @@
           showSymbol: false,
           lineStyle: { type: 'dashed', width: 2 },
           itemStyle: { color: '#fb7185' },
-          data: pts.map((p) => -p.liabilities_cents / 100)
+          data: negLiabs
         },
         {
           name: 'Net Worth',
@@ -230,17 +277,40 @@
     <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div class="text-sm font-semibold text-white">Net Worth Trend ({data.start_date} → {data.end_date})</div>
-        <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
-          {#each ranges as r}
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
             <button
-              onclick={() => selectRange(r)}
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition {range === r
+              type="button"
+              onclick={() => (chartMode = 'networth')}
+              class="rounded-md px-2.5 py-1 text-xs font-medium transition {chartMode === 'networth'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-slate-400 hover:text-white'}"
             >
-              {r}
+              Net Worth
             </button>
-          {/each}
+            <button
+              type="button"
+              onclick={() => (chartMode = 'breakdown')}
+              class="rounded-md px-2.5 py-1 text-xs font-medium transition {chartMode === 'breakdown'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-400 hover:text-white'}"
+            >
+              Breakdown
+            </button>
+          </div>
+          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+            {#each ranges as r}
+              <button
+                type="button"
+                onclick={() => selectRange(r)}
+                class="rounded-md px-2.5 py-1 text-xs font-medium transition {range === r
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-white'}"
+              >
+                {r}
+              </button>
+            {/each}
+          </div>
         </div>
       </div>
       <EChart option={chartOption} height="340px" />

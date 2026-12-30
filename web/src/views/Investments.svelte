@@ -5,7 +5,7 @@
   import EChart from '../components/EChart.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
+  import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend, zoomedValueYAxis } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
   import type { Account, AllocationSlice, HoldingView, PortfolioSummary } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -70,23 +70,20 @@
   let historyOption = $derived.by((): EChartsCoreOption => {
     const pts = data?.portfolio_history ?? [];
     const ct = chartTheme();
+    const vals = pts.map((p) => p.balance_cents / 100);
     return {
       backgroundColor: 'transparent',
       tooltip: chartTooltip(ct, 'axis', {
         valueFormatter: (v: unknown) => formatMoney(Math.round(Number(v ?? 0) * 100))
       }),
-      grid: { top: 18, right: 12, bottom: 28, left: 52 },
+      grid: { top: 18, right: 12, bottom: 28, left: 8, containLabel: true },
       xAxis: {
         type: 'category',
         data: pts.map((p) => p.date),
         axisLine: { lineStyle: { color: ct.axisLine } },
         axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true, formatter: formatAxisDate }
       },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: ct.splitLine } },
-        axisLabel: { color: ct.axisLabel, fontSize: 10, formatter: (v: number) => formatCompactDollars(v) }
-      },
+      yAxis: zoomedValueYAxis(ct, vals),
       series: [
         {
           name: 'Investment Balance',
@@ -95,7 +92,7 @@
           showSymbol: false,
           areaStyle: { opacity: 0.2 },
           itemStyle: { color: '#10b981' },
-          data: pts.map((p) => p.balance_cents / 100)
+          data: vals
         }
       ]
     };

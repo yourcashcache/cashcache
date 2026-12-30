@@ -51,7 +51,28 @@ func newTestPushEnv(t *testing.T) (*sqlite.Store, *crypto.Cipher, *Service, *dom
 		t.Fatalf("create user: %v", err)
 	}
 	svc := NewService(st, cipher, "mailto:test@example.com", nil)
+	svc.EnableInsecureTestMode(nil)
 	return st, cipher, svc, user
+}
+
+func TestPushBlocksSSRFEndpointsByDefault(t *testing.T) {
+	st, cipher, _, user := newTestPushEnv(t)
+	strict := NewService(st, cipher, "mailto:test@example.com", nil)
+	_, pubB64, _, authB64 := makeTestReceiver(t)
+
+	blocked := []string{
+		"http://127.0.0.1:8080/push",
+		"http://localhost/push",
+		"https://10.0.0.1/push",
+		"https://100.64.0.1/push",
+		"https://169.254.169.254/latest/meta-data",
+		"https://web.push.apple.com:8443/push",
+	}
+	for _, ep := range blocked {
+		if _, err := strict.Subscribe(context.Background(), user.ID, ep, pubB64, authB64, "test"); err == nil {
+			t.Errorf("expected SSRF push endpoint %q to be rejected", ep)
+		}
+	}
 }
 
 func makeTestReceiver(t *testing.T) (*ecdh.PrivateKey, string, []byte, string) {

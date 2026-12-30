@@ -102,9 +102,19 @@ func DerivePurposeCipher(dek []byte, purpose string) (*Cipher, error) {
 	return NewCipher(subkey)
 }
 
+func validateEnvelopeFields(purpose, userID, recordID string) error {
+	if strings.ContainsRune(purpose, ':') || strings.ContainsRune(userID, ':') || strings.ContainsRune(recordID, ':') {
+		return errors.New("envelope AAD fields must not contain ':'")
+	}
+	return nil
+}
+
 // EncryptForUser encrypts plaintext under a purpose-specific subkey derived from the user's DEK,
 // binding ciphertext to purpose, userID, and recordID via AES-GCM AAD.
 func EncryptForUser(master *Cipher, userID, wrappedDEK, purpose, recordID, plaintext string) (string, error) {
+	if err := validateEnvelopeFields(purpose, userID, recordID); err != nil {
+		return "", err
+	}
 	dek, err := UnwrapUserDEK(master, userID, wrappedDEK)
 	if err != nil {
 		return "", err
@@ -130,6 +140,9 @@ func DecryptForUser(master *Cipher, userID, wrappedDEK, purpose, recordID, encod
 	}
 	if !strings.HasPrefix(encoded, EnvelopePrefix) {
 		return master.Decrypt(encoded)
+	}
+	if err := validateEnvelopeFields(purpose, userID, recordID); err != nil {
+		return "", err
 	}
 	dek, err := UnwrapUserDEK(master, userID, wrappedDEK)
 	if err != nil {

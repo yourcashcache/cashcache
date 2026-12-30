@@ -16,7 +16,10 @@ func (s *Server) handleGetMortgageMarketRates(w http.ResponseWriter, r *http.Req
 	refresh := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
 	rates, err := s.mortgage.GetMarketRates(r.Context(), refresh)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "failed to load market mortgage rates: "+err.Error())
+		if s.logger != nil {
+			s.logger.Warn("failed loading mortgage market rates", "error", err)
+		}
+		writeError(w, http.StatusBadGateway, "failed to load market mortgage rates")
 		return
 	}
 	writeJSON(w, http.StatusOK, rates)

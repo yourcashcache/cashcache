@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"testing"
 
@@ -104,22 +105,62 @@ func TestTrustedHeaderAutoProvision(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	svc := NewService(st, true, "Remote-User")
+	svc.SetTrustedProxies([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, true)
 	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x55}, 32))
 	if err != nil {
 		t.Fatalf("NewCipher: %v", err)
 	}
 	svc.SetCipher(cipher)
+
+	// Untrusted peer must NOT be able to spoof Remote-User.
+	spoofReq := httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
+	spoofReq.RemoteAddr = "203.0.113.99:54321"
+	spoofReq.Header.Set("Remote-User", "tailscale-user")
+	if u, err := svc.CurrentUser(spoofReq); err != nil || u != nil {
+		t.Fatalf("expected untrusted peer header to be ignored, got u=%+v err=%v", u, err)
+	}
+
+	// Trusted proxy auto-provisions first user as owner.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
+	req.RemoteAddr = "127.0.0.1:44444"
 	req.Header.Set("Remote-User", "tailscale-user")
 
 	user, err := svc.CurrentUser(req)
 	if err != nil {
 		t.Fatalf("CurrentUser: %v", err)
 	}
-	if user == nil || user.Username != "tailscale-user" {
-		t.Fatalf("expected auto-provisioned user, got %+v", user)
+	if user == nil || user.Username != "tailscale-user" || user.Role != "owner" {
+		t.Fatalf("expected auto-provisioned owner user, got %+v", user)
 	}
 	if user.EncryptedDEK == nil || *user.EncryptedDEK == "" {
 		t.Fatalf("expected auto-provisioned user to have wrapped DEK")
+	}
+
+	// Second auto-provisioned user must get member role, NOT owner.
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
+	req2.RemoteAddr = "127.0.0.1:44445"
+	req2.Header.Set("Remote-User", "second-user")
+	user2, err := svc.CurrentUser(req2)
+	if err != nil {
+		t.Fatalf("CurrentUser 2: %v", err)
+	}
+	if user2 == nil || user2.Role != "member" {
+		t.Fatalf("expected second auto-provisioned user to be member, got %+v", user2)
+	}
+}
+
+func TestVerifyPasswordRejectsMalformedPHC(t *testing.T) {
+	cases := []string{
+		"",
+		"$argon2id$v=18$m=65536,t=1,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA",
+		"$argon2id$v=19$m=65536,t=0,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA",
+		"$argon2id$v=19$m=65536,t=1,p=0$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA",
+		"$argon2id$v=19$m=65536,t=1,p=256$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA",
+		"$argon2id$v=19$m=9999999,t=1,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA",
+	}
+	for _, c := range cases {
+		if VerifyPassword("pw", c) {
+			t.Errorf("expected VerifyPassword to reject malformed hash %q", c)
+		}
 	}
 }

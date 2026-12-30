@@ -1,13 +1,72 @@
 package rules
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"money/internal/domain"
 )
+
+const (
+	maxRuleCriteria  = 20
+	maxRegexLen      = 256
+	maxCachedRegexes = 512
+)
+
+var (
+	regexCacheMu sync.RWMutex
+	regexCache   = make(map[string]*regexp.Regexp)
+)
+
+// ValidateRuleConditions validates criteria count and regex syntax/length bounds before persisting a rule.
+func ValidateRuleConditions(cond domain.RuleConditions) error {
+	if len(cond.Criteria) == 0 {
+		return errors.New("at least one condition is required")
+	}
+	if len(cond.Criteria) > maxRuleCriteria {
+		return fmt.Errorf("too many conditions (max %d)", maxRuleCriteria)
+	}
+	for _, c := range cond.Criteria {
+		if strings.EqualFold(strings.TrimSpace(c.Op), "regex") {
+			if len(c.Value) > maxRegexLen {
+				return fmt.Errorf("regex pattern too long (max %d bytes)", maxRegexLen)
+			}
+			if _, err := getCompiledRegex(c.Value); err != nil {
+				return errors.New("invalid regex pattern")
+			}
+		}
+	}
+	return nil
+}
+
+func getCompiledRegex(pattern string) (*regexp.Regexp, error) {
+	if len(pattern) > maxRegexLen {
+		return nil, errors.New("regex pattern too long")
+	}
+	regexCacheMu.RLock()
+	if re, ok := regexCache[pattern]; ok {
+		regexCacheMu.RUnlock()
+		return re, nil
+	}
+	regexCacheMu.RUnlock()
+
+	re, err := regexp.Compile("(?i)" + pattern)
+	if err != nil {
+		return nil, err
+	}
+	regexCacheMu.Lock()
+	if len(regexCache) >= maxCachedRegexes {
+		clear(regexCache)
+	}
+	regexCache[pattern] = re
+	regexCacheMu.Unlock()
+	return re, nil
+}
 
 // Matches reports whether a transaction satisfies a single rule's conditions.
 func Matches(rule domain.Rule, txn domain.Transaction) bool {
@@ -145,7 +204,7 @@ func evalCondition(c domain.RuleCondition, txn domain.Transaction) bool {
 				return true
 			}
 		case "regex":
-			re, err := regexp.Compile("(?i)" + c.Value)
+			re, err := getCompiledRegex(c.Value)
 			if err != nil {
 				return false
 			}

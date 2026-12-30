@@ -23,6 +23,7 @@ const (
 	defaultFREDBaseURL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 	marketCacheKey     = "mortgage_market_rates_v1"
 	marketCacheTTL     = 12 * time.Hour
+	forceRefreshMinGap = 5 * time.Minute
 	maxCSVBytes        = 512 * 1024
 )
 
@@ -61,11 +62,13 @@ type MarketRates struct {
 
 // Service fetches/caches benchmark mortgage rates and persists per-account loan profiles.
 type Service struct {
-	store   store.Store
-	client  *http.Client
-	baseURL string
-	logger  *slog.Logger
-	mu      sync.Mutex
+	store           store.Store
+	client          *http.Client
+	baseURL         string
+	logger          *slog.Logger
+	forceRefreshGap time.Duration
+	mu              sync.Mutex
+	fetching        bool
 }
 
 // NewService constructs a mortgage market and evaluation service.
@@ -75,8 +78,9 @@ func NewService(st store.Store, logger *slog.Logger) *Service {
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
-		baseURL: defaultFREDBaseURL,
-		logger:  logger,
+		baseURL:         defaultFREDBaseURL,
+		logger:          logger,
+		forceRefreshGap: forceRefreshMinGap,
 	}
 }
 
@@ -99,20 +103,40 @@ func (s *Service) SetHTTPClient(c *http.Client) {
 }
 
 // GetMarketRates returns cached Freddie Mac PMMS 30Y/15Y and 10Y Treasury rates,
-// refreshing from FRED when the 12-hour cache has expired or forceRefresh is true.
+// refreshing from FRED when the 12-hour cache has expired or forceRefresh is true (respecting a 5-min cooldown).
+// Network I/O runs without holding s.mu to prevent blocking concurrent readers.
 func (s *Service) GetMarketRates(ctx context.Context, forceRefresh bool) (*MarketRates, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	cached := s.loadCachedRates(ctx)
-	if !forceRefresh && cached != nil {
-		if t, err := time.Parse(time.RFC3339, cached.FetchedAt); err == nil && time.Since(t) < marketCacheTTL {
-			cp := *cached
-			cp.Stale = false
-			cp.Warning = ""
-			return &cp, nil
+	if cached != nil {
+		if t, err := time.Parse(time.RFC3339, cached.FetchedAt); err == nil {
+			age := time.Since(t)
+			if (!forceRefresh && age < marketCacheTTL) || (forceRefresh && age < s.forceRefreshGap) {
+				cp := *cached
+				cp.Stale = false
+				cp.Warning = ""
+				return &cp, nil
+			}
 		}
 	}
+
+	s.mu.Lock()
+	if s.fetching {
+		s.mu.Unlock()
+		if cached != nil {
+			cp := *cached
+			cp.Stale = false
+			return &cp, nil
+		}
+		return nil, errors.New("market rate refresh already in progress")
+	}
+	s.fetching = true
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.fetching = false
+		s.mu.Unlock()
+	}()
 
 	fresh, err := s.fetchMarketRates(ctx)
 	if err != nil {

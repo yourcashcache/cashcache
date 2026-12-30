@@ -46,7 +46,30 @@ export function scrollableLegend(ct: ChartTheme) {
 }
 
 /**
- * Theme-aware tooltip that stays confined inside the chart container on mobile.
+ * Escapes HTML special characters for defense-in-depth inside any HTML formatter.
+ */
+export function escapeHTML(s: string): string {
+  return String(s).replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      case "'":
+        return '&#39;';
+      default:
+        return ch;
+    }
+  });
+}
+
+/**
+ * Theme-aware tooltip that renders via canvas richText (eliminating innerHTML XSS sinks)
+ * and stays confined inside the chart container on mobile.
  */
 export function chartTooltip(
   ct: ChartTheme,
@@ -55,6 +78,7 @@ export function chartTooltip(
 ) {
   return {
     trigger,
+    renderMode: 'richText' as const,
     confine: true,
     backgroundColor: ct.tooltipBg,
     borderColor: ct.tooltipBorder,

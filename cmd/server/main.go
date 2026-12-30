@@ -56,6 +56,7 @@ func main() {
 	}
 
 	cipher, err := crypto.NewCipher(cfg.EncryptionKey)
+	clear(cfg.EncryptionKey)
 	if err != nil {
 		logger.Error("failed initializing encryption cipher", "error", err)
 		os.Exit(1)
@@ -118,53 +119,11 @@ func main() {
 		plaidClient := plaid.NewClient(cfg.PlaidClientID, cfg.PlaidSecret, cfg.PlaidEnv, cfg.PlaidRedirectURI)
 		plaidClient.WebhookURL = cfg.PlaidWebhookURL
 		syncSvc := syncsvc.NewService(st, cipher, sfinClient, plaidClient, logger)
-	iconSvc := icons.NewService(st, logger)
-	syncSvc.SetIconService(iconSvc)
-	pushSvc := push.NewService(st, cipher, cfg.VAPIDSubject, logger)
-	syncSvc.SetPushService(pushSvc)
+		iconSvc := icons.NewService(st, logger)
+		syncSvc.SetIconService(iconSvc)
+		pushSvc := push.NewService(st, cipher, cfg.VAPIDSubject, logger)
+		syncSvc.SetPushService(pushSvc)
 
-	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(5 * time.Second):
-		}
-		pCount := syncSvc.RefreshPlaidConnectionIcons(ctx, false)
-		dCount := iconSvc.BackfillAndRefresh(ctx, false)
-		if pCount+dCount > 0 {
-			logger.Info("refreshed institution icons", "plaid", pCount, "domain", dCount)
-		}
-		ticker := time.NewTicker(24 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				syncSvc.RefreshPlaidConnectionIcons(ctx, false)
-				iconSvc.BackfillAndRefresh(ctx, false)
-			}
-		}
-	}()
-
-	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(30 * time.Second):
-		}
-		pushSvc.RunScheduledChecks(ctx)
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				pushSvc.RunScheduledChecks(ctx)
-			}
-		}
-	}()
 		run, err := syncSvc.SyncConnectionWithOptions(ctx, targetConnID, *syncFullHistory)
 		if err != nil {
 			logger.Error("one-shot connection sync failed", "connection_id", targetConnID, "error", err)
@@ -304,8 +263,27 @@ func main() {
 		}()
 	}
 
+	// Periodically prune expired sessions from the database.
+	go func() {
+		_ = st.DeleteExpiredSessions(ctx, domain.NowUTC())
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := st.DeleteExpiredSessions(ctx, domain.NowUTC()); err != nil {
+					logger.Warn("expired session cleanup error", "error", err)
+				}
+			}
+		}
+	}()
+
 	authSvc := auth.NewService(st, cfg.CookieSecure, cfg.AuthTrustedHeader)
 	authSvc.SetCipher(cipher)
+	authSvc.SetTrustedProxies(cfg.TrustedProxyCIDRs, cfg.TrustedProxyExplicit)
+	authSvc.SetWebAuthnConfig(cfg.WebAuthnRPID, cfg.WebAuthnAllowedOrigins)
 	rentcastClient := rentcast.NewClient(cfg.RentCastAPIKey)
 	if rentcastClient.IsConfigured() {
 		go func() {
@@ -325,6 +303,8 @@ func main() {
 	apiSrv := api.NewServer(st, authSvc, syncSvc, logger, distFS, api.ServerOptions{
 		Cipher:             cipher,
 		DataDir:            cfg.DataDir,
+		CookieSecure:       cfg.CookieSecure,
+		TrustedProxyCIDRs:  cfg.TrustedProxyCIDRs,
 		PlaidWebhookSecret: cfg.PlaidWebhookSecret,
 		RentCast:           rentcastClient,
 		Push:               pushSvc,
@@ -398,25 +378,117 @@ func rotateMasterKEK(ctx context.Context, st store.Store, oldMaster, newMaster *
 	if err != nil {
 		return 0, fmt.Errorf("list users: %w", err)
 	}
-	rotated := 0
+	var plan store.KEKRotationPlan
+	userByID := make(map[string]domain.User, len(users))
+	rewrappedDEKByUser := make(map[string]string, len(users))
+
 	for _, u := range users {
+		userByID[u.ID] = u
 		if u.EncryptedDEK == nil || *u.EncryptedDEK == "" {
 			continue
 		}
 		rewrapped, err := crypto.RewrapUserDEK(oldMaster, newMaster, u.ID, *u.EncryptedDEK)
 		if err != nil {
-			return rotated, fmt.Errorf("rewrap DEK for user %q: %w", u.Username, err)
+			return 0, fmt.Errorf("rewrap DEK for user %q: %w", u.Username, err)
 		}
 		nextVer := u.DEKVersion + 1
 		if nextVer <= 1 {
 			nextVer = 2
 		}
-		if err := st.UpdateUserDEK(ctx, u.ID, rewrapped, nextVer); err != nil {
-			return rotated, fmt.Errorf("persist rotated DEK for user %q: %w", u.Username, err)
+		rewrappedDEKByUser[u.ID] = rewrapped
+		upd := store.KEKRotationUserUpdate{
+			UserID:       u.ID,
+			EncryptedDEK: rewrapped,
+			DEKVersion:   nextVer,
 		}
-		rotated++
+		// Migrate any legacy non-envelope TOTP ciphertext under the user's DEK.
+		if u.TOTPSecretEncrypted != nil && *u.TOTPSecretEncrypted != "" && !strings.HasPrefix(*u.TOTPSecretEncrypted, crypto.EnvelopePrefix) {
+			plain, err := oldMaster.Decrypt(*u.TOTPSecretEncrypted)
+			if err != nil {
+				return 0, fmt.Errorf("decrypt legacy TOTP for user %q: %w", u.Username, err)
+			}
+			enc, err := crypto.EncryptForUser(newMaster, u.ID, rewrapped, crypto.PurposeTOTP, u.ID, plain)
+			if err != nil {
+				return 0, fmt.Errorf("re-encrypt legacy TOTP for user %q: %w", u.Username, err)
+			}
+			upd.TOTPSecretEncrypted = &enc
+		}
+		plan.Users = append(plan.Users, upd)
 	}
-	return rotated, nil
+
+	// Migrate any legacy non-envelope provider connection credentials.
+	conns, err := st.ListConnections(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list connections: %w", err)
+	}
+	for _, c := range conns {
+		if c.EncryptedCredentials == "" || strings.HasPrefix(c.EncryptedCredentials, crypto.EnvelopePrefix) {
+			continue
+		}
+		plain, err := oldMaster.DecryptSystem("provider-credentials", c.ID, c.EncryptedCredentials)
+		if err != nil {
+			return 0, fmt.Errorf("decrypt legacy credentials for connection %s: %w", c.ID, err)
+		}
+		var newEnc string
+		if c.OwnerUserID != nil && rewrappedDEKByUser[*c.OwnerUserID] != "" {
+			newEnc, err = crypto.EncryptForUser(newMaster, *c.OwnerUserID, rewrappedDEKByUser[*c.OwnerUserID], crypto.PurposeProviderCredentials, c.ID, plain)
+		} else {
+			newEnc, err = newMaster.EncryptSystem("provider-credentials", c.ID, plain)
+		}
+		if err != nil {
+			return 0, fmt.Errorf("re-encrypt legacy credentials for connection %s: %w", c.ID, err)
+		}
+		plan.Connections = append(plan.Connections, store.KEKRotationConnectionUpdate{
+			ConnectionID:         c.ID,
+			EncryptedCredentials: newEnc,
+		})
+	}
+
+	// Re-encrypt VAPID keys under the new system subkey.
+	if rawVAPID, err := st.GetAppSetting(ctx, "vapid_keys"); err == nil && strings.TrimSpace(rawVAPID) != "" {
+		rotatedVAPID, err := push.ReencryptVAPIDSetting(oldMaster, newMaster, rawVAPID)
+		if err != nil {
+			return 0, fmt.Errorf("rotate vapid_keys: %w", err)
+		}
+		plan.VAPIDJSON = &rotatedVAPID
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return 0, fmt.Errorf("load vapid_keys: %w", err)
+	}
+
+	// Re-encrypt all Web Push subscription keys under the new system subkey.
+	subs, err := st.ListAllPushSubscriptions(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list push subscriptions: %w", err)
+	}
+	for _, sub := range subs {
+		recID := push.PushRecordID(sub.UserID, sub.Endpoint)
+		p256dh, err := oldMaster.DecryptSystem("push-p256dh", recID, sub.P256DHEncrypted)
+		if err != nil {
+			return 0, fmt.Errorf("decrypt push p256dh for %s: %w", sub.ID, err)
+		}
+		authSecret, err := oldMaster.DecryptSystem("push-auth", recID, sub.AuthEncrypted)
+		if err != nil {
+			return 0, fmt.Errorf("decrypt push auth for %s: %w", sub.ID, err)
+		}
+		newP256, err := newMaster.EncryptSystem("push-p256dh", recID, p256dh)
+		if err != nil {
+			return 0, fmt.Errorf("re-encrypt push p256dh for %s: %w", sub.ID, err)
+		}
+		newAuth, err := newMaster.EncryptSystem("push-auth", recID, authSecret)
+		if err != nil {
+			return 0, fmt.Errorf("re-encrypt push auth for %s: %w", sub.ID, err)
+		}
+		plan.PushSubs = append(plan.PushSubs, store.KEKRotationPushUpdate{
+			ID:              sub.ID,
+			P256DHEncrypted: newP256,
+			AuthEncrypted:   newAuth,
+		})
+	}
+
+	if err := st.ApplyKEKRotation(ctx, plan); err != nil {
+		return 0, fmt.Errorf("commit KEK rotation: %w", err)
+	}
+	return len(plan.Users), nil
 }
 
 func runHealthcheck() int {

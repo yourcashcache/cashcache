@@ -18,6 +18,7 @@ const totpPeriodSeconds = 30
 // GenerateTOTPSecret generates a random 20-byte Base32 secret and otpauth:// URI for authenticator apps.
 func GenerateTOTPSecret(username string) (secretB32, otpauthURI string, err error) {
 	raw := make([]byte, 20)
+	defer clear(raw)
 	if _, err := rand.Read(raw); err != nil {
 		return "", "", fmt.Errorf("generate totp secret: %w", err)
 	}
@@ -38,6 +39,10 @@ func ComputeTOTP(secretB32 string, counter uint64) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("decode totp secret: %w", err)
 	}
+	defer clear(key)
+	if len(key) < 20 {
+		return "", fmt.Errorf("totp secret too short: got %d bytes, need at least 20", len(key))
+	}
 	var buf [8]byte
 	binary.BigEndian.PutUint64(buf[:], counter)
 	mac := hmac.New(sha1.New, key)
@@ -53,24 +58,32 @@ func ComputeTOTP(secretB32 string, counter uint64) (string, error) {
 	return fmt.Sprintf("%06d", otp), nil
 }
 
-// VerifyTOTP validates a 6-digit code allowing ±1 30-second step for clock skew.
-func VerifyTOTP(secretB32, code string, now time.Time) bool {
+// VerifyTOTPStep validates a 6-digit code allowing ±1 30-second step for clock skew
+// and returns the matched counter step for RFC 6238 replay protection.
+func VerifyTOTPStep(secretB32, code string, now time.Time) (int64, bool) {
 	code = strings.TrimSpace(strings.ReplaceAll(code, " ", ""))
 	if len(code) != 6 {
-		return false
+		return 0, false
 	}
 	step := uint64(now.UTC().Unix() / totpPeriodSeconds)
 	for delta := int64(-1); delta <= 1; delta++ {
 		if delta < 0 && step == 0 {
 			continue
 		}
-		candidate, err := ComputeTOTP(secretB32, uint64(int64(step)+delta))
+		target := uint64(int64(step) + delta)
+		candidate, err := ComputeTOTP(secretB32, target)
 		if err != nil {
-			return false
+			return 0, false
 		}
 		if subtle.ConstantTimeCompare([]byte(candidate), []byte(code)) == 1 {
-			return true
+			return int64(target), true
 		}
 	}
-	return false
+	return 0, false
+}
+
+// VerifyTOTP validates a 6-digit code allowing ±1 30-second step for clock skew.
+func VerifyTOTP(secretB32, code string, now time.Time) bool {
+	_, ok := VerifyTOTPStep(secretB32, code, now)
+	return ok
 }

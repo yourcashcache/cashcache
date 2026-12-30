@@ -37,6 +37,13 @@ func (s *Server) handleCreateTag(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name is required")
 		return
 	}
+	req.Color = strings.TrimSpace(req.Color)
+	if req.Color == "" {
+		req.Color = "#64748b"
+	} else if !domain.ValidateHexColor(req.Color) {
+		writeError(w, http.StatusBadRequest, "color must be a valid #RRGGBB hex code")
+		return
+	}
 	tag := &domain.Tag{Name: req.Name, Color: req.Color}
 	if err := s.store.CreateTag(r.Context(), tag); err != nil {
 		if errors.Is(err, store.ErrConflict) {
@@ -77,7 +84,14 @@ func (s *Server) handleReplaceSplits(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "transaction not found")
 			return
 		}
-		writeError(w, http.StatusBadRequest, err.Error())
+		if s.logger != nil {
+			s.logger.Warn("failed replacing transaction splits", "transaction_id", txnID, "error", err)
+		}
+		if strings.Contains(err.Error(), "sum of splits") || strings.Contains(err.Error(), "at least 2") {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to update transaction splits")
 		return
 	}
 	updated, err := s.store.GetTransaction(r.Context(), txnID)
@@ -137,6 +151,10 @@ func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and at least one condition are required")
 		return
 	}
+	if err := rules.ValidateRuleConditions(req.Conditions); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if req.Conditions.MatchMode == "" {
 		req.Conditions.MatchMode = "all"
 	}
@@ -188,6 +206,10 @@ func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 		existing.Priority = *req.Priority
 	}
 	if req.Conditions != nil {
+		if err := rules.ValidateRuleConditions(*req.Conditions); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		existing.Conditions = *req.Conditions
 	}
 	if req.Actions != nil {

@@ -63,6 +63,11 @@ func BuildHistory(
 		} else {
 			startTime = todayTime.AddDate(0, 0, -30)
 		}
+		// Cap maximum daily span to 15 years to prevent DoS from ancient snapshot dates.
+		maxStart := todayTime.AddDate(-15, 0, 0)
+		if startTime.Before(maxStart) {
+			startTime = maxStart
+		}
 		if todayTime.Sub(startTime) < 7*24*time.Hour {
 			startTime = todayTime.AddDate(0, 0, -7)
 		}

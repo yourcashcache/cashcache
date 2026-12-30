@@ -3,7 +3,7 @@
   import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { dollarsToCents, formatDateHeading, formatMoney, todayISO } from '../lib/format';
+  import { dollarsToCents, formatDateHeading, formatMoney, safeHexColor, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, Tag, Transaction } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -1095,7 +1095,7 @@
                         {/if}
                         {#each txn.tags ?? [] as tg}
                           <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
-                            <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style="background-color: {tg.color}"></span>#{tg.name}
+                            <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style:background-color={safeHexColor(tg.color)}></span>#{tg.name}
                           </span>
                         {/each}
                       </div>
@@ -1119,7 +1119,7 @@
                     >
                       <span
                         class="h-2 w-2 shrink-0 rounded-full"
-                        style="background-color: {txn.category_id ? (categoryColorByID.get(txn.category_id) ?? '#64748b') : '#f59e0b'}"
+                        style:background-color={safeHexColor(txn.category_id ? (categoryColorByID.get(txn.category_id) ?? '#64748b') : '#f59e0b')}
                       ></span>
                       <span class="truncate">{txn.category_name || 'Uncategorized'}</span>
                     </button>
@@ -1171,7 +1171,7 @@
                       {/if}
                       {#each txn.tags ?? [] as tg}
                         <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
-                          <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style="background-color: {tg.color}"></span>#{tg.name}
+                          <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style:background-color={safeHexColor(tg.color)}></span>#{tg.name}
                         </span>
                       {/each}
                     </div>
@@ -1195,7 +1195,7 @@
                   >
                     <span
                       class="h-2 w-2 shrink-0 rounded-full"
-                      style="background-color: {txn.category_id ? (categoryColorByID.get(txn.category_id) ?? '#64748b') : '#f59e0b'}"
+                      style:background-color={safeHexColor(txn.category_id ? (categoryColorByID.get(txn.category_id) ?? '#64748b') : '#f59e0b')}
                     ></span>
                     <span class="truncate">{txn.category_name || 'Uncategorized'}</span>
                   </button>
@@ -1264,7 +1264,7 @@
                       {/if}
                       {#each txn.tags ?? [] as tg}
                         <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
-                          <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style="background-color: {tg.color}"></span>#{tg.name}
+                          <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full" style:background-color={safeHexColor(tg.color)}></span>#{tg.name}
                         </span>
                       {/each}
                     </div>
@@ -1296,7 +1296,7 @@
                   >
                     <span
                       class="h-2 w-2 shrink-0 rounded-full"
-                      style="background-color: {txn.category_id ? (categoryColorByID.get(txn.category_id) ?? '#64748b') : '#f59e0b'}"
+                      style:background-color={safeHexColor(txn.category_id ? (categoryColorByID.get(txn.category_id) ?? '#64748b') : '#f59e0b')}
                     ></span>
                     <span class="truncate">{txn.category_name || 'Uncategorized'}</span>
                   </button>
@@ -1728,7 +1728,7 @@
           {#each tags as tg}
             <label class="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200">
               <input type="checkbox" checked={selectedTagIDs.includes(tg.id)} onchange={() => toggleTagID(tg.id)} />
-              <span class="h-2.5 w-2.5 rounded-full" style="background-color: {tg.color}"></span>
+              <span class="h-2.5 w-2.5 rounded-full" style:background-color={safeHexColor(tg.color)}></span>
               #{tg.name}
             </label>
           {/each}
@@ -1846,7 +1846,7 @@
                     ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
                     : 'border-slate-700 bg-slate-950/70 text-slate-200 hover:border-slate-600 hover:bg-slate-800'}"
                 >
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" style="background-color: {cat.color}"></span>
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" style:background-color={safeHexColor(cat.color)}></span>
                   <span class="truncate">{cat.name}</span>
                   {#if catTxn.category_id === cat.id}
                     <Check class="ml-auto h-4 w-4 shrink-0 text-emerald-400 sm:ml-0 sm:h-3 sm:w-3" />

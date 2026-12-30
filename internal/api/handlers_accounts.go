@@ -390,9 +390,21 @@ func (s *Server) handleRefreshAccountValuation(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	s.valRefreshMu.Lock()
+	if last, ok := s.valRefreshAt[id]; ok && time.Since(last) < 5*time.Minute {
+		s.valRefreshMu.Unlock()
+		writeError(w, http.StatusTooManyRequests, "please wait before refreshing this property valuation again")
+		return
+	}
+	s.valRefreshAt[id] = time.Now().UTC()
+	s.valRefreshMu.Unlock()
+
 	val, err := s.rentcast.GetValuation(r.Context(), *acc.PropertyAddress)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		if s.logger != nil {
+			s.logger.Warn("RentCast valuation refresh failed", "account_id", id, "error", err)
+		}
+		writeError(w, http.StatusBadGateway, "failed to refresh property valuation")
 		return
 	}
 	updated, err := s.store.RecordPropertyValuation(

@@ -39,16 +39,44 @@ import type {
 } from './types';
 
 export class ApiError extends Error {
+  status: number;
   totpRequired?: boolean;
-  constructor(message: string, totpRequired?: boolean) {
+  locked?: boolean;
+  stepUpRequired?: boolean;
+  constructor(message: string, status = 0, totpRequired?: boolean, locked?: boolean, stepUpRequired?: boolean) {
     super(message);
+    this.status = status;
     this.totpRequired = totpRequired;
+    this.locked = locked;
+    this.stepUpRequired = stepUpRequired;
   }
 }
 
+const MAX_CACHE_ENTRIES = 100;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 const getCache = new Map<string, { data: unknown; ts: number }>();
 const inFlightGets = new Map<string, Promise<unknown>>();
 let cacheEpoch = 0;
+
+let onUnauthorizedHandler: (() => void) | null = null;
+let onLockedHandler: (() => void) | null = null;
+
+export function setAuthHandlers(handlers: { onUnauthorized?: () => void; onLocked?: () => void }) {
+  onUnauthorizedHandler = handlers.onUnauthorized ?? null;
+  onLockedHandler = handlers.onLocked ?? null;
+}
+
+function isCredentialCheckPath(path: string): boolean {
+  return (
+    path.startsWith('/auth/login') ||
+    path.startsWith('/auth/setup') ||
+    path.startsWith('/auth/status') ||
+    path.startsWith('/auth/unlock-password') ||
+    path.startsWith('/auth/passkey/') ||
+    path.startsWith('/auth/password') ||
+    path.startsWith('/auth/totp/')
+  );
+}
 
 function isCacheableGet(path: string, method: string): boolean {
   if (method !== 'GET') return false;
@@ -59,7 +87,12 @@ function isCacheableGet(path: string, method: string): boolean {
 
 export function getCachedApi<T>(path: string): T | undefined {
   const hit = getCache.get(path);
-  return hit ? (hit.data as T) : undefined;
+  if (!hit) return undefined;
+  if (Date.now() - hit.ts > CACHE_TTL_MS) {
+    getCache.delete(path);
+    return undefined;
+  }
+  return hit.data as T;
 }
 
 export function invalidateApiCache(): void {
@@ -106,18 +139,38 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!res.ok) {
       let msg = `Request failed (${res.status})`;
       let totpRequired = false;
+      let locked = res.status === 423;
+      let stepUpRequired = false;
       try {
-        const data = (await res.json()) as { error?: string; totp_required?: boolean };
+        const data = (await res.json()) as {
+          error?: string;
+          totp_required?: boolean;
+          locked?: boolean;
+          step_up_required?: boolean;
+        };
         if (data.error) msg = data.error;
         if (data.totp_required) totpRequired = true;
+        if (data.locked) locked = true;
+        if (data.step_up_required) stepUpRequired = true;
       } catch {
         // ignore non-JSON errors
       }
-      throw new ApiError(msg, totpRequired);
+      if (res.status === 401 && !isCredentialCheckPath(path)) {
+        invalidateApiCache();
+        onUnauthorizedHandler?.();
+      } else if (res.status === 423 || locked) {
+        invalidateApiCache();
+        onLockedHandler?.();
+      }
+      throw new ApiError(msg, res.status, totpRequired, locked, stepUpRequired);
     }
     const data = (await res.json()) as T;
     if (cacheable) {
       if (cacheEpoch === startEpoch) {
+        if (getCache.size >= MAX_CACHE_ENTRIES) {
+          const oldestKey = getCache.keys().next().value;
+          if (oldestKey !== undefined) getCache.delete(oldestKey);
+        }
         getCache.set(path, { data, ts: Date.now() });
       }
     } else if (method !== 'GET') {
@@ -147,16 +200,19 @@ export const api = {
       body: JSON.stringify({ username, password, totp_code })
     }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  lockSession: () => request<{ locked: boolean }>('/auth/lock', { method: 'POST' }),
+  revokeOtherSessions: () =>
+    request<{ ok: boolean }>('/auth/sessions/revoke-others', { method: 'POST' }),
   changePassword: (current_password: string, new_password: string) =>
     request<{ ok: boolean }>('/auth/password', {
       method: 'POST',
       body: JSON.stringify({ current_password, new_password })
     }),
   setupTOTP: () => request<TOTPSetupResponse>('/auth/totp/setup', { method: 'POST' }),
-  enableTOTP: (secret: string, code: string) =>
+  enableTOTP: (password: string, code: string) =>
     request<{ totp_enabled: boolean }>('/auth/totp/enable', {
       method: 'POST',
-      body: JSON.stringify({ secret, code })
+      body: JSON.stringify({ password, code })
     }),
   disableTOTP: (password: string, code: string) =>
     request<{ totp_enabled: boolean }>('/auth/totp/disable', {
@@ -244,7 +300,8 @@ export const api = {
   listUsers: () => request<{ users: User[] }>('/users'),
   createUser: (username: string, password: string, role: string) =>
     request<User>('/users', { method: 'POST', body: JSON.stringify({ username, password, role }) }),
-  deleteUser: (id: string) => request<{ ok: boolean }>(`/users/${id}`, { method: 'DELETE' }),
+  deleteUser: (id: string) =>
+    request<{ ok: boolean }>(`/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   listBackups: () => request<BackupsResponse>('/system/backups'),
   createBackup: () => request<BackupInfo>('/system/backups', { method: 'POST' }),
@@ -270,7 +327,7 @@ export const api = {
     include_in_budget: boolean;
   }) => request<Account>('/accounts', { method: 'POST', body: JSON.stringify(body) }),
   updateAccount: (id: string, body: Record<string, unknown>) =>
-    request<Account>(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    request<Account>(`/accounts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   refreshAccountValuation: (id: string) =>
     request<{
       account: Account;
@@ -280,13 +337,14 @@ export const api = {
         price_high_cents?: number;
         evaluated_at: string;
       };
-    }>(`/accounts/${id}/valuation/refresh`, { method: 'POST' }),
+    }>(`/accounts/${encodeURIComponent(id)}/valuation/refresh`, { method: 'POST' }),
   updateBalance: (id: string, balance_cents: number, snapshot_date: string) =>
-    request(`/accounts/${id}/balance`, {
+    request(`/accounts/${encodeURIComponent(id)}/balance`, {
       method: 'POST',
       body: JSON.stringify({ balance_cents, snapshot_date })
     }),
-  deleteAccount: (id: string) => request<{ ok: boolean }>(`/accounts/${id}`, { method: 'DELETE' }),
+  deleteAccount: (id: string) =>
+    request<{ ok: boolean }>(`/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   listCategories: () => request<{ groups: CategoryGroup[] }>('/categories'),
 
@@ -308,11 +366,11 @@ export const api = {
   }) => request<Transaction>('/transactions', { method: 'POST', body: JSON.stringify(body) }),
   updateTransaction: (id: string, body: Record<string, unknown>) =>
     request<Transaction & { similar_updated?: number; rule_created?: boolean }>(
-      `/transactions/${id}`,
+      `/transactions/${encodeURIComponent(id)}`,
       { method: 'PATCH', body: JSON.stringify(body) }
     ),
   deleteTransaction: (id: string) =>
-    request<{ ok: boolean }>(`/transactions/${id}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   bulkUpdateTransactions: (body: {
     ids: string[];
     category_id?: string | null;
@@ -368,11 +426,11 @@ export const api = {
   createRecurring: (body: Record<string, unknown>) =>
     request<RecurringRule>('/recurring', { method: 'POST', body: JSON.stringify(body) }),
   deleteRecurring: (id: string) =>
-    request<{ ok: boolean }>(`/recurring/${id}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/recurring/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   skipRecurring: (id: string, due_date: string) =>
-    request(`/recurring/${id}/skip`, { method: 'POST', body: JSON.stringify({ due_date }) }),
+    request(`/recurring/${encodeURIComponent(id)}/skip`, { method: 'POST', body: JSON.stringify({ due_date }) }),
   postRecurring: (id: string, due_date: string) =>
-    request(`/recurring/${id}/post`, { method: 'POST', body: JSON.stringify({ due_date }) }),
+    request(`/recurring/${encodeURIComponent(id)}/post`, { method: 'POST', body: JSON.stringify({ due_date }) }),
   projections: (days = 90) => request<ProjectionSummary>(`/projections?days=${days}`),
 
   listConnections: () => request<ConnectionsResponse>('/connections'),
@@ -392,11 +450,11 @@ export const api = {
       body: JSON.stringify({ public_token, institution_name })
     }),
   syncConnection: (id: string, fullHistory = false) =>
-    request<SyncRun>(`/connections/${id}/sync${fullHistory ? '?full_history=true' : ''}`, {
+    request<SyncRun>(`/connections/${encodeURIComponent(id)}/sync${fullHistory ? '?full_history=true' : ''}`, {
       method: 'POST'
     }),
   listSyncRuns: (id: string) =>
-    request<{ runs: SyncRun[] }>(`/connections/${id}/runs`),
+    request<{ runs: SyncRun[] }>(`/connections/${encodeURIComponent(id)}/runs`),
   updateConnection: (
     id: string,
     body: { sync_enabled: boolean; delete_data?: boolean; sync_now?: boolean }
@@ -406,9 +464,9 @@ export const api = {
       deleted_accounts: number;
       sync_run?: SyncRun | null;
       sync_error?: string;
-    }>(`/connections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    }>(`/connections/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   purgeConnectionData: (id: string) =>
-    request<{ ok: boolean; deleted_accounts: number }>(`/connections/${id}/purge-data`, {
+    request<{ ok: boolean; deleted_accounts: number }>(`/connections/${encodeURIComponent(id)}/purge-data`, {
       method: 'POST'
     }),
   deleteConnection: (id: string, opts: { deleteData?: boolean; revokeProvider?: boolean } = {}) => {
@@ -421,7 +479,7 @@ export const api = {
       deleted_data?: boolean;
       deleted_accounts?: number;
       provider_revoked?: boolean;
-    }>(`/connections/${id}${suffix}`, { method: 'DELETE' });
+    }>(`/connections/${encodeURIComponent(id)}${suffix}`, { method: 'DELETE' });
   },
 
   getBudgets: (month: string) =>
@@ -437,8 +495,9 @@ export const api = {
   createGoal: (body: Record<string, unknown>) =>
     request<Goal>('/goals', { method: 'POST', body: JSON.stringify(body) }),
   updateGoal: (id: string, body: Record<string, unknown>) =>
-    request<Goal>(`/goals/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  deleteGoal: (id: string) => request<{ ok: boolean }>(`/goals/${id}`, { method: 'DELETE' }),
+    request<Goal>(`/goals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteGoal: (id: string) =>
+    request<{ ok: boolean }>(`/goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   upsertBudget: (
     category_id: string,
     month: string,
@@ -449,7 +508,10 @@ export const api = {
       notes?: string;
     }
   ) =>
-    request(`/budgets/${category_id}/${month}`, { method: 'PUT', body: JSON.stringify(body) }),
+    request(`/budgets/${encodeURIComponent(category_id)}/${encodeURIComponent(month)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }),
   createCategory: (body: {
     group_id: string;
     name: string;
@@ -459,20 +521,21 @@ export const api = {
     rollover_cap_cents?: number | null;
   }) => request<Category>('/categories', { method: 'POST', body: JSON.stringify(body) }),
   updateCategory: (id: string, body: Record<string, unknown>) =>
-    request<Category>(`/categories/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    request<Category>(`/categories/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
   listTags: () => request<{ tags: Tag[] }>('/tags'),
   createTag: (name: string, color: string) =>
     request<Tag>('/tags', { method: 'POST', body: JSON.stringify({ name, color }) }),
-  deleteTag: (id: string) => request<{ ok: boolean }>(`/tags/${id}`, { method: 'DELETE' }),
+  deleteTag: (id: string) =>
+    request<{ ok: boolean }>(`/tags/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   replaceSplits: (txnID: string, splits: TransactionSplit[]) =>
-    request<Transaction>(`/transactions/${txnID}/splits`, {
+    request<Transaction>(`/transactions/${encodeURIComponent(txnID)}/splits`, {
       method: 'PUT',
       body: JSON.stringify({ splits })
     }),
   replaceTransactionTags: (txnID: string, tag_ids: string[]) =>
-    request<Transaction>(`/transactions/${txnID}/tags`, {
+    request<Transaction>(`/transactions/${encodeURIComponent(txnID)}/tags`, {
       method: 'PUT',
       body: JSON.stringify({ tag_ids })
     }),
@@ -481,8 +544,9 @@ export const api = {
   createRule: (body: Record<string, unknown>) =>
     request<Rule>('/rules', { method: 'POST', body: JSON.stringify(body) }),
   updateRule: (id: string, body: Record<string, unknown>) =>
-    request<Rule>(`/rules/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  deleteRule: (id: string) => request<{ ok: boolean }>(`/rules/${id}`, { method: 'DELETE' }),
+    request<Rule>(`/rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteRule: (id: string) =>
+    request<{ ok: boolean }>(`/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   applyRules: (body: { rule_id?: string; dry_run: boolean; overwrite_existing?: boolean }) =>
     request<RuleApplyResult>('/rules/apply', { method: 'POST', body: JSON.stringify(body) }),
 
@@ -510,9 +574,9 @@ export const api = {
   createHolding: (body: Record<string, unknown>) =>
     request('/investments/holdings', { method: 'POST', body: JSON.stringify(body) }),
   deleteHolding: (id: string) =>
-    request<{ ok: boolean }>(`/investments/holdings/${id}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/investments/holdings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateSecurity: (id: string, body: { asset_class?: string; security_type?: string }) =>
-    request<{ ok: boolean }>(`/investments/securities/${id}`, {
+    request<{ ok: boolean }>(`/investments/securities/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(body)
     }),

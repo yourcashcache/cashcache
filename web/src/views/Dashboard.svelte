@@ -12,7 +12,7 @@
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { formatMoney, formatMoneyParts } from '../lib/format';
+  import { formatMoney, formatMoneyParts, safeHexColor } from '../lib/format';
   import type {
     CategoryGroup,
     DashboardSummary,
@@ -739,7 +739,7 @@
                     ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
                     : 'border-slate-700 bg-slate-950/70 text-slate-200 hover:border-slate-600 hover:bg-slate-800'}"
                 >
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" style="background-color: {cat.color}"></span>
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2" style:background-color={safeHexColor(cat.color)}></span>
                   <span class="truncate">{cat.name}</span>
                   {#if catTxn.category_id === cat.id}
                     <Check class="ml-auto h-4 w-4 shrink-0 text-emerald-400 sm:ml-0 sm:h-3 sm:w-3" />

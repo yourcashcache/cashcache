@@ -12,16 +12,19 @@ declare const self: ServiceWorkerGlobalScope & {
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
-// Cache downloaded institution icons offline (served by our own backend)
+// Cache downloaded institution icons offline (same-origin only; cleared on logout)
 registerRoute(
-  ({ url }) => url.pathname.startsWith('/api/v1/icons/'),
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/api/v1/icons/'),
   new StaleWhileRevalidate({
     cacheName: 'money-institution-icons'
   })
 );
 
 // Never cache authenticated API data calls
-registerRoute(({ url }) => url.pathname.startsWith('/api/'), new NetworkOnly());
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/api/'),
+  new NetworkOnly()
+);
 
 // SPA navigation fallback for all non-API routes
 registerRoute(
@@ -83,21 +86,35 @@ self.addEventListener('push', (event: PushEvent) => {
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close();
   const rawUrl = (event.notification.data?.url as string | undefined) || '/';
-  const resolved = new URL(rawUrl, self.location.origin);
-  const relativePath = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  let relativePath = '/';
+  try {
+    const resolved = new URL(rawUrl, self.location.origin);
+    if (resolved.origin === self.location.origin) {
+      relativePath = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    }
+  } catch {
+    relativePath = '/';
+  }
+  const safeTarget = new URL(relativePath, self.location.origin).href;
 
   event.waitUntil(
     (async () => {
       const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of clientsList) {
-        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+        let sameOrigin = false;
+        try {
+          sameOrigin = new URL(client.url).origin === self.location.origin;
+        } catch {
+          sameOrigin = false;
+        }
+        if (sameOrigin && 'focus' in client) {
           await client.focus();
           client.postMessage({ type: 'NAVIGATE', url: relativePath });
           return;
         }
       }
       if (self.clients.openWindow) {
-        await self.clients.openWindow(resolved.href);
+        await self.clients.openWindow(safeTarget);
       }
     })()
   );

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"money/internal/netguard"
 	"money/internal/store/sqlite"
 )
 
@@ -70,12 +71,12 @@ func TestNormalizeDomainAndInferBrand(t *testing.T) {
 }
 
 func TestBlockedIPs(t *testing.T) {
-	for _, s := range []string{"127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "::1"} {
-		if !isBlockedIP(net.ParseIP(s)) {
+	for _, s := range []string{"127.0.0.1", "10.0.0.5", "100.64.0.1", "192.168.1.1", "169.254.169.254", "::1"} {
+		if !netguard.IsBlockedIP(net.ParseIP(s)) {
 			t.Errorf("expected IP %s to be blocked", s)
 		}
 	}
-	if isBlockedIP(net.ParseIP("93.184.216.34")) {
+	if netguard.IsBlockedIP(net.ParseIP("93.184.216.34")) {
 		t.Errorf("public IP should not be blocked")
 	}
 }

@@ -35,6 +35,7 @@ function loadPlaidScript(): Promise<void> {
     const script = document.createElement('script');
     script.src = PLAID_SCRIPT_SRC;
     script.async = true;
+    script.referrerPolicy = 'no-referrer';
     script.onload = () => resolve();
     script.onerror = () => {
       scriptPromise = null;

@@ -14,19 +14,29 @@ import (
 	"time"
 
 	"money/internal/crypto"
+	"money/internal/netguard"
 	"money/internal/providers"
 )
 
+const maxSimpleFINResponseBytes = 32 << 20 // 32 MiB
+
 // Client talks to the SimpleFIN Bridge protocol.
 type Client struct {
-	HTTPClient *http.Client
+	HTTPClient        *http.Client
+	allowInsecureHTTP bool
 }
 
-// NewClient constructs a SimpleFIN client with sensible HTTP timeouts.
+// NewClient constructs an SSRF-protected SimpleFIN client with sensible HTTP timeouts.
 func NewClient() *Client {
 	return &Client{
-		HTTPClient: &http.Client{Timeout: 45 * time.Second},
+		HTTPClient: netguard.NewSafeHTTPClient(45*time.Second, 0, false),
 	}
+}
+
+// EnableInsecureTestMode disables HTTPS/private-IP checks for local httptest servers only.
+func (c *Client) EnableInsecureTestMode() {
+	c.allowInsecureHTTP = true
+	c.HTTPClient = &http.Client{Timeout: 45 * time.Second}
 }
 
 func (c *Client) Type() string { return "simplefin" }
@@ -35,7 +45,18 @@ func (c *Client) httpClient() *http.Client {
 	if c != nil && c.HTTPClient != nil {
 		return c.HTTPClient
 	}
-	return &http.Client{Timeout: 45 * time.Second}
+	return netguard.NewSafeHTTPClient(45*time.Second, 0, false)
+}
+
+func (c *Client) validateURL(raw string) (*url.URL, error) {
+	if c != nil && c.allowInsecureHTTP {
+		parsed, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+			return nil, errors.New("invalid HTTP(S) URL")
+		}
+		return parsed, nil
+	}
+	return netguard.ValidateHTTPSURL(raw, false)
 }
 
 // ClaimSetupToken decodes a base64 SimpleFIN setup token and exchanges it once for a permanent Access URL.
@@ -59,9 +80,8 @@ func (c *Client) ClaimSetupToken(ctx context.Context, setupToken string) (crypto
 	}
 
 	claimURL := strings.TrimSpace(string(decoded))
-	parsed, err := url.Parse(claimURL)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return "", errors.New("setup token does not contain a valid HTTP(S) claim URL")
+	if _, err := c.validateURL(claimURL); err != nil {
+		return "", errors.New("setup token does not contain a valid HTTPS public claim URL")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, claimURL, nil)
@@ -87,9 +107,8 @@ func (c *Client) ClaimSetupToken(ctx context.Context, setupToken string) (crypto
 		return "", errors.New("failed reading SimpleFIN claim response")
 	}
 	accessURL := strings.TrimSpace(string(body))
-	accessParsed, err := url.Parse(accessURL)
-	if err != nil || (accessParsed.Scheme != "https" && accessParsed.Scheme != "http") || accessParsed.Host == "" {
-		return "", errors.New("SimpleFIN returned an invalid access URL")
+	if _, err := c.validateURL(accessURL); err != nil {
+		return "", errors.New("SimpleFIN returned an invalid or disallowed access URL")
 	}
 	return crypto.RedactedString(accessURL), nil
 }
@@ -140,9 +159,9 @@ type holdingPayload struct {
 // Sync fetches accounts, transactions (rolling 60d window, or 90d on initial sync), and optional holdings.
 func (c *Client) Sync(ctx context.Context, accessURL string, cursor string) (*providers.SyncBatch, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(accessURL), "/")
-	parsed, err := url.Parse(trimmed)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return nil, errors.New("invalid SimpleFIN access URL")
+	parsed, err := c.validateURL(trimmed)
+	if err != nil {
+		return nil, errors.New("invalid or disallowed SimpleFIN access URL")
 	}
 
 	windowDays := 60
@@ -185,7 +204,7 @@ func (c *Client) Sync(ctx context.Context, accessURL string, cursor string) (*pr
 	}
 
 	var payload accountSetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxSimpleFINResponseBytes)).Decode(&payload); err != nil {
 		return nil, errors.New("failed decoding SimpleFIN accounts response")
 	}
 

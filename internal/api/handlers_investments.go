@@ -228,7 +228,17 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "cost_basis_cents cannot be negative")
 		return
 	}
+	if _, err := s.store.GetAccount(r.Context(), req.AccountID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "account not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to verify account")
+		return
+	}
 
+	s.costBasisMu.Lock()
+	defer s.costBasisMu.Unlock()
 	overrides := make(map[string]int64)
 	if rawOv, err := s.store.GetAppSetting(r.Context(), costBasisOverridesKey); err == nil && rawOv != "" {
 		_ = json.Unmarshal([]byte(rawOv), &overrides)
@@ -237,6 +247,10 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 	if req.CostBasisCents == nil || *req.CostBasisCents == 0 {
 		delete(overrides, key)
 	} else {
+		if _, exists := overrides[key]; !exists && len(overrides) >= 500 {
+			writeError(w, http.StatusConflict, "cost basis override limit reached")
+			return
+		}
 		overrides[key] = *req.CostBasisCents
 	}
 	raw, err := json.Marshal(overrides)
@@ -738,6 +752,13 @@ func (s *Server) handleCreateInvestmentTxn(w http.ResponseWriter, r *http.Reques
 	}
 	if req.Subtype == "" {
 		req.Subtype = "dividend"
+	}
+	switch strings.ToLower(req.Subtype) {
+	case "buy", "sell", "dividend", "interest", "fee", "tax", "transfer", "split", "other":
+		req.Subtype = strings.ToLower(req.Subtype)
+	default:
+		writeError(w, http.StatusBadRequest, "invalid investment transaction subtype")
+		return
 	}
 	if req.SecurityID != nil && *req.SecurityID == "" {
 		req.SecurityID = nil

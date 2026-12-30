@@ -15,85 +15,56 @@ import (
 	"money/internal/store"
 )
 
-const webauthnPasskeysKey = "webauthn_passkeys_v1"
+const legacyWebAuthnPasskeysKey = "webauthn_passkeys_v1"
 
 func appLockPrefsKey(userID string) string {
 	return "app_lock_prefs_v1:" + userID
 }
 
-func (s *Server) loadAllPasskeysLocked(ctx context.Context) ([]auth.PasskeyCredential, error) {
-	raw, err := s.store.GetAppSetting(ctx, webauthnPasskeysKey)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return []auth.PasskeyCredential{}, nil
-		}
-		return nil, err
+// migrateLegacyPasskeys copies any passkeys stored in the legacy app_settings JSON blob
+// into the normalized passkey_credentials table and clears the legacy blob.
+func (s *Server) migrateLegacyPasskeys(ctx context.Context) {
+	raw, err := s.store.GetAppSetting(ctx, legacyWebAuthnPasskeysKey)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return
 	}
-	if strings.TrimSpace(raw) == "" {
-		return []auth.PasskeyCredential{}, nil
-	}
-	var list []auth.PasskeyCredential
+	var list []domain.PasskeyCredential
 	if err := json.Unmarshal([]byte(raw), &list); err != nil {
-		return []auth.PasskeyCredential{}, nil
+		if s.logger != nil {
+			s.logger.Warn("failed parsing legacy webauthn_passkeys_v1 for migration", "error", err)
+		}
+		return
 	}
-	if list == nil {
-		list = []auth.PasskeyCredential{}
+	if len(list) == 0 {
+		return
 	}
-	return list, nil
-}
-
-func (s *Server) saveAllPasskeysLocked(ctx context.Context, list []auth.PasskeyCredential) error {
-	if list == nil {
-		list = []auth.PasskeyCredential{}
+	migrated := 0
+	for i := range list {
+		cred := list[i]
+		if cred.CredentialID == "" || cred.UserID == "" || cred.PublicKey == "" {
+			continue
+		}
+		if err := s.store.CreatePasskey(ctx, &cred); err == nil {
+			migrated++
+		} else if !errors.Is(err, store.ErrConflict) && s.logger != nil {
+			s.logger.Warn("failed migrating legacy passkey", "passkey_id", cred.ID, "error", err)
+		}
 	}
-	b, err := json.Marshal(list)
-	if err != nil {
-		return err
+	// Clear legacy blob only after migration attempt completes cleanly.
+	_ = s.store.SetAppSetting(ctx, legacyWebAuthnPasskeysKey, "[]")
+	if migrated > 0 && s.logger != nil {
+		s.logger.Info("migrated legacy passkeys to passkey_credentials table", "count", migrated)
 	}
-	return s.store.SetAppSetting(ctx, webauthnPasskeysKey, string(b))
 }
 
 func (s *Server) hasAnyPasskeys(ctx context.Context) bool {
-	s.passkeyMu.Lock()
-	defer s.passkeyMu.Unlock()
-	list, err := s.loadAllPasskeysLocked(ctx)
-	return err == nil && len(list) > 0
+	count, err := s.store.CountPasskeys(ctx)
+	return err == nil && count > 0
 }
 
 func (s *Server) userHasPasskeys(ctx context.Context, userID string) bool {
-	s.passkeyMu.Lock()
-	defer s.passkeyMu.Unlock()
-	list, err := s.loadAllPasskeysLocked(ctx)
-	if err != nil {
-		return false
-	}
-	for _, p := range list {
-		if p.UserID == userID {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Server) deleteUserPasskeys(ctx context.Context, userID string) {
-	s.passkeyMu.Lock()
-	defer s.passkeyMu.Unlock()
-	list, err := s.loadAllPasskeysLocked(ctx)
-	if err != nil || len(list) == 0 {
-		return
-	}
-	kept := make([]auth.PasskeyCredential, 0, len(list))
-	changed := false
-	for _, p := range list {
-		if p.UserID == userID {
-			changed = true
-			continue
-		}
-		kept = append(kept, p)
-	}
-	if changed {
-		_ = s.saveAllPasskeysLocked(ctx, kept)
-	}
+	list, err := s.store.ListPasskeysByUser(ctx, userID)
+	return err == nil && len(list) > 0
 }
 
 func (s *Server) loadAppLockPrefs(ctx context.Context, userID string) auth.AppLockPrefs {
@@ -122,7 +93,7 @@ type allowCredentialDescriptor struct {
 	ID   string `json:"id"`
 }
 
-func buildAllowCredentials(list []auth.PasskeyCredential) []allowCredentialDescriptor {
+func buildAllowCredentials(list []domain.PasskeyCredential) []allowCredentialDescriptor {
 	out := make([]allowCredentialDescriptor, 0, len(list))
 	for _, p := range list {
 		out = append(out, allowCredentialDescriptor{
@@ -139,21 +110,16 @@ func (s *Server) handlePasskeyStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	s.passkeyMu.Lock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	s.passkeyMu.Unlock()
+	mine, err := s.store.ListPasskeysByUser(r.Context(), user.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
 		return
 	}
-	summaries := make([]auth.PasskeySummary, 0)
-	for _, p := range all {
-		if p.UserID == user.ID {
-			summaries = append(summaries, p.Summary())
-		}
+	summaries := make([]domain.PasskeySummary, 0, len(mine))
+	for _, p := range mine {
+		summaries = append(summaries, p.Summary())
 	}
 	prefs := s.loadAppLockPrefs(r.Context(), user.ID)
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"passkeys":     summaries,
 		"lock_prefs":   prefs,
@@ -186,30 +152,28 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	rpID, origin, err := auth.ResolveWebAuthnOrigin(r)
+	if !s.requireStepUp(w, r, user, "") {
+		return
+	}
+	rpID, origin, err := s.auth.ResolveWebAuthnOrigin(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	challenge, err := s.auth.IssueWebAuthnChallenge("register", user.ID, rpID, origin)
 	if err != nil {
+		if errors.Is(err, auth.ErrTooManyChallenges) {
+			writeError(w, http.StatusTooManyRequests, "too many pending passkey requests")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to create WebAuthn challenge")
 		return
 	}
-	s.passkeyMu.Lock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	s.passkeyMu.Unlock()
+	existing, err := s.store.ListPasskeysByUser(r.Context(), user.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
 		return
 	}
-	var existing []auth.PasskeyCredential
-	for _, p := range all {
-		if p.UserID == user.ID {
-			existing = append(existing, p)
-		}
-	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"challenge": challenge,
 		"rp": map[string]string{
@@ -223,14 +187,15 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 		},
 		"pubKeyCredParams": []map[string]any{
 			{"type": "public-key", "alg": auth.WebAuthnCOSEAlgES256},
+			{"type": "public-key", "alg": auth.WebAuthnCOSEAlgEdDSA},
 			{"type": "public-key", "alg": auth.WebAuthnCOSEAlgRS256},
 		},
 		"timeout":     60000,
 		"attestation": "none",
 		"authenticatorSelection": map[string]any{
 			"authenticatorAttachment": "platform",
-			"residentKey":             "preferred",
-			"requireResidentKey":      false,
+			"residentKey":             "required",
+			"requireResidentKey":      true,
 			"userVerification":        "required",
 		},
 		"excludeCredentials": buildAllowCredentials(existing),
@@ -241,6 +206,9 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !s.requireStepUp(w, r, user, "") {
 		return
 	}
 	var req struct {
@@ -279,7 +247,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 		ch.Origin,
 	)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "passkey verification failed: "+err.Error())
+		writeError(w, http.StatusBadRequest, "passkey verification failed")
 		return
 	}
 
@@ -291,7 +259,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 		label = label[:64]
 	}
 
-	cred := auth.PasskeyCredential{
+	cred := domain.PasskeyCredential{
 		ID:           domain.NewID(),
 		UserID:       user.ID,
 		CredentialID: credID,
@@ -302,24 +270,15 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 		CreatedAt:    domain.NowUTC(),
 	}
 
-	s.passkeyMu.Lock()
-	defer s.passkeyMu.Unlock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
-		return
-	}
-	for _, existing := range all {
-		if existing.CredentialID == credID {
+	if err := s.store.CreatePasskey(r.Context(), &cred); err != nil {
+		if errors.Is(err, store.ErrConflict) {
 			writeError(w, http.StatusConflict, "this passkey is already registered")
 			return
 		}
-	}
-	all = append(all, cred)
-	if err := s.saveAllPasskeysLocked(r.Context(), all); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save passkey")
 		return
 	}
+	s.auditLog(r, "passkey.registered", "user_id", user.ID, "passkey_id", cred.ID)
 	writeJSON(w, http.StatusCreated, cred.Summary())
 }
 
@@ -329,36 +288,24 @@ func (s *Server) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if !s.requireStepUp(w, r, user, "") {
+		return
+	}
 	id := chi.URLParam(r, "id")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing passkey id")
 		return
 	}
 
-	s.passkeyMu.Lock()
-	defer s.passkeyMu.Unlock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
-		return
-	}
-	kept := make([]auth.PasskeyCredential, 0, len(all))
-	found := false
-	for _, p := range all {
-		if p.ID == id && p.UserID == user.ID {
-			found = true
-			continue
+	if err := s.store.DeletePasskey(r.Context(), user.ID, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "passkey not found")
+			return
 		}
-		kept = append(kept, p)
-	}
-	if !found {
-		writeError(w, http.StatusNotFound, "passkey not found")
-		return
-	}
-	if err := s.saveAllPasskeysLocked(r.Context(), kept); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete passkey")
 		return
 	}
+	s.auditLog(r, "passkey.deleted", "user_id", user.ID, "passkey_id", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -368,23 +315,19 @@ func (s *Server) handlePasskeyUnlockBegin(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	rpID, origin, err := auth.ResolveWebAuthnOrigin(r)
+	if !s.authActionLimiter.Allow("pk_unlock:" + user.ID) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please wait")
+		return
+	}
+	rpID, origin, err := s.auth.ResolveWebAuthnOrigin(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.passkeyMu.Lock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	s.passkeyMu.Unlock()
+	mine, err := s.store.ListPasskeysByUser(r.Context(), user.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
 		return
-	}
-	var mine []auth.PasskeyCredential
-	for _, p := range all {
-		if p.UserID == user.ID {
-			mine = append(mine, p)
-		}
 	}
 	if len(mine) == 0 {
 		writeError(w, http.StatusNotFound, "no passkeys registered for this account")
@@ -392,10 +335,13 @@ func (s *Server) handlePasskeyUnlockBegin(w http.ResponseWriter, r *http.Request
 	}
 	challenge, err := s.auth.IssueWebAuthnChallenge("unlock", user.ID, rpID, origin)
 	if err != nil {
+		if errors.Is(err, auth.ErrTooManyChallenges) {
+			writeError(w, http.StatusTooManyRequests, "too many pending passkey requests")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to create WebAuthn challenge")
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"challenge":        challenge,
 		"rpId":             rpID,
@@ -409,6 +355,10 @@ func (s *Server) handlePasskeyUnlockFinish(w http.ResponseWriter, r *http.Reques
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !s.authActionLimiter.Allow("pk_unlock_fin:" + user.ID) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please wait")
 		return
 	}
 	var req struct {
@@ -439,21 +389,8 @@ func (s *Server) handlePasskeyUnlockFinish(w http.ResponseWriter, r *http.Reques
 		credID = req.ID
 	}
 
-	s.passkeyMu.Lock()
-	defer s.passkeyMu.Unlock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
-		return
-	}
-	idx := -1
-	for i, p := range all {
-		if p.UserID == user.ID && p.CredentialID == credID {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
+	cred, err := s.store.GetPasskeyByCredentialID(r.Context(), credID)
+	if err != nil || cred.UserID != user.ID {
 		writeError(w, http.StatusUnauthorized, "passkey not recognized for this account")
 		return
 	}
@@ -464,15 +401,21 @@ func (s *Server) handlePasskeyUnlockFinish(w http.ResponseWriter, r *http.Reques
 		ch.Challenge,
 		ch.RPID,
 		ch.Origin,
-		all[idx],
+		*cred,
 	)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "biometric verification failed: "+err.Error())
+		s.auditLog(r, "auth.unlock_failed", "user_id", user.ID, "method", "passkey")
+		writeError(w, http.StatusUnauthorized, "biometric verification failed")
 		return
 	}
-	all[idx].SignCount = newSC
-	all[idx].LastUsedAt = domain.NowUTC()
-	_ = s.saveAllPasskeysLocked(r.Context(), all)
+	if err := s.store.UpdatePasskeyUsage(r.Context(), cred.ID, newSC, domain.NowUTC()); err != nil && s.logger != nil {
+		s.logger.Warn("failed updating passkey usage", "passkey_id", cred.ID, "error", err)
+	}
+	if err := s.auth.UnlockCurrentSession(r.Context(), r); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to unlock session")
+		return
+	}
+	s.auditLog(r, "auth.unlock_success", "user_id", user.ID, "method", "passkey")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -482,6 +425,10 @@ func (s *Server) handleUnlockWithPassword(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if !s.authActionLimiter.Allow("unlock_pw:" + user.ID) {
+		writeError(w, http.StatusTooManyRequests, "too many unlock attempts, please wait")
+		return
+	}
 	var req struct {
 		Password string `json:"password"`
 	}
@@ -489,15 +436,26 @@ func (s *Server) handleUnlockWithPassword(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !auth.VerifyPassword(req.Password, user.PasswordHash) {
+	if len(req.Password) > 1024 || !auth.VerifyPassword(req.Password, user.PasswordHash) {
+		s.auditLog(r, "auth.unlock_failed", "user_id", user.ID, "method", "password")
 		writeError(w, http.StatusUnauthorized, "incorrect password")
 		return
 	}
+	if err := s.auth.UnlockCurrentSession(r.Context(), r); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to unlock session")
+		return
+	}
+	s.auditLog(r, "auth.unlock_success", "user_id", user.ID, "method", "password")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
-	rpID, origin, err := auth.ResolveWebAuthnOrigin(r)
+	ip := clientIPFromRequest(r)
+	if !s.passkeyBeginLimiter.Allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many requests, please wait")
+		return
+	}
+	rpID, origin, err := s.auth.ResolveWebAuthnOrigin(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -508,54 +466,34 @@ func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request)
 	_ = decodeJSON(r, &req)
 	username := strings.TrimSpace(req.Username)
 
-	s.passkeyMu.Lock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
-	s.passkeyMu.Unlock()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
-		return
-	}
-	if len(all) == 0 {
-		writeError(w, http.StatusNotFound, "no passkeys registered")
-		return
-	}
-
-	var matched []auth.PasskeyCredential
-	if username != "" {
-		u, err := s.store.GetUserByUsername(r.Context(), username)
-		if err != nil {
-			writeError(w, http.StatusNotFound, "no passkeys found for that user")
-			return
-		}
-		for _, p := range all {
-			if p.UserID == u.ID {
-				matched = append(matched, p)
-			}
-		}
-		if len(matched) == 0 {
-			writeError(w, http.StatusNotFound, "no passkeys found for that user")
-			return
-		}
-	} else {
-		matched = all
-	}
+	// Avoid disclosing registered credential IDs or enumerating usernames on unauthenticated endpoints.
+	// Discoverable credentials work with an empty allowCredentials slice; usernameless login never dumps all IDs.
+	_ = username
 
 	challenge, err := s.auth.IssueWebAuthnChallenge("login", "", rpID, origin)
 	if err != nil {
+		if errors.Is(err, auth.ErrTooManyChallenges) {
+			writeError(w, http.StatusTooManyRequests, "too many pending authentication requests")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to create WebAuthn challenge")
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"challenge":        challenge,
 		"rpId":             rpID,
 		"timeout":          60000,
 		"userVerification": "required",
-		"allowCredentials": buildAllowCredentials(matched),
+		"allowCredentials": []allowCredentialDescriptor{},
 	})
 }
 
 func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
+	ip := clientIPFromRequest(r)
+	if !s.loginIPLimiter.Allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many login attempts, please wait")
+		return
+	}
 	var req struct {
 		ID       string `json:"id"`
 		RawID    string `json:"rawId"`
@@ -585,22 +523,9 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		credID = req.ID
 	}
 
-	s.passkeyMu.Lock()
-	all, err := s.loadAllPasskeysLocked(r.Context())
+	cred, err := s.store.GetPasskeyByCredentialID(r.Context(), credID)
 	if err != nil {
-		s.passkeyMu.Unlock()
-		writeError(w, http.StatusInternalServerError, "failed to load passkeys")
-		return
-	}
-	idx := -1
-	for i, p := range all {
-		if p.CredentialID == credID {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		s.passkeyMu.Unlock()
+		s.auditLog(r, "auth.login_failed", "method", "passkey", "reason", "unknown_credential")
 		writeError(w, http.StatusUnauthorized, "passkey not recognized")
 		return
 	}
@@ -611,27 +536,26 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		ch.Challenge,
 		ch.RPID,
 		ch.Origin,
-		all[idx],
+		*cred,
 	)
 	if err != nil {
-		s.passkeyMu.Unlock()
-		writeError(w, http.StatusUnauthorized, "passkey verification failed: "+err.Error())
+		s.auditLog(r, "auth.login_failed", "user_id", cred.UserID, "method", "passkey", "reason", "bad_signature")
+		writeError(w, http.StatusUnauthorized, "passkey verification failed")
 		return
 	}
-	userID := all[idx].UserID
-	all[idx].SignCount = newSC
-	all[idx].LastUsedAt = domain.NowUTC()
-	_ = s.saveAllPasskeysLocked(r.Context(), all)
-	s.passkeyMu.Unlock()
+	if err := s.store.UpdatePasskeyUsage(r.Context(), cred.ID, newSC, domain.NowUTC()); err != nil && s.logger != nil {
+		s.logger.Warn("failed updating passkey usage", "passkey_id", cred.ID, "error", err)
+	}
 
-	user, err := s.store.GetUserByID(r.Context(), userID)
+	user, err := s.store.GetUserByID(r.Context(), cred.UserID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "account not found")
 		return
 	}
-	if err := s.auth.CreateSession(r.Context(), w, user.ID); err != nil {
+	if err := s.auth.RotateSession(r.Context(), w, r, user.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
+	s.auditLog(r, "auth.login_success", "user_id", user.ID, "method", "passkey")
 	writeJSON(w, http.StatusOK, user)
 }

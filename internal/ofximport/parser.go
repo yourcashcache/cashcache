@@ -14,7 +14,10 @@ import (
 	"money/internal/providers"
 )
 
-const maxOFXBytes = 10 << 20 // 10 MiB
+const (
+	maxOFXBytes = 10 << 20 // 10 MiB
+	maxOFXTxns  = 25000
+)
 
 // Statement holds the parsed summary and normalized transactions from an OFX/QFX file.
 type Statement struct {
@@ -74,6 +77,10 @@ func Parse(r io.Reader, accountID, fallbackCurrency string) (*Statement, error) 
 	occurrences := make(map[string]int)
 
 	flushTxn := func() {
+		if stmt.TotalRows >= maxOFXTxns {
+			stmt.ErrorRows++
+			return
+		}
 		stmt.TotalRows++
 		dateStr, dErr := parseOFXDate(curTxn.dtPosted)
 		if dErr != nil {

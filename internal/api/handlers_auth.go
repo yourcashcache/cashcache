@@ -15,6 +15,16 @@ import (
 	"money/internal/store"
 )
 
+type pendingTOTPEntry struct {
+	secret    string
+	expiresAt time.Time
+}
+
+const (
+	pendingTOTPTLL       = 10 * time.Minute
+	maxPendingTOTPEntries = 256
+)
+
 func (s *Server) generateWrappedDEK(userID string) (*string, error) {
 	if s.cipher == nil {
 		return nil, nil
@@ -50,18 +60,91 @@ func (s *Server) ensureUserDEK(ctx context.Context, user *domain.User) (string, 
 	return *wrapped, nil
 }
 
+func (s *Server) storePendingTOTP(userID, secret string) {
+	now := time.Now().UTC()
+	s.pendingTOTPMu.Lock()
+	defer s.pendingTOTPMu.Unlock()
+	if s.pendingTOTP == nil {
+		s.pendingTOTP = make(map[string]pendingTOTPEntry)
+	}
+	for k, v := range s.pendingTOTP {
+		if now.After(v.expiresAt) {
+			delete(s.pendingTOTP, k)
+		}
+	}
+	if len(s.pendingTOTP) >= maxPendingTOTPEntries {
+		for k := range s.pendingTOTP {
+			delete(s.pendingTOTP, k)
+			break
+		}
+	}
+	s.pendingTOTP[userID] = pendingTOTPEntry{
+		secret:    secret,
+		expiresAt: now.Add(pendingTOTPTLL),
+	}
+}
+
+func (s *Server) takePendingTOTP(userID string, consume bool) (string, bool) {
+	now := time.Now().UTC()
+	s.pendingTOTPMu.Lock()
+	defer s.pendingTOTPMu.Unlock()
+	entry, ok := s.pendingTOTP[userID]
+	if !ok {
+		return "", false
+	}
+	if now.After(entry.expiresAt) {
+		delete(s.pendingTOTP, userID)
+		return "", false
+	}
+	if consume {
+		delete(s.pendingTOTP, userID)
+	}
+	return entry.secret, true
+}
+
+func (s *Server) hasRecentAuth(r *http.Request) bool {
+	sess, ok := auth.SessionFromContext(r.Context())
+	if !ok || sess == nil {
+		// Trusted-header SSO mode has no local session cookie.
+		return s.auth.TrustedHeader() != ""
+	}
+	ref := sess.CreatedAt
+	if sess.AuthAt != nil && *sess.AuthAt != "" {
+		ref = *sess.AuthAt
+	}
+	t, err := time.Parse(time.RFC3339, ref)
+	if err != nil {
+		return false
+	}
+	return time.Since(t) <= auth.StepUpWindow
+}
+
+func (s *Server) requireStepUp(w http.ResponseWriter, r *http.Request, user *domain.User, currentPassword string) bool {
+	if s.hasRecentAuth(r) {
+		return true
+	}
+	if currentPassword != "" && auth.VerifyPassword(currentPassword, user.PasswordHash) {
+		_ = s.auth.MarkSessionReauthenticated(r.Context(), r)
+		return true
+	}
+	writeJSON(w, http.StatusForbidden, map[string]any{
+		"error":            "recent authentication required — unlock or re-enter your password and try again",
+		"step_up_required": true,
+	})
+	return false
+}
+
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	count, err := s.store.CountUsers(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to check initialization status")
 		return
 	}
-	user, err := s.auth.CurrentUser(r)
+	sess, user, err := s.auth.CurrentSession(r)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to check session")
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	resp := map[string]any{
 		"initialized":             count > 0,
 		"authenticated":           user != nil,
@@ -72,18 +155,15 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	if user != nil {
 		resp["lock_prefs"] = s.loadAppLockPrefs(r.Context(), user.ID)
 		resp["has_passkeys"] = s.userHasPasskeys(r.Context(), user.ID)
+		resp["locked"] = sess != nil && s.auth.IsSessionIdleLocked(r.Context(), sess, user.ID)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
-	count, err := s.store.CountUsers(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to check users")
-		return
-	}
-	if count > 0 {
-		writeError(w, http.StatusConflict, "instance already initialized")
+	ip := clientIPFromRequest(r)
+	if !s.setupLimiter.Allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many setup attempts")
 		return
 	}
 
@@ -96,12 +176,23 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
-	if len(req.Username) < 2 {
-		writeError(w, http.StatusBadRequest, "username must be at least 2 characters")
+	if len(req.Username) < 2 || len(req.Username) > 64 {
+		writeError(w, http.StatusBadRequest, "username must be between 2 and 64 characters")
 		return
 	}
-	if len(req.Password) < 8 {
-		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+	if len(req.Password) < 8 || len(req.Password) > 1024 {
+		writeError(w, http.StatusBadRequest, "password must be between 8 and 1024 characters")
+		return
+	}
+
+	// Fast pre-check before slow Argon2id hashing.
+	count, err := s.store.CountUsers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to check users")
+		return
+	}
+	if count > 0 {
+		writeError(w, http.StatusConflict, "instance already initialized")
 		return
 	}
 
@@ -125,22 +216,30 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		Role:         "owner",
 		CreatedAt:    domain.NowUTC(),
 	}
-	if err := s.store.CreateUser(r.Context(), user); err != nil {
+	// Atomic first-owner insert eliminates concurrent setup TOCTOU races.
+	if err := s.store.CreateFirstOwnerUser(r.Context(), user); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			writeError(w, http.StatusConflict, "username already exists")
+			writeError(w, http.StatusConflict, "instance already initialized")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to create user")
 		return
 	}
-	if err := s.auth.CreateSession(r.Context(), w, user.ID); err != nil {
+	if err := s.auth.RotateSession(r.Context(), w, r, user.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
+	s.auditLog(r, "auth.setup", "user_id", user.ID, "username", user.Username)
 	writeJSON(w, http.StatusCreated, user)
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
+	ip := clientIPFromRequest(r)
+	if !s.loginIPLimiter.Allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many login attempts, please wait and try again")
+		return
+	}
+
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -150,9 +249,22 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	user, err := s.store.GetUserByUsername(r.Context(), strings.TrimSpace(req.Username))
+	username := strings.TrimSpace(req.Username)
+	if username == "" || len(username) > 64 || len(req.Password) > 1024 {
+		auth.VerifyDummyPassword(req.Password)
+		writeError(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+	if !s.loginUserLimiter.Allow(strings.ToLower(username)) {
+		writeError(w, http.StatusTooManyRequests, "too many login attempts for this account, please wait")
+		return
+	}
+
+	user, err := s.store.GetUserByUsername(r.Context(), username)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
+			auth.VerifyDummyPassword(req.Password)
+			s.auditLog(r, "auth.login_failed", "reason", "unknown_user")
 			writeError(w, http.StatusUnauthorized, "invalid username or password")
 			return
 		}
@@ -160,12 +272,17 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.VerifyPassword(req.Password, user.PasswordHash) {
+		s.auditLog(r, "auth.login_failed", "user_id", user.ID, "reason", "bad_password")
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
 
-	// Enforce TOTP 2FA if enabled on the user account
-	if user.TOTPEnabled && user.TOTPSecretEncrypted != nil && s.cipher != nil {
+	// Fail closed if TOTP is enabled on the account.
+	if user.TOTPEnabled {
+		if s.cipher == nil || user.TOTPSecretEncrypted == nil {
+			writeError(w, http.StatusServiceUnavailable, "two-factor authentication unavailable")
+			return
+		}
 		if strings.TrimSpace(req.TOTPCode) == "" {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error":         "two-factor authentication code required",
@@ -173,28 +290,50 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if !s.totpLimiter.Allow(user.ID) {
+			writeError(w, http.StatusTooManyRequests, "too many two-factor attempts, please wait")
+			return
+		}
 		wrappedDEK := ""
 		if user.EncryptedDEK != nil {
 			wrappedDEK = *user.EncryptedDEK
 		}
-		secret, err := crypto.DecryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, *user.TOTPSecretEncrypted)
-		if err != nil || !auth.VerifyTOTP(secret, req.TOTPCode, time.Now().UTC()) {
+		secret, decErr := crypto.DecryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, *user.TOTPSecretEncrypted)
+		step, ok := int64(0), false
+		if decErr == nil {
+			step, ok = auth.VerifyTOTPStep(secret, req.TOTPCode, time.Now().UTC())
+		}
+		if !ok {
+			s.auditLog(r, "auth.login_failed", "user_id", user.ID, "reason", "bad_totp")
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error":         "invalid two-factor authentication code",
 				"totp_required": true,
 			})
 			return
 		}
+		consumed, cErr := s.store.ConsumeTOTPStep(r.Context(), user.ID, step)
+		if cErr != nil || !consumed {
+			s.auditLog(r, "auth.login_failed", "user_id", user.ID, "reason", "totp_replay")
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error":         "two-factor code already used — wait for the next code",
+				"totp_required": true,
+			})
+			return
+		}
 	}
 
-	if err := s.auth.CreateSession(r.Context(), w, user.ID); err != nil {
+	if err := s.auth.RotateSession(r.Context(), w, r, user.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
+	s.auditLog(r, "auth.login_success", "user_id", user.ID)
 	writeJSON(w, http.StatusOK, user)
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	if user, err := s.auth.CurrentUser(r); err == nil && user != nil {
+		s.auditLog(r, "auth.logout", "user_id", user.ID)
+	}
 	s.auth.ClearSession(r.Context(), w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -208,10 +347,85 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, user)
 }
 
+func (s *Server) handleLockSession(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if err := s.auth.LockCurrentSession(r.Context(), r); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to lock session")
+		return
+	}
+	s.auditLog(r, "auth.session_locked", "user_id", user.ID)
+	writeJSON(w, http.StatusOK, map[string]bool{"locked": true})
+}
+
+func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	curSess, _ := auth.SessionFromContext(r.Context())
+	curID := ""
+	if curSess != nil {
+		curID = curSess.ID
+	}
+	sessions, err := s.store.ListSessionsByUserID(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list sessions")
+		return
+	}
+	type sessionView struct {
+		ID         string  `json:"id"`
+		Current    bool    `json:"current"`
+		CreatedAt  string  `json:"created_at"`
+		LastSeenAt *string `json:"last_seen_at,omitempty"`
+		ExpiresAt  string  `json:"expires_at"`
+	}
+	out := make([]sessionView, 0, len(sessions))
+	for _, sess := range sessions {
+		out = append(out, sessionView{
+			ID:         sess.ID,
+			Current:    sess.ID == curID,
+			CreatedAt:  sess.CreatedAt,
+			LastSeenAt: sess.LastSeenAt,
+			ExpiresAt:  sess.ExpiresAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
+}
+
+func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	curSess, hasSess := auth.SessionFromContext(r.Context())
+	var err error
+	if hasSess && curSess != nil {
+		err = s.auth.InvalidateUserSessionsExcept(r.Context(), user.ID, curSess.TokenHash)
+	} else {
+		err = s.auth.InvalidateUserSessions(r.Context(), user.ID)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to revoke sessions")
+		return
+	}
+	s.auditLog(r, "auth.sessions_revoked_others", "user_id", user.ID)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !s.authActionLimiter.Allow("pw:" + user.ID) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please wait")
 		return
 	}
 	var req struct {
@@ -222,7 +436,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if len(req.CurrentPassword) > 1024 || len(req.NewPassword) > 1024 {
+		writeError(w, http.StatusBadRequest, "password too long")
+		return
+	}
 	if !auth.VerifyPassword(req.CurrentPassword, user.PasswordHash) {
+		s.auditLog(r, "auth.password_change_failed", "user_id", user.ID)
 		writeError(w, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
@@ -239,7 +458,13 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
-	s.auth.InvalidateUserSessions(user.ID)
+	// Revoke ALL sessions in DB and issue a fresh rotated session for the active caller.
+	_ = s.auth.InvalidateUserSessions(r.Context(), user.ID)
+	if err := s.auth.CreateSession(r.Context(), w, user.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "password updated, but failed creating new session")
+		return
+	}
+	s.auditLog(r, "auth.password_changed", "user_id", user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -247,6 +472,10 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if user.TOTPEnabled {
+		writeError(w, http.StatusConflict, "two-factor authentication is already enabled")
 		return
 	}
 	if s.cipher == nil {
@@ -258,6 +487,7 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed generating TOTP secret")
 		return
 	}
+	s.storePendingTOTP(user.ID, secret)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"secret":      secret,
 		"otpauth_uri": uri,
@@ -270,19 +500,38 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if user.TOTPEnabled {
+		writeError(w, http.StatusConflict, "two-factor authentication is already enabled — disable it first")
+		return
+	}
 	if s.cipher == nil {
 		writeError(w, http.StatusServiceUnavailable, "encryption cipher unavailable")
 		return
 	}
+	if !s.totpLimiter.Allow("enable:" + user.ID) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please wait")
+		return
+	}
 	var req struct {
-		Secret string `json:"secret"`
-		Code   string `json:"code"`
+		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !auth.VerifyTOTP(req.Secret, req.Code, time.Now().UTC()) {
+	if !auth.VerifyPassword(req.Password, user.PasswordHash) {
+		s.auditLog(r, "auth.totp_enable_failed", "user_id", user.ID, "reason", "bad_password")
+		writeError(w, http.StatusUnauthorized, "current password is incorrect")
+		return
+	}
+	secret, ok := s.takePendingTOTP(user.ID, false)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "no pending TOTP setup found — start setup again")
+		return
+	}
+	step, valid := auth.VerifyTOTPStep(secret, req.Code, time.Now().UTC())
+	if !valid {
 		writeError(w, http.StatusBadRequest, "invalid verification code")
 		return
 	}
@@ -291,7 +540,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed ensuring user encryption key")
 		return
 	}
-	enc, err := crypto.EncryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, strings.TrimSpace(req.Secret))
+	enc, err := crypto.EncryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, secret)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed encrypting TOTP secret")
 		return
@@ -300,7 +549,12 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed saving TOTP secret")
 		return
 	}
-	s.auth.InvalidateUserSessions(user.ID)
+	_, _ = s.store.ConsumeTOTPStep(r.Context(), user.ID, step)
+	_, _ = s.takePendingTOTP(user.ID, true)
+	// Revoke all pre-2FA sessions in DB and issue a fresh session for the caller.
+	_ = s.auth.InvalidateUserSessions(r.Context(), user.ID)
+	_ = s.auth.CreateSession(r.Context(), w, user.ID)
+	s.auditLog(r, "auth.totp_enabled", "user_id", user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": true})
 }
 
@@ -314,6 +568,10 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": false})
 		return
 	}
+	if !s.totpLimiter.Allow("disable:" + user.ID) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please wait")
+		return
+	}
 	var req struct {
 		Password string `json:"password"`
 		Code     string `json:"code"`
@@ -323,6 +581,7 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.VerifyPassword(req.Password, user.PasswordHash) {
+		s.auditLog(r, "auth.totp_disable_failed", "user_id", user.ID, "reason", "bad_password")
 		writeError(w, http.StatusUnauthorized, "invalid password")
 		return
 	}
@@ -335,15 +594,26 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		wrappedDEK = *user.EncryptedDEK
 	}
 	secret, err := crypto.DecryptForUser(s.cipher, user.ID, wrappedDEK, crypto.PurposeTOTP, user.ID, *user.TOTPSecretEncrypted)
-	if err != nil || !auth.VerifyTOTP(secret, req.Code, time.Now().UTC()) {
+	step, valid := int64(0), false
+	if err == nil {
+		step, valid = auth.VerifyTOTPStep(secret, req.Code, time.Now().UTC())
+	}
+	if !valid {
 		writeError(w, http.StatusBadRequest, "invalid two-factor code")
+		return
+	}
+	consumed, cErr := s.store.ConsumeTOTPStep(r.Context(), user.ID, step)
+	if cErr != nil || !consumed {
+		writeError(w, http.StatusBadRequest, "two-factor code already used — wait for the next code")
 		return
 	}
 	if err := s.store.UpdateUserTOTP(r.Context(), user.ID, nil); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed disabling TOTP")
 		return
 	}
-	s.auth.InvalidateUserSessions(user.ID)
+	_ = s.auth.InvalidateUserSessions(r.Context(), user.ID)
+	_ = s.auth.CreateSession(r.Context(), w, user.ID)
+	s.auditLog(r, "auth.totp_disabled", "user_id", user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": false})
 }
 
@@ -378,17 +648,21 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Role     string `json:"role"`
+		Username        string `json:"username"`
+		Password        string `json:"password"`
+		Role            string `json:"role"`
+		CurrentPassword string `json:"current_password"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if !s.requireStepUp(w, r, cur, req.CurrentPassword) {
+		return
+	}
 	req.Username = strings.TrimSpace(req.Username)
-	if len(req.Username) < 2 || len(req.Password) < 8 {
-		writeError(w, http.StatusBadRequest, "username (>=2 chars) and password (>=8 chars) required")
+	if len(req.Username) < 2 || len(req.Username) > 64 || len(req.Password) < 8 || len(req.Password) > 1024 {
+		writeError(w, http.StatusBadRequest, "username (2-64 chars) and password (8-1024 chars) required")
 		return
 	}
 	role := strings.ToLower(strings.TrimSpace(req.Role))
@@ -423,6 +697,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create user")
 		return
 	}
+	s.auditLog(r, "users.created", "actor_id", cur.ID, "target_user_id", user.ID, "role", role)
 	writeJSON(w, http.StatusCreated, user)
 }
 
@@ -434,6 +709,9 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if cur.Role != "owner" {
 		writeError(w, http.StatusForbidden, "owner role required")
+		return
+	}
+	if !s.requireStepUp(w, r, cur, "") {
 		return
 	}
 	targetID := chi.URLParam(r, "id")
@@ -449,7 +727,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to delete user")
 		return
 	}
-	s.auth.InvalidateUserSessions(targetID)
-	s.deleteUserPasskeys(r.Context(), targetID)
+	_ = s.auth.InvalidateUserSessions(r.Context(), targetID)
+	s.auditLog(r, "users.deleted", "actor_id", cur.ID, "target_user_id", targetID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

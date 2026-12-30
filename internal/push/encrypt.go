@@ -211,6 +211,22 @@ func SendRaw(
 	urgency string,
 	now time.Time,
 ) (statusCode int, respBody string, err error) {
+	return sendRawWithOptions(ctx, httpClient, keys, endpoint, p256dh, auth, payload, ttlSeconds, urgency, now, false)
+}
+
+func sendRawWithOptions(
+	ctx context.Context,
+	httpClient *http.Client,
+	keys *VAPIDKeys,
+	endpoint string,
+	p256dh []byte,
+	auth []byte,
+	payload []byte,
+	ttlSeconds int,
+	urgency string,
+	now time.Time,
+	allowHTTP bool,
+) (statusCode int, respBody string, err error) {
 	if ttlSeconds <= 0 {
 		ttlSeconds = 86400
 	}
@@ -225,7 +241,7 @@ func SendRaw(
 	if err != nil {
 		return 0, "", err
 	}
-	authHeader, err := SignVAPIDHeader(keys, endpoint, now)
+	authHeader, err := signVAPIDHeader(keys, endpoint, now, allowHTTP)
 	if err != nil {
 		return 0, "", err
 	}

@@ -35,7 +35,7 @@
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import QuickAddModal from './components/QuickAddModal.svelte';
   import ToastStack from './components/ToastStack.svelte';
-  import { api, invalidateApiCache } from './lib/api';
+  import { api, invalidateApiCache, setAuthHandlers } from './lib/api';
   import type { AppLockPrefs, User } from './lib/types';
   import { ui } from './lib/ui.svelte';
   import Dashboard from './views/Dashboard.svelte';
@@ -487,15 +487,21 @@
     }
   }
 
-  function lockApp() {
+  function lockApp(notifyServer = true) {
     profileMenuOpen = null;
     ui.commandPaletteOpen = false;
     ui.quickAddOpen = false;
+    ui.clearToasts();
+    if (ui.confirmState) ui.resolveConfirm(false);
+    invalidateApiCache();
     isLocked = true;
     try {
       localStorage.setItem(LOCK_FLAG_KEY, '1');
     } catch {
       // ignore storage errors
+    }
+    if (notifyServer) {
+      void api.lockSession().catch(() => {});
     }
   }
 
@@ -511,9 +517,7 @@
   }
 
   async function loadLockSettings(forUser: User, isFreshLogin = false) {
-    let cachedUserId = '';
     try {
-      cachedUserId = localStorage.getItem(LOCK_USER_KEY) ?? '';
       localStorage.setItem(LOCK_USER_KEY, forUser.id);
     } catch {
       // ignore storage errors
@@ -525,8 +529,8 @@
       if (res.has_passkeys) passkeyLoginAvailable = true;
       if (isFreshLogin || !res.lock_prefs.enabled) {
         handleUnlocked();
-      } else if (cachedUserId !== forUser.id && shouldLockOnLoad(res.lock_prefs)) {
-        lockApp();
+      } else if (shouldLockOnLoad(res.lock_prefs)) {
+        lockApp(true);
       }
     } catch {
       if (isFreshLogin) {
@@ -550,9 +554,7 @@
         loadingAuth = false;
         if (user) {
           if (status.lock_prefs) {
-            let cachedUserId = '';
             try {
-              cachedUserId = localStorage.getItem(LOCK_USER_KEY) ?? '';
               localStorage.setItem(LOCK_USER_KEY, user.id);
             } catch {
               // ignore storage errors
@@ -560,15 +562,19 @@
             hasPasskeys = Boolean(status.has_passkeys);
             persistLockPrefs(status.lock_prefs);
             if (hasPasskeys) passkeyLoginAvailable = true;
-            if (!status.lock_prefs.enabled) {
+            if (status.locked) {
+              lockApp(false);
+            } else if (!status.lock_prefs.enabled) {
               handleUnlocked();
-            } else if (cachedUserId !== user.id && shouldLockOnLoad(status.lock_prefs)) {
-              lockApp();
+            } else if (shouldLockOnLoad(status.lock_prefs)) {
+              lockApp(true);
             }
+          } else if (status.locked) {
+            lockApp(false);
           } else {
             void loadLockSettings(user, false);
           }
-          if (activeTab !== 'dashboard') {
+          if (!isLocked && !status.locked && activeTab !== 'dashboard') {
             void refreshBadges();
           }
         } else {
@@ -592,9 +598,38 @@
     profileMenuOpen = null;
     isLocked = false;
     privacyShieldActive = false;
+    ui.clearToasts();
+    if (ui.confirmState) ui.resolveConfirm(false);
+
+    // Unsubscribe current device's Web Push subscription before signing out.
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          const ep = sub.endpoint;
+          await api.unsubscribePush({ endpoint: ep }).catch(() => {});
+          await sub.unsubscribe().catch(() => {});
+        }
+      } catch {
+        // ignore push cleanup errors
+      }
+    }
+
+    // Clear authenticated institution icons SW cache.
+    if ('caches' in window) {
+      await caches.delete('money-institution-icons').catch(() => {});
+    }
+
     try {
       localStorage.removeItem(LOCK_FLAG_KEY);
       localStorage.removeItem(LOCK_USER_KEY);
+      localStorage.removeItem(LOCK_PREFS_KEY);
+      localStorage.removeItem(LOCK_LAST_ACTIVE_KEY);
+      localStorage.removeItem('money_dismissed_recurring');
+      localStorage.setItem('money.logoutEvent', String(Date.now()));
+      sessionStorage.removeItem('plaid_link_token');
+      sessionStorage.removeItem('plaid_update_conn_id');
     } catch {
       // ignore storage errors
     }
@@ -704,6 +739,7 @@
       if (event.data?.type === 'NAVIGATE' && typeof event.data.url === 'string') {
         try {
           const parsed = new URL(event.data.url, window.location.origin);
+          if (parsed.origin !== window.location.origin) return;
           const nextURL = `${parsed.pathname}${parsed.search}${parsed.hash}`;
           const nextLoc = parseLocation({ pathname: parsed.pathname, search: parsed.search } as Location);
           const nextIdx = navIndex + 1;
@@ -728,8 +764,20 @@
         }
       }
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOCK_FLAG_KEY && e.newValue === '1' && user && !isLocked) {
+        lockApp(false);
+      } else if (e.key === 'money.logoutEvent' && user) {
+        invalidateApiCache();
+        ui.clearToasts();
+        if (ui.confirmState) ui.resolveConfirm(false);
+        isLocked = false;
+        privacyShieldActive = false;
+        user = null;
+      }
+    };
     const onKeydown = (e: KeyboardEvent) => {
-      if (!user) return;
+      if (!user || isLocked) return;
       if (e.key === 'Escape' && profileMenuOpen) {
         profileMenuOpen = null;
         return;
@@ -753,6 +801,20 @@
       }
     };
 
+    setAuthHandlers({
+      onUnauthorized: () => {
+        ui.clearToasts();
+        if (ui.confirmState) ui.resolveConfirm(false);
+        isLocked = false;
+        privacyShieldActive = false;
+        user = null;
+      },
+      onLocked: () => {
+        if (user && !isLocked) {
+          lockApp(false);
+        }
+      }
+    });
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('focus', onFocus);
@@ -761,6 +823,7 @@
     window.addEventListener('touchstart', onActivity, { passive: true });
     window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onKeydown);
+    window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisibilityChange);
     navigator.serviceWorker?.addEventListener('message', onSWMessage);
     const updateTimer = window.setInterval(checkSWUpdate, 5 * 60 * 1000);
@@ -798,6 +861,7 @@
       window.removeEventListener('touchstart', onActivity);
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('keydown', onKeydown);
+      window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       navigator.serviceWorker?.removeEventListener('message', onSWMessage);
       window.clearInterval(updateTimer);
@@ -994,7 +1058,7 @@
               <button
                 type="button"
                 role="menuitem"
-                onclick={lockApp}
+                onclick={() => lockApp()}
                 class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
               >
                 <Lock class="h-3.5 w-3.5" />
@@ -1168,7 +1232,7 @@
                     <button
                       type="button"
                       role="menuitem"
-                      onclick={lockApp}
+                      onclick={() => lockApp()}
                       class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
                     >
                       <Lock class="h-3.5 w-3.5" />
@@ -1497,8 +1561,10 @@
   </div>
 {/if}
 
-<ToastStack />
-<ConfirmDialog />
+{#if !isLocked}
+  <ToastStack />
+  <ConfirmDialog />
+{/if}
 
 {#if needRefresh}
   <div class="fixed right-3 left-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl sm:left-auto sm:right-4 md:bottom-4">

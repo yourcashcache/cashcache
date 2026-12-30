@@ -129,10 +129,14 @@
           }
         },
         onExit: (msg) => {
+          sessionStorage.removeItem('plaid_link_token');
+          sessionStorage.removeItem('plaid_update_conn_id');
           if (msg) error = msg;
         }
       });
     } catch (err) {
+      sessionStorage.removeItem('plaid_link_token');
+      sessionStorage.removeItem('plaid_update_conn_id');
       error = err instanceof Error ? err.message : 'Failed to start Plaid Link';
     }
   }
@@ -324,7 +328,7 @@
   onMount(async () => {
     await load();
     // Resume Plaid OAuth callback if redirected back with oauth_state_id
-    if (window.location.search.includes('oauth_state_id')) {
+    if (new URLSearchParams(window.location.search).has('oauth_state_id')) {
       const savedToken = sessionStorage.getItem('plaid_link_token');
       const updateConnID = sessionStorage.getItem('plaid_update_conn_id') || '';
       if (savedToken) {
@@ -343,9 +347,15 @@
                 notice = `Connected ${res.connection.institution_name}.`;
                 await load();
               }
+            },
+            onExit: () => {
+              sessionStorage.removeItem('plaid_link_token');
+              sessionStorage.removeItem('plaid_update_conn_id');
             }
           });
         } catch (err) {
+          sessionStorage.removeItem('plaid_link_token');
+          sessionStorage.removeItem('plaid_update_conn_id');
           error = err instanceof Error ? err.message : 'Failed resuming Plaid OAuth';
         }
       }
@@ -591,7 +601,7 @@
     <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
       <div class="mb-4 flex items-center justify-between">
         <h3 class="text-lg font-semibold text-white">Connect SimpleFIN Bridge</h3>
-        <button onclick={() => (showSimpleFIN = false)} class="text-slate-400 hover:text-white">
+        <button onclick={() => { showSimpleFIN = false; sfinToken = ''; }} class="text-slate-400 hover:text-white">
           <X class="h-5 w-5" />
         </button>
       </div>
@@ -615,6 +625,10 @@
             id="sfin-token"
             required
             rows="3"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
             bind:value={sfinToken}
             placeholder="aHR0cHM6Ly9iZXRhLWJyaWRnZS5zaW1wbGVmaW4ub3JnL..."
             class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
@@ -623,7 +637,7 @@
         <div class="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            onclick={() => (showSimpleFIN = false)}
+            onclick={() => { showSimpleFIN = false; sfinToken = ''; }}
             class="rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-300"
           >
             Cancel

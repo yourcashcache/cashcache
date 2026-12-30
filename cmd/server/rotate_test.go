@@ -7,6 +7,7 @@ import (
 
 	"money/internal/crypto"
 	"money/internal/domain"
+	"money/internal/push"
 	"money/internal/store/sqlite"
 )
 
@@ -57,6 +58,27 @@ func TestRotateMasterKEK(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 
+	// Seed VAPID keys and push subscription encrypted under oldMaster.
+	origVAPID, err := push.LoadOrCreateVAPIDKeys(ctx, st, oldMaster, "mailto:test@example.com")
+	if err != nil {
+		t.Fatalf("LoadOrCreateVAPIDKeys: %v", err)
+	}
+	ep := "https://web.push.apple.com/test-sub"
+	recID := push.PushRecordID(userID, ep)
+	encP256, _ := oldMaster.EncryptSystem("push-p256dh", recID, "p256dh-val")
+	encAuth, _ := oldMaster.EncryptSystem("push-auth", recID, "auth-val")
+	if err := st.UpsertPushSubscription(ctx, &domain.PushSubscription{
+		ID:              domain.NewID(),
+		UserID:          userID,
+		Endpoint:        ep,
+		P256DHEncrypted: encP256,
+		AuthEncrypted:   encAuth,
+		DeviceLabel:     "iPhone",
+		CreatedAt:       domain.NowUTC(),
+	}); err != nil {
+		t.Fatalf("UpsertPushSubscription: %v", err)
+	}
+
 	rotated, err := rotateMasterKEK(ctx, st, oldMaster, newMaster)
 	if err != nil || rotated != 1 {
 		t.Fatalf("rotateMasterKEK rotated=%d err=%v", rotated, err)
@@ -75,5 +97,24 @@ func TestRotateMasterKEK(t *testing.T) {
 	}
 	if _, err := crypto.DecryptForUser(oldMaster, userID, *got.EncryptedDEK, crypto.PurposeTOTP, userID, *got.TOTPSecretEncrypted); err == nil {
 		t.Fatal("expected oldMaster to fail after KEK rotation")
+	}
+
+	// Verify VAPID keys and push subscriptions survived KEK rotation under newMaster.
+	reloadedVAPID, err := push.LoadOrCreateVAPIDKeys(ctx, st, newMaster, "mailto:test@example.com")
+	if err != nil || reloadedVAPID.PublicKeyB64 != origVAPID.PublicKeyB64 {
+		t.Fatalf("VAPID reload after rotation failed: err=%v", err)
+	}
+	if _, err := push.LoadOrCreateVAPIDKeys(ctx, st, oldMaster, "mailto:test@example.com"); err == nil {
+		t.Fatal("expected oldMaster to fail decrypting rotated VAPID keys")
+	}
+	subs, err := st.ListPushSubscriptionsByUser(ctx, userID)
+	if err != nil || len(subs) != 1 {
+		t.Fatalf("ListPushSubscriptionsByUser: len=%d err=%v", len(subs), err)
+	}
+	if gotP256, err := newMaster.DecryptSystem("push-p256dh", recID, subs[0].P256DHEncrypted); err != nil || gotP256 != "p256dh-val" {
+		t.Fatalf("decrypt rotated push p256dh failed: %q %v", gotP256, err)
+	}
+	if gotAuth, err := newMaster.DecryptSystem("push-auth", recID, subs[0].AuthEncrypted); err != nil || gotAuth != "auth-val" {
+		t.Fatalf("decrypt rotated push auth failed: %q %v", gotAuth, err)
 	}
 }

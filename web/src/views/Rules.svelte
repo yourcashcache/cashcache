@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Play, Plus, Sparkles, Tag as TagIcon, Trash2, X } from 'lucide-svelte';
   import { api } from '../lib/api';
-  import { formatMoney } from '../lib/format';
+  import { formatMoney, safeHexColor } from '../lib/format';
   import type { Category, CategoryGroup, Rule, RuleApplyResult, Tag } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -264,7 +264,7 @@
         <div class="flex flex-wrap gap-2">
           {#each tags as tag}
             <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200">
-              <span class="h-2 w-2 rounded-full" style="background-color: {tag.color}"></span>
+              <span class="h-2 w-2 rounded-full" style:background-color={safeHexColor(tag.color)}></span>
               #{tag.name}
               <button onclick={() => handleDeleteTag(tag)} class="text-slate-500 hover:text-rose-400"><X class="h-3 w-3" /></button>
             </span>

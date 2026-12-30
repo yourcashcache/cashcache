@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles, X } from 'lucide-svelte';
   import { api, getCachedApi } from '../lib/api';
-  import { dollarsToCents, formatMoney } from '../lib/format';
+  import { dollarsToCents, formatMoney, safeHexColor } from '../lib/format';
   import type { BudgetCategoryView, MonthlyBudgetSummary } from '../lib/types';
 
   let {
@@ -345,7 +345,7 @@
               <div class="space-y-2 py-3">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex min-w-0 items-center gap-2">
-                    <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {item.category.color}"></span>
+                    <span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={safeHexColor(item.category.color)}></span>
                     <button
                       onclick={() => onFilterTransactions(item.category.id, month, item.category.name)}
                       class="truncate text-sm font-medium text-slate-100 hover:text-emerald-300"
@@ -433,7 +433,7 @@
                   <tr class="hover:bg-slate-800/25">
                     <td class="py-3 pr-4 pl-5">
                       <div class="flex items-center gap-2">
-                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {item.category.color}"></span>
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={safeHexColor(item.category.color)}></span>
                         <button
                           onclick={() => onFilterTransactions(item.category.id, month, item.category.name)}
                           class="font-medium text-slate-100 hover:text-emerald-300 hover:underline"

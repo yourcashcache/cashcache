@@ -14,28 +14,76 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when a unique constraint would be violated.
 var ErrConflict = errors.New("conflict")
 
+// ErrLimitExceeded is returned when a per-user or system resource limit would be exceeded.
+var ErrLimitExceeded = errors.New("limit exceeded")
+
+// KEKRotationUserUpdate updates a user's wrapped DEK and optionally migrates a legacy TOTP ciphertext.
+type KEKRotationUserUpdate struct {
+	UserID              string
+	EncryptedDEK        string
+	DEKVersion          int
+	TOTPSecretEncrypted *string
+}
+
+// KEKRotationConnectionUpdate migrates a legacy provider connection ciphertext.
+type KEKRotationConnectionUpdate struct {
+	ConnectionID         string
+	EncryptedCredentials string
+}
+
+// KEKRotationPushUpdate re-encrypts a push subscription's keys under the new master key.
+type KEKRotationPushUpdate struct {
+	ID              string
+	P256DHEncrypted string
+	AuthEncrypted   string
+}
+
+// KEKRotationPlan collects all ciphertext updates committed atomically during master KEK rotation.
+type KEKRotationPlan struct {
+	Users       []KEKRotationUserUpdate
+	Connections []KEKRotationConnectionUpdate
+	VAPIDJSON   *string
+	PushSubs    []KEKRotationPushUpdate
+}
+
 // Store defines the persistence contract shared by SQLite and future PostgreSQL backends.
 type Store interface {
 	Close() error
 	Ping(ctx context.Context) error
 	Engine() string
 	BackupToFile(ctx context.Context, destPath string) error
+	ApplyKEKRotation(ctx context.Context, plan KEKRotationPlan) error
 	SeedDefaultCategories(ctx context.Context) error
 
 	// Auth & Household Users
 	CountUsers(ctx context.Context) (int, error)
 	ListUsers(ctx context.Context) ([]domain.User, error)
 	CreateUser(ctx context.Context, user *domain.User) error
+	CreateFirstOwnerUser(ctx context.Context, user *domain.User) error
 	GetUserByUsername(ctx context.Context, username string) (*domain.User, error)
 	GetUserByID(ctx context.Context, id string) (*domain.User, error)
 	UpdateUserPassword(ctx context.Context, userID, passwordHash string) error
 	UpdateUserTOTP(ctx context.Context, userID string, encryptedSecret *string) error
+	ConsumeTOTPStep(ctx context.Context, userID string, step int64) (bool, error)
 	UpdateUserDEK(ctx context.Context, userID, encryptedDEK string, version int) error
 	DeleteUser(ctx context.Context, userID string) error
 	CreateSession(ctx context.Context, session *domain.Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*domain.Session, *domain.User, error)
+	ListSessionsByUserID(ctx context.Context, userID string) ([]domain.Session, error)
+	TouchSessionLastSeen(ctx context.Context, tokenHash, lastSeenAt string) error
+	SetSessionLocked(ctx context.Context, tokenHash string, lockedAt *string, authAt *string) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
+	DeleteSessionsByUserID(ctx context.Context, userID string) error
+	DeleteSessionsByUserIDExcept(ctx context.Context, userID, keepTokenHash string) error
 	DeleteExpiredSessions(ctx context.Context, nowRFC3339 string) error
+
+	// WebAuthn Passkeys
+	CountPasskeys(ctx context.Context) (int, error)
+	ListPasskeysByUser(ctx context.Context, userID string) ([]domain.PasskeyCredential, error)
+	GetPasskeyByCredentialID(ctx context.Context, credID string) (*domain.PasskeyCredential, error)
+	CreatePasskey(ctx context.Context, cred *domain.PasskeyCredential) error
+	UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, lastUsedAt string) error
+	DeletePasskey(ctx context.Context, userID, id string) error
 
 	// Accounts & Balance Snapshots
 	ListAccounts(ctx context.Context) ([]domain.Account, error)
@@ -130,6 +178,7 @@ type Store interface {
 	// App Settings & Goals
 	GetAppSetting(ctx context.Context, key string) (string, error)
 	SetAppSetting(ctx context.Context, key, valueJSON string) error
+	SetAppSettingIfAbsent(ctx context.Context, key, valueJSON string) (bool, error)
 	ListGoals(ctx context.Context) ([]domain.Goal, error)
 	CreateGoal(ctx context.Context, g *domain.Goal) error
 	UpdateGoal(ctx context.Context, g *domain.Goal) error

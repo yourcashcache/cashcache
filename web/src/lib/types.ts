@@ -30,6 +30,7 @@ export interface AuthStatus {
   passkey_login_available?: boolean;
   lock_prefs?: AppLockPrefs;
   has_passkeys?: boolean;
+  locked?: boolean;
 }
 
 export interface PasskeyInfo {

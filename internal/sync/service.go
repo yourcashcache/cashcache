@@ -189,7 +189,7 @@ func (s *Service) encryptConnectionCreds(ctx context.Context, ownerUserID, connI
 
 func (s *Service) decryptConnectionCreds(ctx context.Context, conn *domain.ProviderConnection) (string, error) {
 	if !strings.HasPrefix(conn.EncryptedCredentials, crypto.EnvelopePrefix) {
-		return s.cipher.Decrypt(conn.EncryptedCredentials)
+		return s.cipher.DecryptSystem("provider-credentials", conn.ID, conn.EncryptedCredentials)
 	}
 	if conn.OwnerUserID == nil || *conn.OwnerUserID == "" {
 		return "", errors.New("envelope-encrypted connection missing owner_user_id")
@@ -618,6 +618,31 @@ func (s *Service) SyncAllDue(ctx context.Context) error {
 		}
 		if _, err := s.SyncConnection(ctx, c.ID); err != nil && s.logger != nil {
 			s.logger.Warn("scheduled sync failed", "connection_id", c.ID, "error", err)
+		}
+	}
+	return nil
+}
+
+// GetPlaidWebhookVerificationKey fetches the public JWK for verifying a Plaid-Verification webhook JWT.
+func (s *Service) GetPlaidWebhookVerificationKey(ctx context.Context, keyID string) (*plaid.WebhookJWK, error) {
+	if !s.PlaidConfigured() {
+		return nil, errors.New("Plaid is not configured")
+	}
+	return s.plaid.GetWebhookVerificationKey(ctx, keyID)
+}
+
+// SyncAllPlaidActive immediately syncs all enabled Plaid connections that don't require re-authentication.
+func (s *Service) SyncAllPlaidActive(ctx context.Context) error {
+	conns, err := s.store.ListConnections(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range conns {
+		if c.Provider != "plaid" || !c.SyncEnabled || c.Status == "needs_reauth" {
+			continue
+		}
+		if _, err := s.SyncConnection(ctx, c.ID); err != nil && !errors.Is(err, ErrSyncInProgress) && !errors.Is(err, ErrSyncPaused) && s.logger != nil {
+			s.logger.Warn("webhook sync failed", "connection_id", c.ID, "error", err)
 		}
 	}
 	return nil

@@ -54,8 +54,13 @@ func (s *Store) ListTransactions(ctx context.Context, filter domain.TransactionF
 		args = append(args, *filter.MaxAmountCents)
 	}
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		pattern := "%" + q + "%"
-		where = append(where, "(t.display_name LIKE ? OR t.original_description LIKE ? OR COALESCE(t.merchant_name, '') LIKE ? OR COALESCE(t.notes, '') LIKE ?)")
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
+		pattern := "%" + escaped + "%"
+		op := "LIKE"
+		if s.dialect == DialectPostgres {
+			op = "ILIKE"
+		}
+		where = append(where, "(t.display_name "+op+" ? ESCAPE '\\' OR t.original_description "+op+" ? ESCAPE '\\' OR COALESCE(t.merchant_name, '') "+op+" ? ESCAPE '\\' OR COALESCE(t.notes, '') "+op+" ? ESCAPE '\\')")
 		args = append(args, pattern, pattern, pattern, pattern)
 	}
 

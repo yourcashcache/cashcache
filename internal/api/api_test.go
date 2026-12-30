@@ -76,7 +76,9 @@ func TestEndToEndAPIWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCipher: %v", err)
 	}
-	syncSvc := syncsvc.NewService(st, cipher, simplefin.NewClient(), plaid.NewClient("", "", "sandbox", ""), nil)
+	sfinClient := simplefin.NewClient()
+	sfinClient.EnableInsecureTestMode()
+	syncSvc := syncsvc.NewService(st, cipher, sfinClient, plaid.NewClient("", "", "sandbox", ""), nil)
 	authSvc := auth.NewService(st, false, "")
 	authSvc.SetCipher(cipher)
 	srv := NewServer(st, authSvc, syncSvc, nil, nil, ServerOptions{
@@ -522,8 +524,8 @@ func TestEndToEndAPIWorkflow(t *testing.T) {
 	}
 	code, _ := auth.ComputeTOTP(totpSetup.Secret, uint64(time.Now().UTC().Unix()/30))
 	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/totp/enable", map[string]string{
-		"secret": totpSetup.Secret,
-		"code":   code,
+		"password": "newsecurepassword456",
+		"code":     code,
 	})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -605,6 +607,13 @@ func TestEndToEndAPIWorkflow(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on bad webhook secret, got %d", resp.StatusCode)
 	}
+	// Query-string secret must be rejected to avoid log leakage.
+	qsWH, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/webhooks/plaid?secret=whsec-test", bytes.NewReader([]byte(`{"webhook_type":"TRANSACTIONS"}`)))
+	resp, _ = client.Do(qsWH)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on query-string webhook secret, got %d", resp.StatusCode)
+	}
 	goodWH, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/webhooks/plaid", bytes.NewReader([]byte(`{"webhook_type":"TRANSACTIONS"}`)))
 	goodWH.Header.Set("X-Webhook-Secret", "whsec-test")
 	resp, _ = client.Do(goodWH)
@@ -613,7 +622,7 @@ func TestEndToEndAPIWorkflow(t *testing.T) {
 		t.Fatalf("expected 200 on valid webhook, got %d", resp.StatusCode)
 	}
 
-	// Logout then verify TOTP challenge on login
+	// Logout then verify TOTP challenge + replay protection on login
 	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil)
 	resp.Body.Close()
 	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
@@ -624,11 +633,23 @@ func TestEndToEndAPIWorkflow(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 totp_required, got %d", resp.StatusCode)
 	}
+	// Replaying the exact step already consumed during enable must fail.
 	code, _ = auth.ComputeTOTP(totpSetup.Secret, uint64(time.Now().UTC().Unix()/30))
 	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
 		"username":  "adam",
 		"password":  "newsecurepassword456",
 		"totp_code": code,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected replayed TOTP code to return 401, got %d", resp.StatusCode)
+	}
+	// Next step (+1 within ±1 skew window) succeeds.
+	nextCode, _ := auth.ComputeTOTP(totpSetup.Secret, uint64(time.Now().UTC().Unix()/30)+1)
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username":  "adam",
+		"password":  "newsecurepassword456",
+		"totp_code": nextCode,
 	})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -660,7 +681,9 @@ func TestDeleteConnectionWithData(t *testing.T) {
 	}
 	authSvc := auth.NewService(st, false, "")
 	authSvc.SetCipher(cipher)
-	syncSvc := syncsvc.NewService(st, cipher, simplefin.NewClient(), plaid.NewClient("", "", "sandbox", ""), nil)
+	sfinClient := simplefin.NewClient()
+	sfinClient.EnableInsecureTestMode()
+	syncSvc := syncsvc.NewService(st, cipher, sfinClient, plaid.NewClient("", "", "sandbox", ""), nil)
 	srv := NewServer(st, authSvc, syncSvc, nil, nil, ServerOptions{
 		Cipher:  cipher,
 		DataDir: t.TempDir(),
@@ -1627,6 +1650,7 @@ func TestWebPushNotificationsAPI(t *testing.T) {
 		t.Fatalf("NewCipher: %v", err)
 	}
 	pushSvc := push.NewService(st, cipher, "mailto:test@example.com", nil)
+	pushSvc.EnableInsecureTestMode(nil)
 	authSvc := auth.NewService(st, false, "")
 	authSvc.SetCipher(cipher)
 	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{

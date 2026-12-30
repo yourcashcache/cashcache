@@ -5,7 +5,7 @@
   import EChart from '../components/EChart.svelte';
   import { api, buildReportsQuery, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
-  import { formatCompactDollars, formatMoney } from '../lib/format';
+  import { formatCompactDollars, formatMoney, safeHexColor, sanitizeCSVCell } from '../lib/format';
   import type { CashFlowReport, ReportsAnalytics } from '../lib/types';
 
   let {
@@ -293,7 +293,7 @@
     const lines = [
       'Tag,Transactions,Income USD,Expenses USD,Net USD',
       ...rows.map((r) =>
-        `"${r.tag_name.replace(/"/g, '""')}",${r.tx_count},${(r.income_cents / 100).toFixed(2)},${(r.expense_cents / 100).toFixed(2)},${(r.net_cents / 100).toFixed(2)}`
+        `"${sanitizeCSVCell(r.tag_name).replace(/"/g, '""')}",${r.tx_count},${(r.income_cents / 100).toFixed(2)},${(r.expense_cents / 100).toFixed(2)},${(r.net_cents / 100).toFixed(2)}`
       )
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -518,7 +518,7 @@
                           onclick={() => onFilterCategory?.(cat.category_id, data!.period_start, data!.period_end, cat.category_name)}
                           class="flex max-w-[200px] items-center gap-2 text-left text-slate-100 hover:text-emerald-300 hover:underline"
                         >
-                          <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {cat.category_color}"></span>
+                          <span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={safeHexColor(cat.category_color)}></span>
                           <span class="truncate">{cat.category_name}</span>
                         </button>
                       </td>
@@ -647,7 +647,7 @@
                   <tr class="hover:bg-slate-800/25">
                     <td class="py-2.5 pr-4 pl-5">
                       <div class="flex max-w-[200px] items-center gap-2 font-medium text-slate-100">
-                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {mv.category_color}"></span>
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={safeHexColor(mv.category_color)}></span>
                         <span class="truncate">{mv.category_name}</span>
                       </div>
                     </td>
@@ -696,7 +696,7 @@
                   <tr class="hover:bg-slate-800/25">
                     <td class="py-2.5 pr-4 pl-5">
                       <div class="flex max-w-[190px] items-center gap-2 font-medium text-slate-100">
-                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {row.category_color}"></span>
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={safeHexColor(row.category_color)}></span>
                         <span class="truncate">{row.category_name}</span>
                       </div>
                     </td>
@@ -938,12 +938,12 @@
                             onclick={() => onFilterTag?.(tr.tag_id, analytics!.period_start, analytics!.period_end, tr.tag_name)}
                             class="inline-flex items-center gap-1.5 font-medium text-slate-100 hover:text-emerald-300 hover:underline"
                           >
-                            <span class="h-2 w-2 rounded-full" style="background-color: {tr.tag_color}"></span>
+                            <span class="h-2 w-2 rounded-full" style:background-color={safeHexColor(tr.tag_color)}></span>
                             #{tr.tag_name}
                           </button>
                         {:else}
                           <span class="inline-flex items-center gap-1.5 font-medium text-slate-100">
-                            <span class="h-2 w-2 rounded-full" style="background-color: {tr.tag_color}"></span>
+                            <span class="h-2 w-2 rounded-full" style:background-color={safeHexColor(tr.tag_color)}></span>
                             #{tr.tag_name}
                           </span>
                         {/if}

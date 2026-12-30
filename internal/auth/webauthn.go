@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
@@ -21,55 +22,37 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+
+	"money/internal/domain"
 )
 
 const (
 	// WebAuthnCOSEAlgES256 is ECDSA with SHA-256 on P-256 (used by Apple Face ID / Touch ID).
 	WebAuthnCOSEAlgES256 = -7
+	// WebAuthnCOSEAlgEdDSA is Ed25519 (widely supported by modern FIDO2 security keys).
+	WebAuthnCOSEAlgEdDSA = -8
 	// WebAuthnCOSEAlgRS256 is RSASSA-PKCS1-v1_5 with SHA-256.
 	WebAuthnCOSEAlgRS256 = -257
 
-	webAuthnChallengeTTL = 5 * time.Minute
-	webAuthnFlagUP       = 0x01
-	webAuthnFlagUV       = 0x04
-	webAuthnFlagAT       = 0x40
-	cborMaxDepth         = 16
+	webAuthnChallengeTTL  = 5 * time.Minute
+	maxWebAuthnChallenges = 1024
+	webAuthnFlagUP        = 0x01
+	webAuthnFlagUV        = 0x04
+	webAuthnFlagAT        = 0x40
+	cborMaxDepth          = 16
 )
 
-// PasskeyCredential represents a registered WebAuthn platform credential (public key only).
-type PasskeyCredential struct {
-	ID           string `json:"id"`
-	UserID       string `json:"user_id"`
-	CredentialID string `json:"credential_id"`
-	PublicKey    string `json:"public_key"` // base64url SPKI DER
-	Alg          int    `json:"alg"`
-	Label        string `json:"label"`
-	SignCount    uint32 `json:"sign_count"`
-	CreatedAt    string `json:"created_at"`
-	LastUsedAt   string `json:"last_used_at,omitempty"`
-}
+// ErrTooManyChallenges is returned when outstanding WebAuthn challenges hit the cap.
+var ErrTooManyChallenges = errors.New("too many pending authentication challenges")
 
-// PasskeySummary is the safe public projection returned to the client.
-type PasskeySummary struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Alg        int    `json:"alg"`
-	CreatedAt  string `json:"created_at"`
-	LastUsedAt string `json:"last_used_at,omitempty"`
-}
+// PasskeyCredential aliases domain.PasskeyCredential for backward compatibility.
+type PasskeyCredential = domain.PasskeyCredential
 
-// Summary converts a stored credential into its public projection.
-func (p PasskeyCredential) Summary() PasskeySummary {
-	return PasskeySummary{
-		ID:         p.ID,
-		Label:      p.Label,
-		Alg:        p.Alg,
-		CreatedAt:  p.CreatedAt,
-		LastUsedAt: p.LastUsedAt,
-	}
-}
+// PasskeySummary aliases domain.PasskeySummary for backward compatibility.
+type PasskeySummary = domain.PasskeySummary
 
 // AppLockPrefs stores per-user PWA auto-lock and app-switcher privacy settings.
 type AppLockPrefs struct {
@@ -109,7 +92,7 @@ type WebAuthnChallenge struct {
 	ExpiresAt time.Time
 }
 
-// IssueWebAuthnChallenge creates and stores a fresh 32-byte random WebAuthn challenge.
+// IssueWebAuthnChallenge creates and stores a fresh 32-byte random WebAuthn challenge with bounded memory.
 func (s *Service) IssueWebAuthnChallenge(purpose, userID, rpID, origin string) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -123,10 +106,17 @@ func (s *Service) IssueWebAuthnChallenge(purpose, userID, rpID, origin string) (
 	if s.challenges == nil {
 		s.challenges = make(map[string]WebAuthnChallenge)
 	}
-	for k, v := range s.challenges {
-		if now.After(v.ExpiresAt) {
-			delete(s.challenges, k)
+	// Prune periodically or when nearing capacity instead of scanning O(N) on every single request.
+	if now.Sub(s.challengeLastPrune) >= 10*time.Second || len(s.challenges) >= maxWebAuthnChallenges {
+		for k, v := range s.challenges {
+			if now.After(v.ExpiresAt) {
+				delete(s.challenges, k)
+			}
 		}
+		s.challengeLastPrune = now
+	}
+	if len(s.challenges) >= maxWebAuthnChallenges {
+		return "", ErrTooManyChallenges
 	}
 	s.challenges[ch] = WebAuthnChallenge{
 		Challenge: ch,
@@ -166,27 +156,81 @@ func (s *Service) ConsumeWebAuthnChallenge(challenge, purpose, userID string) (W
 	return entry, nil
 }
 
-// ResolveWebAuthnOrigin derives and validates the RP ID and Origin for a WebAuthn ceremony.
+func normalizeOrigin(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", errors.New("invalid origin")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return "", errors.New("unsupported origin scheme")
+	}
+	host := normalizeHostPort(u.Host, scheme)
+	if host == "" {
+		return "", errors.New("invalid origin host")
+	}
+	return scheme + "://" + host, nil
+}
+
+func normalizeHostPort(hostport, scheme string) string {
+	hostport = strings.TrimSpace(strings.ToLower(hostport))
+	h, p, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return strings.Trim(hostport, "[]")
+	}
+	h = strings.Trim(h, "[]")
+	if (scheme == "https" && p == "443") || (scheme == "http" && p == "80") || p == "" {
+		return h
+	}
+	return net.JoinHostPort(h, p)
+}
+
+func isLoopbackHostname(host string) bool {
+	h := strings.ToLower(strings.Trim(host, "[]"))
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
+// ResolveWebAuthnOrigin derives and strictly validates the RP ID and Origin using configured allowlists and trusted proxy settings.
+func (s *Service) ResolveWebAuthnOrigin(r *http.Request) (rpID, origin string, err error) {
+	trustForwarded := s != nil && s.IsTrustedProxy(r.RemoteAddr)
+	cookieSecure := s != nil && s.cookieSecure
+	var allowedRPID string
+	var allowedOrigins []string
+	if s != nil {
+		allowedRPID = s.webAuthnRPID
+		allowedOrigins = s.webAuthnAllowedOrigins
+	}
+	return resolveWebAuthnOrigin(r, cookieSecure, trustForwarded, allowedRPID, allowedOrigins)
+}
+
+// ResolveWebAuthnOrigin preserves the standalone helper signature for callers/tests using conservative HTTPS + port checks.
 func ResolveWebAuthnOrigin(r *http.Request) (rpID, origin string, err error) {
-	reqHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	return resolveWebAuthnOrigin(r, false, true, "", nil)
+}
+
+func resolveWebAuthnOrigin(r *http.Request, requireHTTPS bool, trustForwarded bool, allowedRPID string, allowedOrigins []string) (rpID, origin string, err error) {
+	reqHost := ""
+	if trustForwarded {
+		reqHost = strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+		if idx := strings.IndexByte(reqHost, ','); idx >= 0 {
+			reqHost = strings.TrimSpace(reqHost[:idx])
+		}
+	}
 	if reqHost == "" {
 		reqHost = strings.TrimSpace(r.Host)
-	} else if idx := strings.IndexByte(reqHost, ','); idx >= 0 {
-		reqHost = strings.TrimSpace(reqHost[:idx])
 	}
 	if reqHost == "" {
 		return "", "", errors.New("missing request host")
 	}
-	reqHostname := splitHostname(reqHost)
-	if reqHostname == "" {
-		return "", "", errors.New("invalid request host")
-	}
 
 	rawOrigin := strings.TrimSpace(r.Header.Get("Origin"))
 	if rawOrigin == "" {
-		scheme := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
-		if idx := strings.IndexByte(scheme, ','); idx >= 0 {
-			scheme = strings.TrimSpace(scheme[:idx])
+		scheme := ""
+		if trustForwarded {
+			scheme = strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+			if idx := strings.IndexByte(scheme, ','); idx >= 0 {
+				scheme = strings.TrimSpace(scheme[:idx])
+			}
 		}
 		if scheme == "" {
 			if r.TLS != nil {
@@ -198,27 +242,40 @@ func ResolveWebAuthnOrigin(r *http.Request) (rpID, origin string, err error) {
 		rawOrigin = scheme + "://" + reqHost
 	}
 
-	u, err := url.Parse(rawOrigin)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", "", errors.New("invalid origin")
+	normOrigin, err := normalizeOrigin(rawOrigin)
+	if err != nil {
+		return "", "", err
 	}
+	u, _ := url.Parse(normOrigin)
 	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && scheme != "http" {
-		return "", "", errors.New("unsupported origin scheme")
-	}
+	originHost := normalizeHostPort(u.Host, scheme)
 	originHostname := strings.ToLower(u.Hostname())
-	if originHostname == "" || !strings.EqualFold(originHostname, reqHostname) {
-		return "", "", errors.New("origin host does not match request host")
-	}
-	return originHostname, scheme + "://" + strings.ToLower(u.Host), nil
-}
 
-func splitHostname(hostport string) string {
-	h, _, err := net.SplitHostPort(hostport)
-	if err == nil {
-		return strings.ToLower(h)
+	if scheme == "http" && (requireHTTPS || !isLoopbackHostname(originHostname)) {
+		return "", "", errors.New("WebAuthn requires HTTPS origin")
 	}
-	return strings.ToLower(strings.Trim(hostport, "[]"))
+
+	if len(allowedOrigins) > 0 {
+		if !slices.Contains(allowedOrigins, normOrigin) {
+			return "", "", errors.New("origin not in WEBAUTHN_ALLOWED_ORIGINS")
+		}
+		if allowedRPID != "" {
+			return allowedRPID, normOrigin, nil
+		}
+		return originHostname, normOrigin, nil
+	}
+
+	reqNormHost := normalizeHostPort(reqHost, scheme)
+	if originHost == "" || !strings.EqualFold(originHost, reqNormHost) {
+		return "", "", errors.New("origin host/port does not match request host")
+	}
+	if allowedRPID != "" {
+		if originHostname != allowedRPID && !strings.HasSuffix(originHostname, "."+allowedRPID) {
+			return "", "", errors.New("origin host does not match WEBAUTHN_RP_ID")
+		}
+		return allowedRPID, normOrigin, nil
+	}
+	return originHostname, normOrigin, nil
 }
 
 type clientDataJSONPayload struct {
@@ -289,9 +346,12 @@ func VerifyWebAuthnRegistration(
 	if err != nil {
 		return "", "", 0, 0, fmt.Errorf("decode attestationObject: %w", err)
 	}
-	val, _, err := decodeCBORPrefix(attBytes, 0)
+	val, consumed, err := decodeCBORPrefix(attBytes, 0)
 	if err != nil {
 		return "", "", 0, 0, fmt.Errorf("decode attestationObject CBOR: %w", err)
+	}
+	if consumed != len(attBytes) {
+		return "", "", 0, 0, errors.New("attestationObject contains trailing bytes")
 	}
 	attMap, ok := val.(map[any]any)
 	if !ok {
@@ -388,19 +448,40 @@ func parseCOSEPublicKey(m map[any]any) (crypto.PublicKey, int, error) {
 			Y:     new(big.Int).SetBytes(y),
 		}, WebAuthnCOSEAlgES256, nil
 
+	case kty == 1 && algVal == WebAuthnCOSEAlgEdDSA:
+		crv, ok := coseInt(m, -1)
+		if !ok || crv != 6 {
+			return nil, 0, errors.New("unsupported OKP curve (expected Ed25519)")
+		}
+		x, okX := m[int64(-2)].([]byte)
+		if !okX || len(x) != ed25519.PublicKeySize {
+			return nil, 0, errors.New("invalid Ed25519 public key bytes in COSE key")
+		}
+		pub := make(ed25519.PublicKey, ed25519.PublicKeySize)
+		copy(pub, x)
+		return pub, WebAuthnCOSEAlgEdDSA, nil
+
 	case kty == 3 && algVal == WebAuthnCOSEAlgRS256:
 		nBytes, okN := m[int64(-1)].([]byte)
 		eBytes, okE := m[int64(-2)].([]byte)
-		if !okN || !okE || len(nBytes) < 256 || len(eBytes) == 0 || len(eBytes) > 8 {
+		if !okN || !okE || len(nBytes) < 256 || len(nBytes) > 1024 || len(eBytes) == 0 || len(eBytes) > 4 {
 			return nil, 0, errors.New("invalid RSA parameters in COSE key")
 		}
-		e := int(new(big.Int).SetBytes(eBytes).Int64())
-		if e <= 1 {
+		n := new(big.Int).SetBytes(nBytes)
+		if n.BitLen() < 2048 || n.BitLen() > 8192 {
+			return nil, 0, errors.New("RSA modulus must be between 2048 and 8192 bits")
+		}
+		eBig := new(big.Int).SetBytes(eBytes)
+		if !eBig.IsInt64() {
+			return nil, 0, errors.New("invalid RSA public exponent")
+		}
+		eVal := eBig.Int64()
+		if eVal < 3 || eVal%2 == 0 || eVal > math.MaxInt32 {
 			return nil, 0, errors.New("invalid RSA public exponent")
 		}
 		return &rsa.PublicKey{
-			N: new(big.Int).SetBytes(nBytes),
-			E: e,
+			N: n,
+			E: int(eVal),
 		}, WebAuthnCOSEAlgRS256, nil
 
 	default:
@@ -457,8 +538,9 @@ func VerifyWebAuthnAssertion(
 	}
 
 	newSignCount := binary.BigEndian.Uint32(authData[33:37])
-	// Apple iCloud Keychain synced passkeys always report signCount == 0; only enforce monotonicity when both are > 0.
-	if cred.SignCount > 0 && newSignCount > 0 && newSignCount <= cred.SignCount {
+	// Apple iCloud Keychain synced passkeys always report signCount == 0 (both stored and new are 0).
+	// If either counter is non-zero, enforce strict monotonicity to detect cloned authenticators (incl. reset-to-zero).
+	if (cred.SignCount > 0 || newSignCount > 0) && newSignCount <= cred.SignCount {
 		return 0, errors.New("authenticator signCount did not advance")
 	}
 
@@ -479,14 +561,28 @@ func VerifyWebAuthnAssertion(
 	signed := make([]byte, len(authData)+len(cdHash))
 	copy(signed, authData)
 	copy(signed[len(authData):], cdHash[:])
-	digest := sha256.Sum256(signed)
 
 	switch k := pub.(type) {
 	case *ecdsa.PublicKey:
+		if cred.Alg != WebAuthnCOSEAlgES256 || k.Curve != elliptic.P256() {
+			return 0, errors.New("stored ECDSA key does not match ES256/P-256")
+		}
+		digest := sha256.Sum256(signed)
 		if !ecdsa.VerifyASN1(k, digest[:], sig) {
 			return 0, errors.New("invalid ECDSA signature")
 		}
+	case ed25519.PublicKey:
+		if cred.Alg != WebAuthnCOSEAlgEdDSA {
+			return 0, errors.New("stored Ed25519 key does not match EdDSA alg")
+		}
+		if !ed25519.Verify(k, signed, sig) {
+			return 0, errors.New("invalid Ed25519 signature")
+		}
 	case *rsa.PublicKey:
+		if cred.Alg != WebAuthnCOSEAlgRS256 || k.N.BitLen() < 2048 {
+			return 0, errors.New("stored RSA key does not match RS256 requirements")
+		}
+		digest := sha256.Sum256(signed)
 		if err := rsa.VerifyPKCS1v15(k, crypto.SHA256, digest[:], sig); err != nil {
 			return 0, errors.New("invalid RSA signature")
 		}
@@ -607,7 +703,12 @@ func decodeCBORPrefix(data []byte, depth int) (any, int, error) {
 			pos += vConsumed
 			switch kt := k.(type) {
 			case string, int64, uint64:
+				if _, exists := m[kt]; exists {
+					return nil, 0, errors.New("duplicate CBOR map key")
+				}
 				m[kt] = v
+			default:
+				return nil, 0, fmt.Errorf("unsupported CBOR map key type %T", k)
 			}
 		}
 		return m, pos, nil

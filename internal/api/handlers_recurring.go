@@ -201,6 +201,10 @@ func (s *Server) handleUpdateRecurring(w http.ResponseWriter, r *http.Request) {
 		if *req.EndDate == "" {
 			existing.EndDate = nil
 		} else {
+			if err := domain.ValidateDateISO(*req.EndDate); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			existing.EndDate = req.EndDate
 		}
 	}

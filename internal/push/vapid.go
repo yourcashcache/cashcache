@@ -75,44 +75,7 @@ func LoadOrCreateVAPIDKeys(ctx context.Context, st store.Store, cipher *crypto.C
 
 	raw, err := st.GetAppSetting(ctx, vapidSettingKey)
 	if err == nil && strings.TrimSpace(raw) != "" {
-		var env storedVAPIDEnvelope
-		if err := json.Unmarshal([]byte(raw), &env); err != nil || env.Ciphertext == "" {
-			return nil, errors.New("corrupt stored VAPID envelope")
-		}
-		plain, err := cipher.Decrypt(env.Ciphertext)
-		if err != nil {
-			return nil, fmt.Errorf("decrypt VAPID keys: %w", err)
-		}
-		var pair storedVAPIDPair
-		if err := json.Unmarshal([]byte(plain), &pair); err != nil {
-			return nil, errors.New("corrupt decrypted VAPID key pair")
-		}
-		privBytes, err := DecodeBase64Flexible(pair.Priv)
-		if err != nil || len(privBytes) != 32 {
-			return nil, errors.New("invalid stored VAPID private key bytes")
-		}
-		defer clear(privBytes)
-		ecdhPriv, err := ecdh.P256().NewPrivateKey(privBytes)
-		if err != nil {
-			return nil, fmt.Errorf("parse stored VAPID private key: %w", err)
-		}
-		pubBytes := ecdhPriv.PublicKey().Bytes()
-		if len(pubBytes) != 65 || pubBytes[0] != 0x04 {
-			return nil, errors.New("invalid reconstructed VAPID public key")
-		}
-		priv := &ecdsa.PrivateKey{
-			PublicKey: ecdsa.PublicKey{
-				Curve: elliptic.P256(),
-				X:     new(big.Int).SetBytes(pubBytes[1:33]),
-				Y:     new(big.Int).SetBytes(pubBytes[33:65]),
-			},
-			D: new(big.Int).SetBytes(privBytes),
-		}
-		return &VAPIDKeys{
-			PrivateKey:   priv,
-			PublicKeyB64: base64.RawURLEncoding.EncodeToString(pubBytes),
-			Subject:      subj,
-		}, nil
+		return parseStoredVAPID(cipher, raw, subj)
 	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, fmt.Errorf("read VAPID keys setting: %w", err)
@@ -140,7 +103,7 @@ func LoadOrCreateVAPIDKeys(ctx context.Context, st store.Store, cipher *crypto.C
 	}
 	defer clear(pairJSON)
 
-	ciphertext, err := cipher.Encrypt(string(pairJSON))
+	ciphertext, err := cipher.EncryptSystem("vapid", vapidSettingKey, string(pairJSON))
 	if err != nil {
 		return nil, fmt.Errorf("encrypt VAPID keys: %w", err)
 	}
@@ -148,8 +111,17 @@ func LoadOrCreateVAPIDKeys(ctx context.Context, st store.Store, cipher *crypto.C
 	if err != nil {
 		return nil, fmt.Errorf("marshal VAPID envelope: %w", err)
 	}
-	if err := st.SetAppSetting(ctx, vapidSettingKey, string(envJSON)); err != nil {
+	inserted, err := st.SetAppSettingIfAbsent(ctx, vapidSettingKey, string(envJSON))
+	if err != nil {
 		return nil, fmt.Errorf("persist VAPID keys: %w", err)
+	}
+	if !inserted {
+		// Another instance initialized VAPID keys concurrently; load the winning record.
+		winner, rErr := st.GetAppSetting(ctx, vapidSettingKey)
+		if rErr != nil {
+			return nil, fmt.Errorf("reload winning VAPID keys: %w", rErr)
+		}
+		return parseStoredVAPID(cipher, winner, subj)
 	}
 
 	return &VAPIDKeys{
@@ -159,13 +131,81 @@ func LoadOrCreateVAPIDKeys(ctx context.Context, st store.Store, cipher *crypto.C
 	}, nil
 }
 
-// SignVAPIDHeader produces an RFC 8292 Authorization header ("vapid t=<JWT>, k=<pub>") for endpoint.
+func parseStoredVAPID(cipher *crypto.Cipher, raw, subj string) (*VAPIDKeys, error) {
+	var env storedVAPIDEnvelope
+	if err := json.Unmarshal([]byte(raw), &env); err != nil || env.Ciphertext == "" {
+		return nil, errors.New("corrupt stored VAPID envelope")
+	}
+	plain, err := cipher.DecryptSystem("vapid", vapidSettingKey, env.Ciphertext)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt VAPID keys: %w", err)
+	}
+	var pair storedVAPIDPair
+	if err := json.Unmarshal([]byte(plain), &pair); err != nil {
+		return nil, errors.New("corrupt decrypted VAPID key pair")
+	}
+	privBytes, err := DecodeBase64Flexible(pair.Priv)
+	if err != nil || len(privBytes) != 32 {
+		return nil, errors.New("invalid stored VAPID private key bytes")
+	}
+	defer clear(privBytes)
+	ecdhPriv, err := ecdh.P256().NewPrivateKey(privBytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse stored VAPID private key: %w", err)
+	}
+	pubBytes := ecdhPriv.PublicKey().Bytes()
+	if len(pubBytes) != 65 || pubBytes[0] != 0x04 {
+		return nil, errors.New("invalid reconstructed VAPID public key")
+	}
+	priv := &ecdsa.PrivateKey{
+		PublicKey: ecdsa.PublicKey{
+			Curve: elliptic.P256(),
+			X:     new(big.Int).SetBytes(pubBytes[1:33]),
+			Y:     new(big.Int).SetBytes(pubBytes[33:65]),
+		},
+		D: new(big.Int).SetBytes(privBytes),
+	}
+	return &VAPIDKeys{
+		PrivateKey:   priv,
+		PublicKeyB64: base64.RawURLEncoding.EncodeToString(pubBytes),
+		Subject:      subj,
+	}, nil
+}
+
+// ReencryptVAPIDSetting decrypts the stored vapid_keys setting under oldCipher and re-encrypts it under newCipher using EncryptSystem.
+func ReencryptVAPIDSetting(oldCipher, newCipher *crypto.Cipher, raw string) (string, error) {
+	var env storedVAPIDEnvelope
+	if err := json.Unmarshal([]byte(raw), &env); err != nil || env.Ciphertext == "" {
+		return "", errors.New("corrupt stored VAPID envelope")
+	}
+	plain, err := oldCipher.DecryptSystem("vapid", vapidSettingKey, env.Ciphertext)
+	if err != nil {
+		return "", fmt.Errorf("decrypt VAPID keys: %w", err)
+	}
+	plainBytes := []byte(plain)
+	defer clear(plainBytes)
+	ciphertext, err := newCipher.EncryptSystem("vapid", vapidSettingKey, plain)
+	if err != nil {
+		return "", fmt.Errorf("re-encrypt VAPID keys: %w", err)
+	}
+	out, err := json.Marshal(storedVAPIDEnvelope{Ciphertext: ciphertext})
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// SignVAPIDHeader produces an RFC 8292 Authorization header ("vapid t=<JWT>, k=<pub>") for an HTTPS endpoint.
 func SignVAPIDHeader(keys *VAPIDKeys, endpoint string, now time.Time) (string, error) {
+	return signVAPIDHeader(keys, endpoint, now, false)
+}
+
+func signVAPIDHeader(keys *VAPIDKeys, endpoint string, now time.Time, allowHTTP bool) (string, error) {
 	if keys == nil || keys.PrivateKey == nil {
 		return "", errors.New("VAPID keys not initialized")
 	}
 	u, err := url.Parse(strings.TrimSpace(endpoint))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	if err != nil || u.Host == "" || (u.Scheme != "https" && !(allowHTTP && u.Scheme == "http")) {
 		return "", errors.New("invalid push endpoint URL")
 	}
 	aud := u.Scheme + "://" + u.Host

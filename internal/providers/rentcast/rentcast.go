@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -102,7 +103,7 @@ func (c *Client) GetValuation(ctx context.Context, address string) (*Valuation, 
 	}
 
 	var payload avmResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil {
 		return nil, errors.New("failed decoding RentCast response")
 	}
 	if payload.Price == nil {

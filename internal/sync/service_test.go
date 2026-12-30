@@ -94,7 +94,9 @@ func TestSimpleFINSyncPendingPromotionTransfersAndRecurring(t *testing.T) {
 		t.Fatalf("CreateUser owner: %v", err)
 	}
 
-	svc := NewService(st, cipher, simplefin.NewClient(), plaid.NewClient("", "", "sandbox", ""), nil)
+	sfinClient := simplefin.NewClient()
+	sfinClient.EnableInsecureTestMode()
+	svc := NewService(st, cipher, sfinClient, plaid.NewClient("", "", "sandbox", ""), nil)
 	token := base64.StdEncoding.EncodeToString([]byte(ts.URL + "/claim"))
 	conn, run1, err := svc.ConnectSimpleFIN(ctx, owner.ID, token, "My Bank")
 	if err != nil {
@@ -279,7 +281,9 @@ func TestEnvelopeEncryptionUserIsolationAndCryptoShred(t *testing.T) {
 		t.Fatalf("CreateUser bob: %v", err)
 	}
 
-	svc := NewService(st, cipher, simplefin.NewClient(), plaid.NewClient("", "", "sandbox", ""), nil)
+	sfinClient := simplefin.NewClient()
+	sfinClient.EnableInsecureTestMode()
+	svc := NewService(st, cipher, sfinClient, plaid.NewClient("", "", "sandbox", ""), nil)
 	tokAlice := base64.StdEncoding.EncodeToString([]byte(ts.URL + "/claim-alice"))
 	tokBob := base64.StdEncoding.EncodeToString([]byte(ts.URL + "/claim-bob"))
 

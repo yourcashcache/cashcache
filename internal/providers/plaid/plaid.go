@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -115,13 +116,13 @@ func (c *Client) post(ctx context.Context, path string, body map[string]any, out
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var pErr apiError
-		if decErr := json.NewDecoder(resp.Body).Decode(&pErr); decErr == nil && pErr.ErrorCode != "" {
+		if decErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&pErr); decErr == nil && pErr.ErrorCode != "" {
 			return &pErr
 		}
 		return fmt.Errorf("plaid %s returned HTTP %d", path, resp.StatusCode)
 	}
 	if out != nil {
-		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out); err != nil {
 			return fmt.Errorf("decode plaid %s response: %w", path, err)
 		}
 	}
@@ -684,4 +685,29 @@ func normalizeInvSubtype(sub, typ string) string {
 	default:
 		return "other"
 	}
+}
+
+// WebhookJWK holds the public JWK returned by Plaid's /webhook_verification_key/get endpoint.
+type WebhookJWK struct {
+	Alg       string `json:"alg"`
+	Crv       string `json:"crv"`
+	Kid       string `json:"kid"`
+	Kty       string `json:"kty"`
+	X         string `json:"x"`
+	Y         string `json:"y"`
+	ExpiredAt *int64 `json:"expired_at"`
+}
+
+// GetWebhookVerificationKey retrieves the public JWK used to verify a Plaid-Verification webhook JWT.
+func (c *Client) GetWebhookVerificationKey(ctx context.Context, keyID string) (*WebhookJWK, error) {
+	if strings.TrimSpace(keyID) == "" {
+		return nil, errors.New("key_id is required")
+	}
+	var resp struct {
+		Key WebhookJWK `json:"key"`
+	}
+	if err := c.post(ctx, "/webhook_verification_key/get", map[string]any{"key_id": keyID}, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Key, nil
 }

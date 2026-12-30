@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"money/internal/domain"
 	"money/internal/store"
 )
 
@@ -65,6 +66,71 @@ func (s *Store) BackupToFile(ctx context.Context, destPath string) error {
 	_, err := s.writeDB.ExecContext(ctx, `VACUUM INTO ?`, destPath)
 	if err != nil {
 		return fmt.Errorf("vacuum into backup file: %w", err)
+	}
+	if err := os.Chmod(destPath, 0o600); err != nil {
+		return fmt.Errorf("chmod backup file: %w", err)
+	}
+	return nil
+}
+
+// ApplyKEKRotation atomically commits all master KEK rotation updates in a single database transaction.
+func (s *Store) ApplyKEKRotation(ctx context.Context, plan store.KEKRotationPlan) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin KEK rotation tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, u := range plan.Users {
+		ver := u.DEKVersion
+		if ver <= 0 {
+			ver = 1
+		}
+		if u.TOTPSecretEncrypted != nil {
+			if _, err := s.txExec(ctx, tx,
+				`UPDATE users SET encrypted_dek = ?, dek_version = ?, totp_secret_encrypted = ? WHERE id = ?`,
+				u.EncryptedDEK, ver, *u.TOTPSecretEncrypted, u.UserID,
+			); err != nil {
+				return fmt.Errorf("rotate user %s DEK+TOTP: %w", u.UserID, err)
+			}
+		} else {
+			if _, err := s.txExec(ctx, tx,
+				`UPDATE users SET encrypted_dek = ?, dek_version = ? WHERE id = ?`,
+				u.EncryptedDEK, ver, u.UserID,
+			); err != nil {
+				return fmt.Errorf("rotate user %s DEK: %w", u.UserID, err)
+			}
+		}
+	}
+	for _, c := range plan.Connections {
+		if _, err := s.txExec(ctx, tx,
+			`UPDATE provider_connections SET encrypted_credentials = ? WHERE id = ?`,
+			c.EncryptedCredentials, c.ConnectionID,
+		); err != nil {
+			return fmt.Errorf("rotate connection %s credentials: %w", c.ConnectionID, err)
+		}
+	}
+	if plan.VAPIDJSON != nil {
+		now := domain.NowUTC()
+		if _, err := s.txExec(ctx, tx, `
+			INSERT INTO app_settings (key, value_json, updated_at)
+			VALUES ('vapid_keys', ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+			*plan.VAPIDJSON, now,
+		); err != nil {
+			return fmt.Errorf("rotate vapid_keys: %w", err)
+		}
+	}
+	for _, p := range plan.PushSubs {
+		if _, err := s.txExec(ctx, tx,
+			`UPDATE push_subscriptions SET p256dh_encrypted = ?, auth_encrypted = ? WHERE id = ?`,
+			p.P256DHEncrypted, p.AuthEncrypted, p.ID,
+		); err != nil {
+			return fmt.Errorf("rotate push subscription %s: %w", p.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit KEK rotation tx: %w", err)
 	}
 	return nil
 }

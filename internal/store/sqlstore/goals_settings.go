@@ -38,6 +38,24 @@ func (s *Store) SetAppSetting(ctx context.Context, key, valueJSON string) error 
 	return nil
 }
 
+func (s *Store) SetAppSettingIfAbsent(ctx context.Context, key, valueJSON string) (bool, error) {
+	now := domain.NowUTC()
+	res, err := s.execWrite(ctx, `
+		INSERT INTO app_settings (key, value_json, updated_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(key) DO NOTHING`,
+		key, valueJSON, now,
+	)
+	if err != nil {
+		return false, fmt.Errorf("set app setting if absent %q: %w", key, err)
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return aff == 1, nil
+}
+
 func (s *Store) ListGoals(ctx context.Context) ([]domain.Goal, error) {
 	rows, err := s.queryRead(ctx, `
 		SELECT g.id, g.name, g.target_cents, g.current_cents, g.target_date,

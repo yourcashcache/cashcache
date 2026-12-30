@@ -115,3 +115,18 @@ export function formatAccountType(type: string): string {
 export function isLiability(type: string): boolean {
   return type === 'credit' || type === 'loan' || type === 'liability';
 }
+
+export function safeHexColor(c: string | null | undefined, fallback = '#64748b'): string {
+  if (!c) return fallback;
+  const trimmed = c.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : fallback;
+}
+
+export function sanitizeCSVCell(v: string): string {
+  if (!v) return '';
+  const trimmed = v.replace(/^[ \t\r\n]+/, '');
+  if (/^[=+\-@\t\r]/.test(v) || /^[=+\-@]/.test(trimmed)) {
+    return `'${v}`;
+  }
+  return v;
+}

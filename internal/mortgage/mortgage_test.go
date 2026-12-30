@@ -92,8 +92,18 @@ func TestMarketRatesFetchCacheAndFallback(t *testing.T) {
 		t.Fatalf("expected cache hit without HTTP call, hits=%d", hits.Load())
 	}
 
-	// 3. Forced refresh failing gracefully falls back to stale cache.
+	// 3. Forced refresh within cooldown returns cached rates without hitting FRED again.
 	failNext.Store(true)
+	cooldownCached, err := svc.GetMarketRates(ctx, true)
+	if err != nil {
+		t.Fatalf("expected cooldown cache hit, got: %v", err)
+	}
+	if hits.Load() != 3 || cooldownCached.Stale || cooldownCached.Rate30Y.CurrentPct != 6.62 {
+		t.Fatalf("expected cooldown cache hit without HTTP call, hits=%d stale=%v", hits.Load(), cooldownCached.Stale)
+	}
+
+	// 4. Forced refresh past cooldown failing gracefully falls back to stale cache.
+	svc.forceRefreshGap = 0
 	stale, err := svc.GetMarketRates(ctx, true)
 	if err != nil {
 		t.Fatalf("expected stale fallback instead of error, got: %v", err)

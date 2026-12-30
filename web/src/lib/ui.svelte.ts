@@ -114,6 +114,14 @@ function dismissToast(id: number) {
   toasts = toasts.filter((t) => t.id !== id);
 }
 
+function clearToasts() {
+  for (const timer of toastTimers.values()) {
+    clearTimeout(timer);
+  }
+  toastTimers.clear();
+  toasts = [];
+}
+
 function setTheme(mode: ThemeMode) {
   themeMode = mode;
   resolvedTheme = resolveTheme(mode);
@@ -229,6 +237,7 @@ export const ui = {
   setPrivacyMask,
   togglePrivacyMask,
   dismissToast,
+  clearToasts,
   confirmDialog,
   resolveConfirm,
   setBadges,

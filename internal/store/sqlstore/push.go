@@ -10,6 +10,8 @@ import (
 	"money/internal/store"
 )
 
+const maxPushSubsPerUser = 10
+
 func (s *Store) UpsertPushSubscription(ctx context.Context, sub *domain.PushSubscription) error {
 	if sub.ID == "" {
 		sub.ID = domain.NewID()
@@ -17,30 +19,59 @@ func (s *Store) UpsertPushSubscription(ctx context.Context, sub *domain.PushSubs
 	if sub.CreatedAt == "" {
 		sub.CreatedAt = domain.NowUTC()
 	}
-	_, err := s.execWrite(ctx, `
-		INSERT INTO push_subscriptions (
-			id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, created_at, last_used_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(endpoint) DO UPDATE SET
-			user_id = excluded.user_id,
-			p256dh_encrypted = excluded.p256dh_encrypted,
-			auth_encrypted = excluded.auth_encrypted,
-			device_label = excluded.device_label`,
-		sub.ID, sub.UserID, sub.Endpoint, sub.P256DHEncrypted, sub.AuthEncrypted, sub.DeviceLabel, sub.CreatedAt, sub.LastUsedAt,
-	)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("upsert push subscription: %w", err)
+		return fmt.Errorf("begin push upsert tx: %w", err)
 	}
-	// Reload ID if an existing endpoint row was updated.
-	var storedID string
-	var createdAt scanTime
-	var lastUsedAt scanNullTime
-	if err := s.queryRowRead(ctx, `
-		SELECT id, created_at, last_used_at FROM push_subscriptions WHERE endpoint = ?`, sub.Endpoint,
-	).Scan(&storedID, &createdAt, &lastUsedAt); err == nil {
-		sub.ID = storedID
-		sub.CreatedAt = createdAt.Val
-		sub.LastUsedAt = lastUsedAt.Val
+	defer func() { _ = tx.Rollback() }()
+
+	var existingID, existingUserID string
+	var existingCreated scanTime
+	var existingLastUsed scanNullTime
+	err = s.txQueryRow(ctx, tx,
+		`SELECT id, user_id, created_at, last_used_at FROM push_subscriptions WHERE endpoint = ?`,
+		sub.Endpoint,
+	).Scan(&existingID, &existingUserID, &existingCreated, &existingLastUsed)
+	switch {
+	case err == nil:
+		if existingUserID != sub.UserID {
+			return store.ErrConflict
+		}
+		if _, err := s.txExec(ctx, tx, `
+			UPDATE push_subscriptions
+			SET p256dh_encrypted = ?, auth_encrypted = ?, device_label = ?
+			WHERE id = ? AND user_id = ?`,
+			sub.P256DHEncrypted, sub.AuthEncrypted, sub.DeviceLabel, existingID, sub.UserID,
+		); err != nil {
+			return fmt.Errorf("update push subscription: %w", err)
+		}
+		sub.ID = existingID
+		sub.CreatedAt = existingCreated.Val
+		sub.LastUsedAt = existingLastUsed.Val
+	case errors.Is(err, sql.ErrNoRows):
+		var count int
+		if err := s.txQueryRow(ctx, tx, `SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?`, sub.UserID).Scan(&count); err != nil {
+			return fmt.Errorf("count push subscriptions: %w", err)
+		}
+		if count >= maxPushSubsPerUser {
+			return store.ErrLimitExceeded
+		}
+		if _, err := s.txExec(ctx, tx, `
+			INSERT INTO push_subscriptions (
+				id, user_id, endpoint, p256dh_encrypted, auth_encrypted, device_label, created_at, last_used_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			sub.ID, sub.UserID, sub.Endpoint, sub.P256DHEncrypted, sub.AuthEncrypted, sub.DeviceLabel, sub.CreatedAt, sub.LastUsedAt,
+		); err != nil {
+			if isUniqueConstraintErr(err) {
+				return store.ErrConflict
+			}
+			return fmt.Errorf("insert push subscription: %w", err)
+		}
+	default:
+		return fmt.Errorf("lookup push subscription: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit push subscription: %w", err)
 	}
 	return nil
 }

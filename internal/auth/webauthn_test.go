@@ -206,6 +206,11 @@ func TestWebAuthnRegistrationAndAssertion(t *testing.T) {
 	if _, err := VerifyWebAuthnAssertion(cdRollback, adRollback, sigRollback, ch1, rpID, origin, cred); err == nil {
 		t.Fatal("expected signCount rollback to fail")
 	}
+	// Reset-to-zero downgrade (stored=5, new=0) must fail clone detection.
+	cdZero, adZero, sigZero := buildTestAssertion(t, rpID, ch1, origin, priv, webAuthnFlagUP|webAuthnFlagUV, 0)
+	if _, err := VerifyWebAuthnAssertion(cdZero, adZero, sigZero, ch1, rpID, origin, cred); err == nil {
+		t.Fatal("expected signCount reset-to-zero to fail when stored signCount > 0")
+	}
 
 	// Reject missing UV flag
 	cdNoUV, adNoUV, sigNoUV := buildTestAssertion(t, rpID, ch1, origin, priv, webAuthnFlagUP, 7)
@@ -256,5 +261,21 @@ func TestResolveWebAuthnOrigin(t *testing.T) {
 	evil.Header.Set("Origin", "https://evil.example")
 	if _, _, err := ResolveWebAuthnOrigin(evil); err == nil {
 		t.Fatal("expected mismatched origin host to fail")
+	}
+
+	// Cross-port origin must be rejected.
+	portMismatch := httptest.NewRequest("POST", "https://money.example.com/api/v1/auth/passkey/login/begin", nil)
+	portMismatch.Host = "money.example.com"
+	portMismatch.Header.Set("Origin", "https://money.example.com:9999")
+	if _, _, err := ResolveWebAuthnOrigin(portMismatch); err == nil {
+		t.Fatal("expected cross-port origin to fail")
+	}
+
+	// Non-loopback HTTP origin must be rejected even outside production mode.
+	httpNonLocal := httptest.NewRequest("POST", "http://money.example.com/api/v1/auth/passkey/login/begin", nil)
+	httpNonLocal.Host = "money.example.com"
+	httpNonLocal.Header.Set("Origin", "http://money.example.com")
+	if _, _, err := ResolveWebAuthnOrigin(httpNonLocal); err == nil {
+		t.Fatal("expected non-loopback HTTP origin to fail")
 	}
 }

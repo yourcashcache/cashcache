@@ -79,7 +79,7 @@ func TestClaimAndSync(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	client := NewClient()
+	client := &Client{HTTPClient: &http.Client{}, allowInsecureHTTP: true}
 	token := base64.StdEncoding.EncodeToString([]byte(ts.URL + "/claim"))
 	accessURL, err := client.ClaimSetupToken(t.Context(), token)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestSync403NeedsReauthAndNoSecretLeak(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	client := NewClient()
+	client := &Client{HTTPClient: &http.Client{}, allowInsecureHTTP: true}
 	accessURL := strings.Replace(ts.URL, "http://", "http://alice:topsecret@", 1)
 	batch, err := client.Sync(t.Context(), accessURL, "")
 	if err != nil {
@@ -139,6 +139,25 @@ func TestSync403NeedsReauthAndNoSecretLeak(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "topsecret") {
 		t.Fatalf("secret leaked in connection error: %v", err)
+	}
+}
+
+func TestBlocksSSRFByDefault(t *testing.T) {
+	client := NewClient()
+	for _, raw := range []string{
+		"http://beta-bridge.simplefin.org/claim",
+		"https://127.0.0.1/claim",
+		"https://10.0.0.1/claim",
+		"https://100.64.0.1/claim",
+		"https://169.254.169.254/latest/meta-data",
+	} {
+		tok := base64.StdEncoding.EncodeToString([]byte(raw))
+		if _, err := client.ClaimSetupToken(t.Context(), tok); err == nil {
+			t.Errorf("expected ClaimSetupToken(%q) to be blocked", raw)
+		}
+		if _, err := client.Sync(t.Context(), raw, ""); err == nil {
+			t.Errorf("expected Sync(%q) to be blocked", raw)
+		}
 	}
 }
 

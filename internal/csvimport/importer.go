@@ -40,6 +40,11 @@ var dateLayouts = []string{
 	"02 Jan 2006",
 }
 
+const (
+	maxCSVBytes = 10 << 20 // 10 MiB
+	maxCSVRows  = 25000
+)
+
 // Parse parses a CSV stream into normalized transactions with deterministic idempotent ExternalIDs.
 func Parse(r io.Reader, accountID string, m Mapping) ([]domain.Transaction, int, int, error) {
 	if m.DateCol < 0 || m.DescriptionCol < 0 {
@@ -53,7 +58,14 @@ func Parse(r io.Reader, accountID string, m Mapping) ([]domain.Transaction, int,
 		currency = "USD"
 	}
 
-	reader := csv.NewReader(r)
+	rawBytes, err := io.ReadAll(io.LimitReader(r, maxCSVBytes+1))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("read CSV: %w", err)
+	}
+	if len(rawBytes) > maxCSVBytes {
+		return nil, 0, 0, errors.New("CSV file exceeds 10 MB limit")
+	}
+	reader := csv.NewReader(strings.NewReader(string(rawBytes)))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
 
@@ -81,6 +93,9 @@ func Parse(r io.Reader, accountID string, m Mapping) ([]domain.Transaction, int,
 			continue
 		}
 		totalRows++
+		if totalRows > maxCSVRows {
+			return nil, 0, 0, fmt.Errorf("CSV file exceeds maximum of %d rows", maxCSVRows)
+		}
 
 		dateStr, err := parseDate(getField(rec, m.DateCol))
 		if err != nil {

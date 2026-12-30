@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Building2, CreditCard, Home, Landmark, TrendingUp, Wallet } from 'lucide-svelte';
   import { matchBrand } from '../lib/brands';
+  import { safeHexColor } from '../lib/format';
 
   let {
     iconUrl = '',
@@ -79,7 +80,8 @@
 {:else if brand && accountType !== 'asset'}
   <span
     class="inline-flex shrink-0 items-center justify-center font-bold tracking-tight text-white shadow-xs {cls.box} {cls.text}"
-    style="background-color: {effectiveColor || brand.color}; color: #ffffff;"
+    style:background-color={safeHexColor(effectiveColor || brand.color)}
+    style:color="#ffffff"
     title={brand.label}
   >
     {brand.monogram}

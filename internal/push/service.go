@@ -2,12 +2,13 @@ package push
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"money/internal/categorizer"
 	"money/internal/crypto"
 	"money/internal/domain"
+	"money/internal/netguard"
 	"money/internal/recurring"
 	"money/internal/store"
 )
@@ -33,27 +35,44 @@ type Payload struct {
 
 // Service manages VAPID keys, per-user notification preferences, push subscriptions, and alert dispatch.
 type Service struct {
-	store      store.Store
-	cipher     *crypto.Cipher
-	subject    string
-	httpClient *http.Client
-	logger     *slog.Logger
-	nowFn      func() time.Time
+	store            store.Store
+	cipher           *crypto.Cipher
+	subject          string
+	httpClient       *http.Client
+	allowPrivateHTTP bool
+	logger           *slog.Logger
+	nowFn            func() time.Time
 
 	mu   sync.Mutex
 	keys *VAPIDKeys
 }
 
-// NewService constructs a Web Push Service.
+// NewService constructs an SSRF-protected Web Push Service.
 func NewService(st store.Store, cipher *crypto.Cipher, subject string, logger *slog.Logger) *Service {
 	return &Service{
 		store:      st,
 		cipher:     cipher,
 		subject:    subject,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		httpClient: netguard.NewSafeHTTPClient(15*time.Second, 0, true),
 		logger:     logger,
 		nowFn:      func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// EnableInsecureTestMode disables HTTPS/private-IP enforcement for local httptest servers only.
+func (s *Service) EnableInsecureTestMode(client *http.Client) {
+	s.allowPrivateHTTP = true
+	if client != nil {
+		s.httpClient = client
+	} else {
+		s.httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+}
+
+// PushRecordID derives a stable, colon-free record identifier for system-key AAD binding.
+func PushRecordID(userID, endpoint string) string {
+	sum := sha256.Sum256([]byte(userID + "\x00" + endpoint))
+	return hex.EncodeToString(sum[:16])
 }
 
 func (s *Service) now() time.Time {
@@ -209,25 +228,24 @@ func (s *Service) SavePrefs(ctx context.Context, userID string, p domain.Notific
 	return norm, nil
 }
 
-func validateEndpoint(endpoint string) error {
-	u, err := url.Parse(strings.TrimSpace(endpoint))
-	if err != nil || u.Host == "" {
-		return errors.New("invalid push endpoint URL")
-	}
-	if u.Scheme == "https" {
+func (s *Service) validateEndpoint(endpoint string) error {
+	trimmed := strings.TrimSpace(endpoint)
+	if s.allowPrivateHTTP {
+		if trimmed == "" || (!strings.HasPrefix(trimmed, "https://") && !strings.HasPrefix(trimmed, "http://")) {
+			return errors.New("invalid push endpoint URL")
+		}
 		return nil
 	}
-	host := u.Hostname()
-	if u.Scheme == "http" && (host == "127.0.0.1" || host == "localhost") {
-		return nil
+	if _, err := netguard.ValidateHTTPSURL(trimmed, true); err != nil {
+		return fmt.Errorf("invalid push endpoint: %w", err)
 	}
-	return errors.New("push endpoint must use HTTPS")
+	return nil
 }
 
 // Subscribe validates, encrypts keys, and upserts a browser push subscription for userID.
 func (s *Service) Subscribe(ctx context.Context, userID, endpoint, p256dhB64, authB64, deviceLabel string) (*domain.PushSubscription, error) {
 	endpoint = strings.TrimSpace(endpoint)
-	if err := validateEndpoint(endpoint); err != nil {
+	if err := s.validateEndpoint(endpoint); err != nil {
 		return nil, err
 	}
 	p256dh, err := DecodeBase64Flexible(p256dhB64)
@@ -242,11 +260,12 @@ func (s *Service) Subscribe(ctx context.Context, userID, endpoint, p256dhB64, au
 		return nil, errors.New("encryption cipher unavailable")
 	}
 
-	encP256DH, err := s.cipher.Encrypt(strings.TrimSpace(p256dhB64))
+	recID := PushRecordID(userID, endpoint)
+	encP256DH, err := s.cipher.EncryptSystem("push-p256dh", recID, strings.TrimSpace(p256dhB64))
 	if err != nil {
 		return nil, errors.New("failed encrypting subscription key")
 	}
-	encAuth, err := s.cipher.Encrypt(strings.TrimSpace(authB64))
+	encAuth, err := s.cipher.EncryptSystem("push-auth", recID, strings.TrimSpace(authB64))
 	if err != nil {
 		return nil, errors.New("failed encrypting subscription auth secret")
 	}
@@ -329,13 +348,22 @@ func (s *Service) sendToUserInternal(ctx context.Context, userID string, full, r
 	usedAt := now.Format(time.RFC3339)
 
 	for _, sub := range subs {
-		p256dhB64, err := s.cipher.Decrypt(sub.P256DHEncrypted)
+		if err := s.validateEndpoint(sub.Endpoint); err != nil {
+			failed++
+			lastDetail = "push endpoint rejected by security policy"
+			if s.logger != nil {
+				s.logger.Warn("blocked invalid stored push endpoint", "subscription_id", sub.ID, "error", err)
+			}
+			continue
+		}
+		recID := PushRecordID(sub.UserID, sub.Endpoint)
+		p256dhB64, err := s.cipher.DecryptSystem("push-p256dh", recID, sub.P256DHEncrypted)
 		if err != nil {
 			failed++
 			lastDetail = "failed decrypting stored subscription key"
 			continue
 		}
-		authB64, err := s.cipher.Decrypt(sub.AuthEncrypted)
+		authB64, err := s.cipher.DecryptSystem("push-auth", recID, sub.AuthEncrypted)
 		if err != nil {
 			failed++
 			lastDetail = "failed decrypting stored subscription secret"
@@ -354,10 +382,10 @@ func (s *Service) sendToUserInternal(ctx context.Context, userID string, full, r
 			continue
 		}
 
-		status, reason, err := SendRaw(ctx, s.httpClient, keys, sub.Endpoint, p256dh, authBytes, bodyBytes, 86400, "normal", now)
+		status, reason, err := sendRawWithOptions(ctx, s.httpClient, keys, sub.Endpoint, p256dh, authBytes, bodyBytes, 86400, "normal", now, s.allowPrivateHTTP)
 		if err != nil {
 			failed++
-			lastDetail = err.Error()
+			lastDetail = "delivery failed (network error)"
 			if s.logger != nil {
 				s.logger.Warn("web push delivery failed", "subscription_id", sub.ID, "error", err)
 			}
@@ -376,11 +404,7 @@ func (s *Service) sendToUserInternal(ctx context.Context, userID string, full, r
 			}
 		default:
 			failed++
-			if reason != "" {
-				lastDetail = fmt.Sprintf("HTTP %d: %s", status, reason)
-			} else {
-				lastDetail = fmt.Sprintf("HTTP %d", status)
-			}
+			lastDetail = fmt.Sprintf("HTTP %d (rejected by push service)", status)
 			if s.logger != nil {
 				s.logger.Warn("web push service rejected notification", "subscription_id", sub.ID, "status", status, "reason", reason)
 			}

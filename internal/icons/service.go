@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"money/internal/domain"
+	"money/internal/netguard"
 	"money/internal/store"
 )
 
@@ -44,63 +44,12 @@ type Service struct {
 
 // NewService constructs an SSRF-protected icon Service.
 func NewService(st store.Store, logger *slog.Logger) *Service {
-	dialer := &net.Dialer{Timeout: 6 * time.Second, KeepAlive: 15 * time.Second}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			if len(ips) == 0 {
-				return nil, errors.New("no IP addresses resolved")
-			}
-			for _, ipAddr := range ips {
-				if isBlockedIP(ipAddr.IP) {
-					return nil, fmt.Errorf("blocked private or reserved IP for %q", host)
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
-		},
-		TLSHandshakeTimeout:   6 * time.Second,
-		ResponseHeaderTimeout: 8 * time.Second,
-		MaxIdleConns:          10,
-		IdleConnTimeout:       30 * time.Second,
-	}
-
 	return &Service{
-		store: st,
-		httpClient: &http.Client{
-			Timeout:   10 * time.Second,
-			Transport: transport,
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				if len(via) >= 4 {
-					return errors.New("too many redirects")
-				}
-				if req.URL.Scheme != "https" && req.URL.Scheme != "http" {
-					return errors.New("unsupported redirect scheme")
-				}
-				return nil
-			},
-		},
-		logger: logger,
-		nowFn:  func() time.Time { return time.Now().UTC() },
+		store:      st,
+		httpClient: netguard.NewSafeHTTPClient(10*time.Second, 4, true),
+		logger:     logger,
+		nowFn:      func() time.Time { return time.Now().UTC() },
 	}
-}
-
-func isBlockedIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
 }
 
 func (s *Service) now() time.Time {
@@ -157,7 +106,7 @@ func (s *Service) SavePlaidLogo(ctx context.Context, institutionID, name, rawDom
 	if normDom != "" {
 		domPtr = &normDom
 	}
-	if c := strings.TrimSpace(brandColor); c != "" {
+	if c := strings.TrimSpace(brandColor); domain.ValidateHexColor(c) {
 		colorPtr = &c
 	}
 	now := s.now().Format(time.RFC3339)
@@ -202,7 +151,7 @@ func (s *Service) EnsureDomainIcon(ctx context.Context, rawDomain, displayName, 
 
 	domVal := norm
 	var colorPtr *string
-	if c := strings.TrimSpace(brandColor); c != "" {
+	if c := strings.TrimSpace(brandColor); domain.ValidateHexColor(c) {
 		colorPtr = &c
 	}
 	now := s.now().Format(time.RFC3339)
@@ -347,7 +296,7 @@ func (s *Service) discoverIconURLs(ctx context.Context, pageURL string) []string
 			continue
 		}
 		resolved := baseURL.ResolveReference(parsed)
-		if resolved.Scheme != "https" {
+		if _, err := netguard.ValidateHTTPSURL(resolved.String(), true); err != nil {
 			continue
 		}
 		if strings.Contains(rel, "apple-touch-icon") {

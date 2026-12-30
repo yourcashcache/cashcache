@@ -428,10 +428,16 @@ func (s *Server) handleBulkUpdateTransactions(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleImportCSV(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "failed to parse multipart form")
+		writeError(w, http.StatusBadRequest, "failed to parse upload (max 12 MB)")
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	accountID := strings.TrimSpace(r.FormValue("account_id"))
 	if accountID == "" {
 		writeError(w, http.StatusBadRequest, "account_id is required")
@@ -521,10 +527,16 @@ func (s *Server) handleImportCSV(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleImportOFX(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "failed to parse multipart form")
+		writeError(w, http.StatusBadRequest, "failed to parse upload (max 12 MB)")
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	accountID := strings.TrimSpace(r.FormValue("account_id"))
 	if accountID == "" {
 		writeError(w, http.StatusBadRequest, "account_id is required")

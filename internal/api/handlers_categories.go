@@ -39,6 +39,13 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "group_id and name are required")
 		return
 	}
+	req.Color = strings.TrimSpace(req.Color)
+	if req.Color == "" {
+		req.Color = "#64748b"
+	} else if !domain.ValidateHexColor(req.Color) {
+		writeError(w, http.StatusBadRequest, "color must be a valid #RRGGBB hex code")
+		return
+	}
 	allowNeg := true
 	if req.RolloverAllowNegative != nil {
 		allowNeg = *req.RolloverAllowNegative
@@ -109,7 +116,12 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		existing.Icon = *req.Icon
 	}
 	if req.Color != nil && *req.Color != "" {
-		existing.Color = *req.Color
+		c := strings.TrimSpace(*req.Color)
+		if !domain.ValidateHexColor(c) {
+			writeError(w, http.StatusBadRequest, "color must be a valid #RRGGBB hex code")
+			return
+		}
+		existing.Color = c
 	}
 	if req.RolloverEnabled != nil {
 		existing.RolloverEnabled = *req.RolloverEnabled

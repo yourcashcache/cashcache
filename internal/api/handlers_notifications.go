@@ -89,7 +89,18 @@ func (s *Server) handleSubscribePush(w http.ResponseWriter, r *http.Request) {
 	}
 	sub, err := s.push.Subscribe(r.Context(), user.ID, req.Endpoint, req.Keys.P256DH, req.Keys.Auth, req.DeviceLabel)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, "push endpoint is already registered to another user")
+			return
+		}
+		if errors.Is(err, store.ErrLimitExceeded) {
+			writeError(w, http.StatusTooManyRequests, "maximum number of push devices reached")
+			return
+		}
+		if s.logger != nil {
+			s.logger.Warn("push subscribe failed", "user_id", user.ID, "error", err)
+		}
+		writeError(w, http.StatusBadRequest, "invalid push subscription")
 		return
 	}
 	writeJSON(w, http.StatusCreated, sub)

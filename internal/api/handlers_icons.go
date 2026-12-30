@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -51,6 +52,15 @@ func (s *Server) handleGetIcon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRefreshIcons(w http.ResponseWriter, r *http.Request) {
+	s.iconRefreshMu.Lock()
+	if !s.lastIconRefAt.IsZero() && time.Since(s.lastIconRefAt) < 60*time.Second {
+		s.iconRefreshMu.Unlock()
+		writeError(w, http.StatusTooManyRequests, "please wait before refreshing icons again")
+		return
+	}
+	s.lastIconRefAt = time.Now().UTC()
+	s.iconRefreshMu.Unlock()
+
 	refreshed := 0
 	ctx := r.Context()
 	if s.sync != nil {

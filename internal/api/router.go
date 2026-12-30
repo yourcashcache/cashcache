@@ -1,9 +1,11 @@
 package api
 
 import (
+	"crypto/ecdsa"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"path"
 	"strings"
 	"sync"
@@ -22,15 +24,25 @@ import (
 	syncsvc "money/internal/sync"
 )
 
+const defaultMaxJSONBodyBytes int64 = 1 << 20 // 1 MiB
+
 // ServerOptions configures optional runtime features on the API server.
 type ServerOptions struct {
 	Cipher             *crypto.Cipher
 	DataDir            string
+	CookieSecure       bool
+	TrustedProxyCIDRs  []netip.Prefix
 	PlaidWebhookSecret crypto.RedactedString
 	RentCast           *rentcast.Client
 	Push               *push.Service
 	Icons              *icons.Service
 	Mortgage           *mortgage.Service
+}
+
+type cachedPlaidJWK struct {
+	pub       *ecdsa.PublicKey
+	expired   bool
+	fetchedAt time.Time
 }
 
 // Server wires HTTP routes to application services and the embedded Svelte 5 PWA.
@@ -44,34 +56,76 @@ type Server struct {
 	mortgage           *mortgage.Service
 	cipher             *crypto.Cipher
 	dataDir            string
+	cookieSecure       bool
+	trustedProxyCIDRs  []netip.Prefix
 	plaidWebhookSecret crypto.RedactedString
 	logger             *slog.Logger
 	spaFS              fs.FS
-	passkeyMu          sync.Mutex
-	handler            http.Handler
+
+	pendingTOTPMu sync.Mutex
+	pendingTOTP   map[string]pendingTOTPEntry
+
+	loginIPLimiter      *rateLimiter
+	loginUserLimiter    *rateLimiter
+	setupLimiter        *rateLimiter
+	totpLimiter         *rateLimiter
+	authActionLimiter   *rateLimiter
+	passkeyBeginLimiter *rateLimiter
+
+	backupMu      sync.Mutex
+	lastBackupAt  time.Time
+	iconRefreshMu sync.Mutex
+	lastIconRefAt time.Time
+	valRefreshMu  sync.Mutex
+	valRefreshAt  map[string]time.Time
+	costBasisMu   sync.Mutex
+
+	webhookMu       sync.Mutex
+	webhookRunning  bool
+	webhookLastSync time.Time
+	plaidJWKs       map[string]cachedPlaidJWK
+
+	handler http.Handler
 }
 
 // NewServer constructs the API + SPA router.
 func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, logger *slog.Logger, spaFS fs.FS, opts ...ServerOptions) *Server {
 	s := &Server{
-		store:  st,
-		auth:   authSvc,
-		sync:   syncSvc,
-		logger: logger,
-		spaFS:  spaFS,
+		store:               st,
+		auth:                authSvc,
+		sync:                syncSvc,
+		logger:              logger,
+		spaFS:               spaFS,
+		pendingTOTP:         make(map[string]pendingTOTPEntry),
+		valRefreshAt:        make(map[string]time.Time),
+		plaidJWKs:           make(map[string]cachedPlaidJWK),
+		loginIPLimiter:      newRateLimiter(20, 5*time.Minute, 4096),
+		loginUserLimiter:    newRateLimiter(10, 5*time.Minute, 4096),
+		setupLimiter:        newRateLimiter(10, 10*time.Minute, 1024),
+		totpLimiter:         newRateLimiter(10, 5*time.Minute, 2048),
+		authActionLimiter:   newRateLimiter(15, 5*time.Minute, 2048),
+		passkeyBeginLimiter: newRateLimiter(30, time.Minute, 4096),
 	}
 	if len(opts) > 0 {
 		s.cipher = opts[0].Cipher
 		s.dataDir = opts[0].DataDir
+		s.cookieSecure = opts[0].CookieSecure
+		s.trustedProxyCIDRs = opts[0].TrustedProxyCIDRs
 		s.plaidWebhookSecret = opts[0].PlaidWebhookSecret
 		s.rentcast = opts[0].RentCast
 		s.push = opts[0].Push
 		s.icons = opts[0].Icons
 		s.mortgage = opts[0].Mortgage
+	} else if authSvc != nil {
+		s.cookieSecure = authSvc.CookieSecure()
 	}
 	if s.mortgage == nil {
 		s.mortgage = mortgage.NewService(st, logger)
 	}
+	if s.auth != nil {
+		s.auth.SetLockPrefsLoader(s.loadAppLockPrefs)
+	}
+	s.migrateLegacyPasskeys(defaultContext())
 	s.handler = s.buildRouter()
 	return s
 }
@@ -81,21 +135,84 @@ func (s *Server) Handler() http.Handler {
 	return s.handler
 }
 
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	plaidEnabled := s.sync != nil && s.sync.PlaidConfigured()
+	scriptSrc := "'self'"
+	frameSrc := "'none'"
+	connectSrc := "'self'"
+	if plaidEnabled {
+		scriptSrc = "'self' https://cdn.plaid.com"
+		frameSrc = "'self' https://cdn.plaid.com https://*.plaid.com"
+		connectSrc = "'self' https://cdn.plaid.com https://*.plaid.com"
+	}
+	csp := strings.Join([]string{
+		"default-src 'self'",
+		"script-src " + scriptSrc,
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' data: blob:",
+		"font-src 'self'",
+		"connect-src " + connectSrc,
+		"frame-src " + frameSrc,
+		"worker-src 'self'",
+		"manifest-src 'self'",
+		"object-src 'none'",
+		"base-uri 'self'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	}, "; ")
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+		if s.cookieSecure {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func apiNoStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store, private")
+		w.Header().Set("Pragma", "no-cache")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func limitBodyBytes(maxBytes int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Body != nil && r.URL.Path != "/api/v1/transactions/import/csv" && r.URL.Path != "/api/v1/transactions/import/ofx" && r.URL.Path != "/api/v1/webhooks/plaid" {
+				r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func (s *Server) buildRouter() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	r.Use(TrustedProxyRealIP(s.trustedProxyCIDRs))
 	r.Use(middleware.Recoverer)
+	r.Use(s.securityHeaders)
 	r.Use(s.requestLogger)
 	r.Use(middleware.Compress(5))
 
 	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(apiNoStore)
+		api.Use(limitBodyBytes(defaultMaxJSONBodyBytes))
+
 		// Public healthcheck (used by distroless /money -healthcheck)
 		api.Get("/health", s.handleHealth)
-		// Public Plaid webhook (outside CSRF/session cookies; optional shared secret)
+		// Public Plaid webhook (outside CSRF/session cookies; verified by shared secret header or Plaid-Verification ES256 JWT)
 		api.Post("/webhooks/plaid", s.handlePlaidWebhook)
 
-		// All API endpoints below enforce CSRF header on mutating methods
+		// All API endpoints below enforce CSRF header + Sec-Fetch-Site on mutating methods
 		api.Group(func(csrf chi.Router) {
 			csrf.Use(auth.RequireCSRF)
 			csrf.Get("/auth/status", s.handleAuthStatus)
@@ -105,11 +222,22 @@ func (s *Server) buildRouter() http.Handler {
 			csrf.Post("/auth/passkey/login/begin", s.handlePasskeyLoginBegin)
 			csrf.Post("/auth/passkey/login/finish", s.handlePasskeyLoginFinish)
 
-			// Protected endpoints
+			// Authenticated endpoints accessible even while session is locked (unlock / profile status / lock)
+			csrf.Group(func(unlock chi.Router) {
+				unlock.Use(s.auth.RequireAuthAllowLocked)
+				unlock.Get("/auth/me", s.handleAuthMe)
+				unlock.Post("/auth/lock", s.handleLockSession)
+				unlock.Post("/auth/passkey/unlock/begin", s.handlePasskeyUnlockBegin)
+				unlock.Post("/auth/passkey/unlock/finish", s.handlePasskeyUnlockFinish)
+				unlock.Post("/auth/unlock-password", s.handleUnlockWithPassword)
+			})
+
+			// Protected endpoints (reject locked sessions with 423 Locked)
 			csrf.Group(func(priv chi.Router) {
 				priv.Use(s.auth.RequireAuth)
-				priv.Get("/auth/me", s.handleAuthMe)
 				priv.Post("/auth/password", s.handleChangePassword)
+				priv.Get("/auth/sessions", s.handleListSessions)
+				priv.Post("/auth/sessions/revoke-others", s.handleRevokeOtherSessions)
 				priv.Post("/auth/totp/setup", s.handleTOTPSetup)
 				priv.Post("/auth/totp/enable", s.handleTOTPEnable)
 				priv.Post("/auth/totp/disable", s.handleTOTPDisable)
@@ -118,19 +246,24 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Post("/auth/passkey/register/begin", s.handlePasskeyRegisterBegin)
 				priv.Post("/auth/passkey/register/finish", s.handlePasskeyRegisterFinish)
 				priv.Delete("/auth/passkey/{id}", s.handleDeletePasskey)
-				priv.Post("/auth/passkey/unlock/begin", s.handlePasskeyUnlockBegin)
-				priv.Post("/auth/passkey/unlock/finish", s.handlePasskeyUnlockFinish)
-				priv.Post("/auth/unlock-password", s.handleUnlockWithPassword)
 
-				priv.Get("/users", s.handleListUsers)
-				priv.Post("/users", s.handleCreateUser)
-				priv.Delete("/users/{id}", s.handleDeleteUser)
+				// Owner-only system administration routes
+				priv.Group(func(admin chi.Router) {
+					admin.Use(auth.RequireOwner)
+					admin.Get("/users", s.handleListUsers)
+					admin.Post("/users", s.handleCreateUser)
+					admin.Delete("/users/{id}", s.handleDeleteUser)
 
-				priv.Get("/system/backups", s.handleListBackups)
-				priv.Post("/system/backups", s.handleCreateBackup)
-				priv.Get("/system/backups/{name}/download", s.handleDownloadBackup)
-				priv.Get("/export/json", s.handleExportJSON)
-				priv.Get("/export/transactions.csv", s.handleExportCSV)
+					admin.Get("/system/backups", s.handleListBackups)
+					admin.Post("/system/backups", s.handleCreateBackup)
+					admin.With(auth.RequireSameOriginNavigation).Get("/system/backups/{name}/download", s.handleDownloadBackup)
+
+					admin.Post("/icons/refresh", s.handleRefreshIcons)
+					admin.Post("/accounts/{id}/valuation/refresh", s.handleRefreshAccountValuation)
+				})
+
+				priv.With(auth.RequireSameOriginNavigation).Get("/export/json", s.handleExportJSON)
+				priv.With(auth.RequireSameOriginNavigation).Get("/export/transactions.csv", s.handleExportCSV)
 
 				priv.Get("/dashboard", s.handleDashboard)
 
@@ -140,7 +273,6 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Patch("/accounts/{id}", s.handleUpdateAccount)
 				priv.Delete("/accounts/{id}", s.handleDeleteAccount)
 				priv.Post("/accounts/{id}/balance", s.handleUpdateAccountBalance)
-				priv.Post("/accounts/{id}/valuation/refresh", s.handleRefreshAccountValuation)
 
 				priv.Get("/transactions", s.handleListTransactions)
 				priv.Post("/transactions", s.handleCreateTransaction)
@@ -218,7 +350,6 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Post("/notifications/test", s.handleTestNotification)
 
 				priv.Get("/icons/{key}", s.handleGetIcon)
-				priv.Post("/icons/refresh", s.handleRefreshIcons)
 
 				priv.Get("/mortgage/market-rates", s.handleGetMortgageMarketRates)
 				priv.Get("/mortgage/profile/{account_id}", s.handleGetMortgageProfile)
@@ -273,7 +404,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setStaticCacheHeader(w http.ResponseWriter, reqPath string) {
 	switch {
-	case reqPath == "index.html" || reqPath == "sw.js" || reqPath == "registerSW.js" || reqPath == "manifest.webmanifest":
+	case reqPath == "index.html" || reqPath == "sw.js" || reqPath == "registerSW.js" || reqPath == "manifest.webmanifest" || reqPath == "theme-init.js":
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	case strings.HasPrefix(reqPath, "assets/"):
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

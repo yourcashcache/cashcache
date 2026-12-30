@@ -133,7 +133,8 @@
   const initialRoute = parseLocation(window.location);
 
   let loadingAuth = $state(true);
-  let initialized = $state(false);
+  let initialized = $state<boolean | null>(null);
+  let authError = $state('');
   let user = $state<User | null>(null);
   let activeTab = $state(initialRoute.tab);
   let navIndex = $state(0);
@@ -255,18 +256,30 @@
 
   async function checkAuth() {
     loadingAuth = true;
-    try {
-      const status = await api.authStatus();
-      initialized = status.initialized;
-      user = status.user;
-      if (user && activeTab !== 'dashboard') {
-        void refreshBadges();
+    authError = '';
+    const delays = [300, 700];
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        const status = await api.authStatus();
+        initialized = status.initialized;
+        user = status.user;
+        authError = '';
+        loadingAuth = false;
+        if (user && activeTab !== 'dashboard') {
+          void refreshBadges();
+        }
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < delays.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+        }
       }
-    } catch {
-      user = null;
-    } finally {
-      loadingAuth = false;
     }
+    user = null;
+    authError = lastErr instanceof Error ? lastErr.message : 'Unable to reach the Money server.';
+    loadingAuth = false;
   }
 
   async function handleLogout() {
@@ -309,11 +322,15 @@
     const onOnline = () => {
       offline = false;
       checkSWUpdate();
+      if (authError && !user) void checkAuth();
     };
     const onOffline = () => (offline = true);
     const onFocus = () => checkSWUpdate();
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') checkSWUpdate();
+      if (document.visibilityState === 'visible') {
+        checkSWUpdate();
+        if (authError && !user) void checkAuth();
+      }
     };
     const onPopState = (e: PopStateEvent) => {
       const next = parseLocation(window.location);
@@ -426,12 +443,30 @@
   <div class="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">
     Loading...
   </div>
+{:else if authError && !user}
+  <div class="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center shadow-2xl">
+      <div class="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+        <WifiOff class="h-5 w-5" />
+      </div>
+      <h1 class="text-lg font-semibold tracking-tight text-white">Unable to reach server</h1>
+      <p class="mt-2 text-xs text-slate-400">{authError}</p>
+      <button
+        type="button"
+        onclick={() => void checkAuth()}
+        class="mt-5 w-full rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+      >
+        Retry
+      </button>
+    </div>
+  </div>
 {:else if !user}
   <SetupOrLogin
-    {initialized}
+    initialized={initialized === true}
     onAuthenticated={(u) => {
       initialized = true;
       user = u;
+      authError = '';
       if (activeTab !== 'dashboard') void refreshBadges();
     }}
   />

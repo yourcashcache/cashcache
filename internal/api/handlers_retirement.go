@@ -12,6 +12,7 @@ import (
 
 	"money/internal/auth"
 	"money/internal/domain"
+	"money/internal/mortgage"
 	"money/internal/providers"
 	"money/internal/retirement"
 	"money/internal/store"
@@ -118,6 +119,21 @@ func (s *Server) loadRetirementProfile(ctx context.Context, userID string, snap 
 	p := def
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return def, false
+	}
+	if p.GlideStartYearsBefore <= 0 {
+		p.GlideStartYearsBefore = 10
+	}
+	if p.RetirementTargetReturnPct == 0 && !p.EnableGlidePath {
+		p.RetirementTargetReturnPct = 6.5
+	}
+	if p.RetirementTargetVolPct == 0 && !p.EnableGlidePath {
+		p.RetirementTargetVolPct = 9.5
+	}
+	if p.PartnerSocialSecurityStartAge < 62 || p.PartnerSocialSecurityStartAge > 70 {
+		p.PartnerSocialSecurityStartAge = 67
+	}
+	if p.PartnerRetirementAge <= 0 {
+		p.PartnerRetirementAge = p.RetirementAge
 	}
 	if retirement.ValidateProfile(p) != "" {
 		return def, false
@@ -388,11 +404,12 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 		}
 	}
 
-	// Detect primary mortgage P&I and payoff years from saved mortgage profile
+	// Collect all tracked mortgages/loans (including accounts without saved terms so UI can prompt "Add APR")
 	var bestLoanBal int64
+	snap.Mortgages = make([]retirement.MortgageSummary, 0)
 	for _, ln := range loanAccounts {
 		subLower := strings.ToLower(ln.Subtype)
-		if !linkedLoanIDs[ln.ID] && !strings.Contains(subLower, "mortgage") {
+		if !linkedLoanIDs[ln.ID] && !strings.Contains(subLower, "mortgage") && !strings.Contains(subLower, "loan") {
 			continue
 		}
 		absBal := ln.CurrentBalanceCents
@@ -402,24 +419,62 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 		if absBal <= 0 {
 			continue
 		}
+		ownPct := ln.OwnershipPct
+		if ownPct <= 0 || ownPct > 100 {
+			ownPct = 100
+		}
+		scaleOwn := ownPct / 100.0
+		ms := retirement.MortgageSummary{
+			AccountID:        ln.ID,
+			Name:             ln.Name,
+			BalanceCents:     int64(math.Round(float64(absBal) * scaleOwn)),
+			FullBalanceCents: absBal,
+			OwnershipPct:     ownPct,
+		}
+
 		prof, saved, err := s.mortgage.GetProfile(ctx, ln.ID)
-		if err != nil || !saved || prof.RemainingMonths <= 0 {
-			continue
-		}
-		if absBal > bestLoanBal {
-			bestLoanBal = absBal
+		if err == nil && saved {
+			ms.HasSavedTerms = true
+			ms.InterestRatePct = prof.InterestRatePct
+			ms.OriginationDate = prof.OriginationDate
+			ms.MaturityDate = prof.MaturityDate
+			remMonths := prof.EffectiveRemainingMonths(now)
+			if remMonths <= 0 && prof.RemainingMonths > 0 {
+				remMonths = prof.RemainingMonths
+			}
+			ms.RemainingMonths = remMonths
+
 			pmt := prof.MonthlyPICents
-			if pmt <= 0 && prof.InterestRatePct > 0 {
-				pmt = standardAmortPaymentCents(absBal, prof.InterestRatePct, prof.RemainingMonths)
+			if pmt <= 0 && prof.InterestRatePct > 0 && remMonths > 0 {
+				pmt = standardAmortPaymentCents(absBal, prof.InterestRatePct, remMonths)
 			}
-			ownPct := ln.OwnershipPct
-			if ownPct <= 0 || ownPct > 100 {
-				ownPct = 100
+			effMonths := remMonths
+			if prof.ExtraMonthlyCents > 0 && pmt > 0 {
+				if m, _, ok := mortgage.SimulateAmortization(absBal, prof.InterestRatePct, pmt+prof.ExtraMonthlyCents, max(remMonths, 600)); ok && m > 0 {
+					effMonths = m
+				}
 			}
-			snap.MortgageMonthlyPICents = int64(math.Round(float64(pmt) * (ownPct / 100.0)))
-			snap.MortgagePayoffYears = int(math.Ceil(float64(prof.RemainingMonths) / 12.0))
-			snap.MortgageAccountName = ln.Name
+			effYears := 0
+			if effMonths > 0 {
+				effYears = int(math.Ceil(float64(effMonths) / 12.0))
+			}
+			ms.MonthlyPICents = int64(math.Round(float64(pmt) * scaleOwn))
+			ms.MonthlyPMICents = int64(math.Round(float64(prof.MonthlyPMICents) * scaleOwn))
+			ms.MonthlyEscrowCents = int64(math.Round(float64(prof.MonthlyEscrowCents) * scaleOwn))
+			ms.ExtraMonthlyCents = int64(math.Round(float64(prof.ExtraMonthlyCents) * scaleOwn))
+			ms.EffectivePayoffYears = effYears
+			if effYears > 0 {
+				ms.PayoffYear = now.Year() + effYears
+			}
+
+			if absBal > bestLoanBal && effYears > 0 {
+				bestLoanBal = absBal
+				snap.MortgageMonthlyPICents = ms.MonthlyPICents
+				snap.MortgagePayoffYears = effYears
+				snap.MortgageAccountName = ln.Name
+			}
 		}
+		snap.Mortgages = append(snap.Mortgages, ms)
 	}
 
 	return snap, nil

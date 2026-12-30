@@ -352,6 +352,7 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Get("/icons/{key}", s.handleGetIcon)
 
 				priv.Get("/mortgage/market-rates", s.handleGetMortgageMarketRates)
+				priv.Get("/mortgage/profiles", s.handleListMortgageProfiles)
 				priv.Get("/mortgage/profile/{account_id}", s.handleGetMortgageProfile)
 				priv.Put("/mortgage/profile/{account_id}", s.handleSaveMortgageProfile)
 				priv.Post("/mortgage/evaluate", s.handleEvaluateMortgage)

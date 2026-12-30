@@ -4,12 +4,13 @@
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatAccountType, formatMoney, todayISO } from '../lib/format';
-  import type { Account } from '../lib/types';
+  import type { Account, MortgageProfile } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let { onFilterAccount }: { onFilterAccount?: (accountID: string, accountName?: string) => void } = $props();
 
   let accounts = $state<Account[]>([]);
+  let mortgageProfiles = $state<Record<string, MortgageProfile>>({});
   let rentcastConfigured = $state(false);
   let loading = $state(true);
   let error = $state('');
@@ -55,6 +56,16 @@
   let editIncBudget = $state(true);
   let editBusy = $state(false);
 
+  // Persisted mortgage/loan terms inside Edit modal
+  let editLoanRate = $state('');
+  let editLoanPI = $state('');
+  let editLoanEscrow = $state('');
+  let editLoanPMI = $state('');
+  let editLoanOrigDate = $state('');
+  let editLoanMatDate = $state('');
+  let editLoanRemMonths = $state('');
+  let editLoanExtra = $state('');
+
   let loanAccounts = $derived(accounts.filter((a) => a.type === 'loan' || a.type === 'liability'));
   let assetAccounts = $derived(accounts.filter((a) => a.type === 'asset'));
   let accountByID = $derived(new Map(accounts.map((a) => [a.id, a])));
@@ -99,9 +110,13 @@
     }
     error = '';
     try {
-      const res = await api.listAccounts();
+      const [res, mpRes] = await Promise.all([
+        api.listAccounts(),
+        api.listMortgageProfiles().catch(() => ({ profiles: {} as Record<string, MortgageProfile> }))
+      ]);
       accounts = res.accounts;
       rentcastConfigured = Boolean(res.rentcast_configured);
+      mortgageProfiles = mpRes.profiles ?? {};
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load accounts';
     } finally {
@@ -166,6 +181,15 @@
     editLinkedAssetID = linkedPropertyByLoanID.get(acc.id)?.id ?? '';
     editIncNW = acc.include_in_net_worth;
     editIncBudget = acc.include_in_budget;
+    const mp = mortgageProfiles[acc.id];
+    editLoanRate = mp ? String(mp.interest_rate_pct ?? '') : '';
+    editLoanPI = mp && mp.monthly_pi_cents > 0 ? String(mp.monthly_pi_cents / 100) : '';
+    editLoanEscrow = mp && (mp.monthly_escrow_cents ?? 0) > 0 ? String((mp.monthly_escrow_cents ?? 0) / 100) : '';
+    editLoanPMI = mp && mp.monthly_pmi_cents > 0 ? String(mp.monthly_pmi_cents / 100) : '';
+    editLoanOrigDate = mp?.origination_date ?? '';
+    editLoanMatDate = mp?.maturity_date ?? '';
+    editLoanRemMonths = mp && mp.remaining_months > 0 ? String(mp.remaining_months) : '';
+    editLoanExtra = mp && mp.extra_monthly_cents > 0 ? String(mp.extra_monthly_cents / 100) : '';
     error = '';
   }
 
@@ -206,6 +230,36 @@
             await api.updateAccount(editLinkedAssetID, { linked_liability_account_id: editAcc.id });
           }
         }
+      }
+      // Persist mortgage/loan terms when entered for a loan or liability account
+      if ((editType === 'loan' || editType === 'liability') && (editLoanRate.trim() || editLoanPI.trim() || editLoanMatDate.trim() || editLoanOrigDate.trim() || editLoanEscrow.trim())) {
+        const existing = mortgageProfiles[editAcc.id];
+        const num = (s: string, fallback = 0) => {
+          const v = Number(s);
+          return Number.isFinite(v) && v >= 0 ? v : fallback;
+        };
+        const merged: MortgageProfile = {
+          account_id: editAcc.id,
+          interest_rate_pct: num(editLoanRate, existing?.interest_rate_pct ?? 6.5),
+          monthly_pi_cents: editLoanPI.trim() ? Math.max(0, dollarsToCents(editLoanPI)) : (existing?.monthly_pi_cents ?? 0),
+          monthly_escrow_cents: editLoanEscrow.trim() ? Math.max(0, dollarsToCents(editLoanEscrow)) : 0,
+          remaining_months: editLoanRemMonths.trim() ? Math.max(0, Math.round(num(editLoanRemMonths, 0))) : (existing?.remaining_months ?? 360),
+          original_term_months: existing?.original_term_months ?? 360,
+          origination_date: editLoanOrigDate.trim(),
+          maturity_date: editLoanMatDate.trim(),
+          loan_type: existing?.loan_type ?? 'fixed',
+          lender_name: existing?.lender_name ?? '',
+          monthly_pmi_cents: editLoanPMI.trim() ? Math.max(0, dollarsToCents(editLoanPMI)) : 0,
+          extra_monthly_cents: editLoanExtra.trim() ? Math.max(0, dollarsToCents(editLoanExtra)) : 0,
+          closing_cost_pct: existing?.closing_cost_pct ?? 2.5,
+          closing_cost_cents: existing?.closing_cost_cents ?? 0,
+          stay_years: existing?.stay_years ?? 7,
+          expected_invest_return_pct: existing?.expected_invest_return_pct ?? 7.0,
+          marginal_tax_rate_pct: existing?.marginal_tax_rate_pct ?? 0,
+          custom_refi_30_pct: existing?.custom_refi_30_pct ?? 0,
+          custom_refi_15_pct: existing?.custom_refi_15_pct ?? 0
+        };
+        await api.saveMortgageProfile(editAcc.id, merged);
       }
       notice = `Updated ${editName.trim()}.`;
       editAcc = null;
@@ -433,6 +487,27 @@
                           Linked property: {linkedPropertyByLoanID.get(acc.id)!.name}
                         </span>
                       {/if}
+                      {#if (acc.type === 'loan' || acc.type === 'liability')}
+                        {#if mortgageProfiles[acc.id]}
+                          <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 tabular-nums">
+                            {mortgageProfiles[acc.id].interest_rate_pct.toFixed(2)}% APR
+                            {#if mortgageProfiles[acc.id].monthly_pi_cents > 0}
+                              · {formatMoney(mortgageProfiles[acc.id].monthly_pi_cents)}/mo P&amp;I
+                            {/if}
+                            {#if mortgageProfiles[acc.id].maturity_date}
+                              · Payoff {mortgageProfiles[acc.id].maturity_date?.slice(0, 4)}
+                            {/if}
+                          </span>
+                        {:else}
+                          <button
+                            type="button"
+                            onclick={() => openEdit(acc)}
+                            class="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
+                          >
+                            Add APR &amp; terms
+                          </button>
+                        {/if}
+                      {/if}
                     </div>
                   {/if}
                   </div>
@@ -645,6 +720,46 @@
               placeholder="1234"
               class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
+          </div>
+        {/if}
+        {#if editType === 'loan' || editType === 'liability'}
+          <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Mortgage / Loan Terms</div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="edit-loan-rate" class="mb-1 block text-[11px] text-slate-400">Interest Rate (APR %)</label>
+                <input id="edit-loan-rate" type="number" step="0.05" min="0" max="30" placeholder="e.g. 6.25" bind:value={editLoanRate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-pi" class="mb-1 block text-[11px] text-slate-400">Monthly P&amp;I ($)</label>
+                <input id="edit-loan-pi" type="number" min="0" placeholder="Auto" bind:value={editLoanPI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow ($)</label>
+                <input id="edit-loan-escrow" type="number" min="0" placeholder="Tax & Ins" bind:value={editLoanEscrow} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-pmi" class="mb-1 block text-[11px] text-slate-400">Monthly PMI ($)</label>
+                <input id="edit-loan-pmi" type="number" min="0" placeholder="0" bind:value={editLoanPMI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div class="min-w-0">
+                <label for="edit-loan-orig" class="mb-1 block text-[11px] text-slate-400">Origination Date</label>
+                <input id="edit-loan-orig" type="date" bind:value={editLoanOrigDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+              </div>
+              <div class="min-w-0">
+                <label for="edit-loan-mat" class="mb-1 block text-[11px] text-slate-400">Maturity / Payoff Date</label>
+                <input id="edit-loan-mat" type="date" bind:value={editLoanMatDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+              </div>
+              <div>
+                <label for="edit-loan-rem" class="mb-1 block text-[11px] text-slate-400">Remaining Months</label>
+                <input id="edit-loan-rem" type="number" min="0" max="600" placeholder="Auto" bind:value={editLoanRemMonths} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-extra" class="mb-1 block text-[11px] text-slate-400">Extra Principal / Mo ($)</label>
+                <input id="edit-loan-extra" type="number" min="0" placeholder="0" bind:value={editLoanExtra} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+            </div>
+            <p class="text-[10px] text-slate-500">Shared automatically with the Mortgage Evaluator &amp; Retirement Planner.</p>
           </div>
         {/if}
         <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
@@ -877,6 +992,46 @@
                 Ownership mismatch: mortgage is {editOwnership}% while {accountByID.get(editLinkedAssetID)!.name} is {accountByID.get(editLinkedAssetID)!.ownership_pct ?? 100}%.
               </p>
             {/if}
+          </div>
+        {/if}
+        {#if editType === 'loan' || editType === 'liability'}
+          <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Mortgage / Loan Terms</div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="edit-loan-rate" class="mb-1 block text-[11px] text-slate-400">Interest Rate (APR %)</label>
+                <input id="edit-loan-rate" type="number" step="0.05" min="0" max="30" placeholder="e.g. 6.25" bind:value={editLoanRate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-pi" class="mb-1 block text-[11px] text-slate-400">Monthly P&amp;I ($)</label>
+                <input id="edit-loan-pi" type="number" min="0" placeholder="Auto" bind:value={editLoanPI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow ($)</label>
+                <input id="edit-loan-escrow" type="number" min="0" placeholder="Tax & Ins" bind:value={editLoanEscrow} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-pmi" class="mb-1 block text-[11px] text-slate-400">Monthly PMI ($)</label>
+                <input id="edit-loan-pmi" type="number" min="0" placeholder="0" bind:value={editLoanPMI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div class="min-w-0">
+                <label for="edit-loan-orig" class="mb-1 block text-[11px] text-slate-400">Origination Date</label>
+                <input id="edit-loan-orig" type="date" bind:value={editLoanOrigDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+              </div>
+              <div class="min-w-0">
+                <label for="edit-loan-mat" class="mb-1 block text-[11px] text-slate-400">Maturity / Payoff Date</label>
+                <input id="edit-loan-mat" type="date" bind:value={editLoanMatDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+              </div>
+              <div>
+                <label for="edit-loan-rem" class="mb-1 block text-[11px] text-slate-400">Remaining Months</label>
+                <input id="edit-loan-rem" type="number" min="0" max="600" placeholder="Auto" bind:value={editLoanRemMonths} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="edit-loan-extra" class="mb-1 block text-[11px] text-slate-400">Extra Principal / Mo ($)</label>
+                <input id="edit-loan-extra" type="number" min="0" placeholder="0" bind:value={editLoanExtra} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              </div>
+            </div>
+            <p class="text-[10px] text-slate-500">Shared automatically with the Mortgage Evaluator &amp; Retirement Planner.</p>
           </div>
         {/if}
         <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">

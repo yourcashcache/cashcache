@@ -2701,6 +2701,7 @@ func TestRetirementPlannerEndpoints(t *testing.T) {
 	// Reject invalid inputs
 	for name, patch := range map[string]map[string]any{
 		"bad_age":    {"current_age": 10},
+		"bad_dob":    {"birth_date": "1990-99-99"},
 		"bad_infl":   {"inflation_pct": 99},
 		"bad_status": {"filing_status": "bogus"},
 	} {
@@ -2716,6 +2717,87 @@ func TestRetirementPlannerEndpoints(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("%s: expected 400, got %d", name, resp.StatusCode)
 		}
+	}
+
+	// Test linked mortgage terms round-trip + GET /mortgage/profiles + rich retirement evaluation
+	mortAcc := &domain.Account{
+		Name:                "Home Mortgage",
+		Type:                "loan",
+		Subtype:             "mortgage",
+		Currency:            "USD",
+		CurrentBalanceCents: -350_000_00,
+		OwnershipPct:        100,
+		IncludeInNetWorth:   true,
+	}
+	if err := st.CreateAccount(t.Context(), mortAcc); err != nil {
+		t.Fatalf("CreateAccount mortgage: %v", err)
+	}
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/mortgage/profile/"+mortAcc.ID, map[string]any{
+		"interest_rate_pct":    3.75,
+		"monthly_pi_cents":     195_000,
+		"monthly_escrow_cents": 45_000,
+		"remaining_months":     300,
+		"origination_date":     "2021-12-01",
+		"maturity_date":        "2051-12-01",
+		"loan_type":            "fixed",
+		"lender_name":          "Test Lender",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT mortgage profile status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/mortgage/profiles", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /mortgage/profiles status=%d", resp.StatusCode)
+	}
+	var mpResp struct {
+		Profiles map[string]mortgage.Profile `json:"profiles"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&mpResp)
+	resp.Body.Close()
+	if mpResp.Profiles[mortAcc.ID].InterestRatePct != 3.75 || mpResp.Profiles[mortAcc.ID].MonthlyEscrowCents != 45_000 {
+		t.Fatalf("unexpected /mortgage/profiles response: %+v", mpResp.Profiles)
+	}
+
+	// Rich retirement payload with birthday, partner, children, milestones, healthcare, glide path, SS haircut & 0% state tax
+	richProf := map[string]any{}
+	for k, v := range prof {
+		richProf[k] = v
+	}
+	richProf["birth_date"] = "1986-04-15"
+	richProf["retirement_age"] = 58
+	richProf["has_partner"] = true
+	richProf["partner_birth_date"] = "1988-08-20"
+	richProf["partner_working"] = true
+	richProf["pre_medicare_healthcare_monthly_cents"] = 110_000
+	richProf["social_security_haircut_pct"] = 20
+	richProf["retirement_state_tax_rate_pct"] = 0
+	richProf["enable_glide_path"] = true
+	richProf["glide_start_years_before"] = 8
+	richProf["retirement_target_return_pct"] = 6.0
+	richProf["retirement_target_vol_pct"] = 9.0
+	richProf["children"] = []map[string]any{
+		{"id": "c1", "name": "Maya", "birth_date": "2021-07-01", "include_college": true},
+	}
+	richProf["milestones"] = []map[string]any{
+		{"id": "ms1", "label": "Downsize", "age": 65, "amount_cents": 150_000_00},
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/retirement/evaluate", richProf)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST rich retirement evaluate status=%d", resp.StatusCode)
+	}
+	var richOut struct {
+		Snapshot map[string]any `json:"snapshot"`
+		Plan     map[string]any `json:"plan"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&richOut)
+	resp.Body.Close()
+	if morts, _ := richOut.Snapshot["mortgages"].([]any); len(morts) != 1 {
+		t.Fatalf("expected 1 mortgage in snapshot, got %v", richOut.Snapshot["mortgages"])
+	}
+	if richOut.Plan["early_retirement_bridge"] == nil || richOut.Plan["children_summary"] == nil {
+		t.Fatalf("expected early_retirement_bridge and children_summary in rich plan output")
 	}
 
 	// 4. Locked session returns 423

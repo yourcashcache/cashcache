@@ -73,6 +73,9 @@
   let simPropValue = $state('500000');
   let simRate = $state('6.5');
   let simPayment = $state('');
+  let simEscrow = $state('0');
+  let simOrigDate = $state('');
+  let simMatDate = $state('');
   let simRemMonths = $state('360');
   let simPMI = $state('0');
   let simStayYears = $state('7');
@@ -136,8 +139,11 @@
       account_id: selectedLoanID || 'manual',
       interest_rate_pct: num(simRate, 6.5),
       monthly_pi_cents: simPayment.trim() ? Math.max(0, dollarsToCents(simPayment)) : 0,
+      monthly_escrow_cents: simEscrow.trim() ? Math.max(0, dollarsToCents(simEscrow)) : 0,
       remaining_months: Math.max(0, Math.round(num(simRemMonths, 360))),
       original_term_months: 360,
+      origination_date: simOrigDate.trim(),
+      maturity_date: simMatDate.trim(),
       monthly_pmi_cents: simPMI.trim() ? Math.max(0, dollarsToCents(simPMI)) : 0,
       extra_monthly_cents: simExtra.trim() ? Math.max(0, dollarsToCents(simExtra)) : 0,
       closing_cost_pct: num(simClosingPct, 2.5),
@@ -153,6 +159,9 @@
   function applyProfileToForm(p: MortgageProfile) {
     simRate = String(p.interest_rate_pct ?? 6.5);
     simPayment = p.monthly_pi_cents > 0 ? String(Math.round(p.monthly_pi_cents) / 100) : '';
+    simEscrow = (p.monthly_escrow_cents ?? 0) > 0 ? String((p.monthly_escrow_cents ?? 0) / 100) : '0';
+    simOrigDate = p.origination_date ?? '';
+    simMatDate = p.maturity_date ?? '';
     simRemMonths = String(p.remaining_months > 0 ? p.remaining_months : 360);
     simPMI = p.monthly_pmi_cents > 0 ? String(p.monthly_pmi_cents / 100) : '0';
     simStayYears = String(p.stay_years > 0 ? p.stay_years : 7);
@@ -456,7 +465,12 @@
   </div>
 
   {#if activeSubTab === 'retirement'}
-    <RetirementPlanner />
+    <RetirementPlanner
+      onOpenMortgageEvaluator={(loanID) => {
+        setSubTab('goals');
+        if (loanID) void selectLoan(loanID);
+      }}
+    />
   {:else}
   {#if error}
     <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
@@ -801,6 +815,18 @@
           <div>
             <label for="sim-c15" class="mb-1 block text-[11px] text-slate-400">15Y Quote (% ovr.)</label>
             <input id="sim-c15" type="number" step="0.05" min="0" max="30" placeholder="Market" bind:value={simCustom15} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+          </div>
+          <div>
+            <label for="sim-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow ($)</label>
+            <input id="sim-escrow" type="number" min="0" placeholder="Tax & Ins" bind:value={simEscrow} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+          </div>
+          <div class="min-w-0">
+            <label for="sim-orig-date" class="mb-1 block text-[11px] text-slate-400">Origination Date</label>
+            <input id="sim-orig-date" type="date" bind:value={simOrigDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white" />
+          </div>
+          <div class="min-w-0">
+            <label for="sim-mat-date" class="mb-1 block text-[11px] text-slate-400">Maturity Date</label>
+            <input id="sim-mat-date" type="date" bind:value={simMatDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white" />
           </div>
         </div>
       {/if}

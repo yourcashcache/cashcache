@@ -19,8 +19,13 @@ type Profile struct {
 	AccountID               string  `json:"account_id"`
 	InterestRatePct         float64 `json:"interest_rate_pct"`
 	MonthlyPICents          int64   `json:"monthly_pi_cents"`
+	MonthlyEscrowCents      int64   `json:"monthly_escrow_cents"`
 	RemainingMonths         int     `json:"remaining_months"`
 	OriginalTermMonths      int     `json:"original_term_months"`
+	OriginationDate         string  `json:"origination_date,omitempty"`
+	MaturityDate            string  `json:"maturity_date,omitempty"`
+	LoanType                string  `json:"loan_type,omitempty"` // fixed | arm
+	LenderName              string  `json:"lender_name,omitempty"`
 	MonthlyPMICents         int64   `json:"monthly_pmi_cents"`
 	ExtraMonthlyCents       int64   `json:"extra_monthly_cents"`
 	ClosingCostPct          float64 `json:"closing_cost_pct"`
@@ -31,6 +36,76 @@ type Profile struct {
 	CustomRefi30Pct         float64 `json:"custom_refi_30_pct"`
 	CustomRefi15Pct         float64 `json:"custom_refi_15_pct"`
 	UpdatedAt               string  `json:"updated_at,omitempty"`
+}
+
+// EffectiveRemainingMonths computes remaining term dynamically using MaturityDate,
+// OriginationDate + OriginalTermMonths, or auto-decrementing RemainingMonths since UpdatedAt.
+func (p Profile) EffectiveRemainingMonths(now time.Time) int {
+	if s := strings.TrimSpace(p.MaturityDate); s != "" {
+		if mat, err := time.Parse("2006-01-02", s); err == nil {
+			months := (mat.Year()-now.Year())*12 + int(mat.Month()-now.Month())
+			if mat.Day() > now.Day() && months > 0 {
+				// Keep full month count if maturity day is still ahead in the final month
+			} else if mat.Day() < now.Day() && months > 0 {
+				months--
+			}
+			if months < 0 {
+				return 0
+			}
+			return months
+		}
+	}
+	if s := strings.TrimSpace(p.OriginationDate); s != "" && p.OriginalTermMonths > 0 {
+		if orig, err := time.Parse("2006-01-02", s); err == nil {
+			elapsed := (now.Year()-orig.Year())*12 + int(now.Month()-orig.Month())
+			if now.Day() < orig.Day() {
+				elapsed--
+			}
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			rem := p.OriginalTermMonths - elapsed
+			if rem < 0 {
+				return 0
+			}
+			return rem
+		}
+	}
+	if p.RemainingMonths > 0 && strings.TrimSpace(p.UpdatedAt) != "" {
+		if upd, err := time.Parse(time.RFC3339, p.UpdatedAt); err == nil {
+			elapsed := (now.Year()-upd.Year())*12 + int(now.Month()-upd.Month())
+			if now.Day() < upd.Day() {
+				elapsed--
+			}
+			if elapsed >= 1 {
+				rem := p.RemainingMonths - elapsed
+				if rem < 0 {
+					return 0
+				}
+				return rem
+			}
+		}
+	}
+	if p.RemainingMonths < 0 {
+		return 0
+	}
+	return p.RemainingMonths
+}
+
+// ListSavedProfiles loads saved mortgage profiles keyed by account_id, omitting unsaved accounts.
+func (s *Service) ListSavedProfiles(ctx context.Context, accountIDs []string) map[string]Profile {
+	out := make(map[string]Profile)
+	for _, rawID := range accountIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			continue
+		}
+		p, saved, err := s.GetProfile(ctx, id)
+		if err == nil && saved {
+			out[id] = p
+		}
+	}
+	return out
 }
 
 // DefaultProfile returns baseline assumptions for a new mortgage profile.
@@ -105,6 +180,13 @@ func (s *Service) SaveProfile(ctx context.Context, accountID string, p Profile) 
 	if p.ExtraMonthlyCents < 0 {
 		p.ExtraMonthlyCents = 0
 	}
+	if p.MonthlyEscrowCents < 0 {
+		p.MonthlyEscrowCents = 0
+	}
+	p.OriginationDate = strings.TrimSpace(p.OriginationDate)
+	p.MaturityDate = strings.TrimSpace(p.MaturityDate)
+	p.LoanType = strings.ToLower(strings.TrimSpace(p.LoanType))
+	p.LenderName = strings.TrimSpace(p.LenderName)
 	p.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -299,6 +381,9 @@ func Evaluate(balanceCents, propertyValueCents int64, profile Profile, market *M
 
 	// Resolve current P&I and remaining term.
 	remMonths := profile.RemainingMonths
+	if remMonths <= 0 || strings.TrimSpace(profile.MaturityDate) != "" {
+		remMonths = profile.EffectiveRemainingMonths(time.Now().UTC())
+	}
 	if remMonths <= 0 {
 		remMonths = profile.OriginalTermMonths
 	}

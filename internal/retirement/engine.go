@@ -14,6 +14,7 @@ const (
 	whatIfMonteCarloRuns   = 500
 	maxAnnualDollarsCents  = int64(100_000_000_00) // $100M/yr safety cap
 	maxBalanceFloatDollars = 1e13                  // prevent int64 overflow during compounding
+	defaultCollegeCents    = int64(2_800_000)      // $28,000/yr default ages 18-21
 )
 
 // DefaultProfile constructs an initial profile auto-seeded from the user's live financial snapshot.
@@ -59,10 +60,24 @@ func DefaultProfile(snap Snapshot) Profile {
 		}
 	}
 
+	hasSavedMort := (snap.MortgageMonthlyPICents > 0 && snap.MortgagePayoffYears > 0)
+	if !hasSavedMort {
+		for _, m := range snap.Mortgages {
+			if m.HasSavedTerms && m.MonthlyPICents > 0 && m.EffectivePayoffYears > 0 {
+				hasSavedMort = true
+				break
+			}
+		}
+	}
+
 	return Profile{
 		CurrentAge:                        35,
 		RetirementAge:                     60,
 		LifeExpectancyAge:                 92,
+		PartnerCurrentAge:                 35,
+		PartnerRetirementAge:              60,
+		PartnerWorking:                    true,
+		PartnerSocialSecurityStartAge:     67,
 		TaxYear:                           defaultTaxYear,
 		FilingStatus:                      "single",
 		AnnualGrossIncomeCents:            income,
@@ -78,10 +93,13 @@ func DefaultProfile(snap Snapshot) Profile {
 		AnnualTaxableContribCents:         taxable,
 		ContribGrowthPct:                  2.5,
 		AnnualRetirementSpendCents:        spend,
-		DropMortgageAtPayoff:              snap.MortgageMonthlyPICents > 0 && snap.MortgagePayoffYears > 0,
+		PreMedicareHealthcareMonthlyCents: 0,
+		DropMortgageAtPayoff:              hasSavedMort,
+		RedirectPaidOffMortgageToSavings:  true,
 		SafeWithdrawalRatePct:             4.0,
 		SocialSecurityMonthlyCents:        220_000, // $2,200/mo today's dollars
 		SocialSecurityStartAge:            67,
+		SocialSecurityHaircutPct:          0,
 		OtherRetirementIncomeMonthlyCents: 0,
 		IncludeCashInPortfolio:            false,
 		UseHoldingsBlendedReturn:          true,
@@ -93,21 +111,213 @@ func DefaultProfile(snap Snapshot) Profile {
 		FixedIncomeReturnPct:              4.5,
 		CashReturnPct:                     3.0,
 		AlternativesReturnPct:             7.5,
+		EnableGlidePath:                   false,
+		GlideStartYearsBefore:             10,
+		RetirementTargetReturnPct:         6.5,
+		RetirementTargetVolPct:            9.5,
+		AdjustSavingsForChildChanges:      true,
 		DisplayDollars:                    "real",
 	}
 }
 
+// -------------------- Birthday, FRA, RMD & SS Estimator Helpers --------------------
+
+func parseBirthDate(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if len(s) != 10 {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+func exactAge(dob, now time.Time) int {
+	age := now.Year() - dob.Year()
+	if now.Month() < dob.Month() || (now.Month() == dob.Month() && now.Day() < dob.Day()) {
+		age--
+	}
+	return age
+}
+
+func calendarYearAge(dob time.Time, calYear int) int {
+	return calYear - dob.Year()
+}
+
+func resolvePrimaryAges(p Profile, now time.Time) (effAge, birthYear, irsCatchupAge int) {
+	if dob, ok := parseBirthDate(p.BirthDate); ok {
+		effAge = exactAge(dob, now)
+		if effAge < 18 {
+			effAge = 18
+		}
+		if effAge > 90 {
+			effAge = 90
+		}
+		birthYear = dob.Year()
+		taxYr := p.TaxYear
+		if taxYr <= 0 {
+			taxYr = now.Year()
+		}
+		irsCatchupAge = calendarYearAge(dob, taxYr)
+		return effAge, birthYear, irsCatchupAge
+	}
+	effAge = p.CurrentAge
+	if effAge < 18 {
+		effAge = 35
+	}
+	return effAge, now.Year() - effAge, effAge
+}
+
+func resolvePartnerAges(p Profile, now time.Time) (effAge, birthYear, irsCatchupAge int) {
+	if dob, ok := parseBirthDate(p.PartnerBirthDate); ok {
+		effAge = exactAge(dob, now)
+		if effAge < 18 {
+			effAge = 18
+		}
+		if effAge > 95 {
+			effAge = 95
+		}
+		birthYear = dob.Year()
+		taxYr := p.TaxYear
+		if taxYr <= 0 {
+			taxYr = now.Year()
+		}
+		irsCatchupAge = calendarYearAge(dob, taxYr)
+		return effAge, birthYear, irsCatchupAge
+	}
+	effAge = p.PartnerCurrentAge
+	if effAge <= 0 {
+		effAge = p.CurrentAge
+	}
+	return effAge, now.Year() - effAge, effAge
+}
+
+func rmdStartAgeForBirthYear(birthYear int) int {
+	switch {
+	case birthYear <= 1950:
+		return 72
+	case birthYear <= 1959:
+		return 73
+	default:
+		return 75
+	}
+}
+
+func ssaFullRetirementAge(birthYear int) (years, months int, label string) {
+	switch {
+	case birthYear <= 1954:
+		return 66, 0, "66"
+	case birthYear == 1955:
+		return 66, 2, "66y 2m"
+	case birthYear == 1956:
+		return 66, 4, "66y 4m"
+	case birthYear == 1957:
+		return 66, 6, "66y 6m"
+	case birthYear == 1958:
+		return 66, 8, "66y 8m"
+	case birthYear == 1959:
+		return 66, 10, "66y 10m"
+	default:
+		return 67, 0, "67"
+	}
+}
+
+// ssClaimFactor computes the exact SSA early-reduction / delayed-credit multiplier
+// relative to the birth-year Full Retirement Age.
+func ssClaimFactor(claimAge, birthYear int) float64 {
+	if claimAge < 62 {
+		claimAge = 62
+	}
+	if claimAge > 70 {
+		claimAge = 70
+	}
+	fraY, fraM, _ := ssaFullRetirementAge(birthYear)
+	fraMonths := fraY*12 + fraM
+	diff := claimAge*12 - fraMonths
+	if diff == 0 {
+		return 1.0
+	}
+	if diff > 0 {
+		// Delayed retirement credits: 8%/yr (2/3% per month) up to age 70
+		return 1.0 + float64(diff)*(0.08/12.0)
+	}
+	early := -diff
+	// First 36 months early: 5/9 of 1% per month; beyond 36: 5/12 of 1% per month
+	if early <= 36 {
+		return math.Max(0.5, 1.0-float64(early)*(5.0/900.0))
+	}
+	return math.Max(0.5, 1.0-36.0*(5.0/900.0)-float64(early-36)*(5.0/1200.0))
+}
+
+// EstimateSocialSecurityMonthlyCents approximates a monthly SSA benefit in today's dollars
+// using 2026 taxable wage cap ($184,500) and 2026 PIA bend points ($1,286 / $7,749).
+func EstimateSocialSecurityMonthlyCents(annualGrossIncomeCents int64, claimAge, birthYear int) int64 {
+	if annualGrossIncomeCents <= 0 {
+		return 0
+	}
+	annual := math.Min(float64(annualGrossIncomeCents)/100.0, 184500.0)
+	aime := annual / 12.0
+	var pia float64
+	if aime <= 1286 {
+		pia = 0.90 * aime
+	} else if aime <= 7749 {
+		pia = 0.90*1286 + 0.32*(aime-1286)
+	} else {
+		pia = 0.90*1286 + 0.32*(7749-1286) + 0.15*(aime-7749)
+	}
+	est := pia * ssClaimFactor(claimAge, birthYear)
+	return safeInt64(math.Round(est) * 100.0)
+}
+
+// -------------------- Validation --------------------
+
 // ValidateProfile checks bounds and finite numbers on user-provided retirement assumptions.
 func ValidateProfile(p Profile) string {
-	if p.CurrentAge < 18 || p.CurrentAge > 90 {
+	now := time.Now().UTC()
+	curAge := p.CurrentAge
+	if strings.TrimSpace(p.BirthDate) != "" {
+		dob, ok := parseBirthDate(p.BirthDate)
+		if !ok {
+			return "birth_date must be a valid YYYY-MM-DD date"
+		}
+		curAge = exactAge(dob, now)
+		if curAge < 18 || curAge > 90 {
+			return "birth_date must result in an age between 18 and 90"
+		}
+	} else if curAge < 18 || curAge > 90 {
 		return "current_age must be between 18 and 90"
 	}
-	if p.RetirementAge < p.CurrentAge || p.RetirementAge > 95 {
-		return "retirement_age must be between current_age and 95"
+
+	if p.RetirementAge < curAge || p.RetirementAge > 95 {
+		return "retirement_age must be between current age and 95"
 	}
 	if p.LifeExpectancyAge <= p.RetirementAge || p.LifeExpectancyAge > 110 {
 		return "life_expectancy_age must be greater than retirement_age and at most 110"
 	}
+
+	if p.HasPartner {
+		if strings.TrimSpace(p.PartnerBirthDate) != "" {
+			pdob, ok := parseBirthDate(p.PartnerBirthDate)
+			if !ok {
+				return "partner_birth_date must be a valid YYYY-MM-DD date"
+			}
+			pAge := exactAge(pdob, now)
+			if pAge < 18 || pAge > 95 {
+				return "partner_birth_date must result in an age between 18 and 95"
+			}
+		} else if p.PartnerCurrentAge != 0 && (p.PartnerCurrentAge < 18 || p.PartnerCurrentAge > 95) {
+			return "partner_current_age must be between 18 and 95"
+		}
+		if p.PartnerSocialSecurityStartAge != 0 && (p.PartnerSocialSecurityStartAge < 62 || p.PartnerSocialSecurityStartAge > 70) {
+			return "partner_social_security_start_age must be between 62 and 70"
+		}
+		if p.PartnerSocialSecurityMonthlyCents < 0 || p.PartnerSocialSecurityMonthlyCents > 5_000_000 {
+			return "partner_social_security_monthly_cents must be between 0 and $50,000"
+		}
+	}
+
 	switch p.FilingStatus {
 	case "single", "mfj", "hoh", "mfs":
 	default:
@@ -125,6 +335,26 @@ func ValidateProfile(p Profile) string {
 	}
 	if p.SocialSecurityStartAge < 62 || p.SocialSecurityStartAge > 70 {
 		return "social_security_start_age must be between 62 and 70"
+	}
+	if p.PreMedicareHealthcareMonthlyCents < 0 || p.PreMedicareHealthcareMonthlyCents > 5_000_000 {
+		return "pre_medicare_healthcare_monthly_cents must be between 0 and $50,000"
+	}
+	if errMsg := checkRate("social_security_haircut_pct", p.SocialSecurityHaircutPct, 0, 100); errMsg != "" {
+		return errMsg
+	}
+	if p.RetirementStateTaxRatePct != nil {
+		if errMsg := checkRate("retirement_state_tax_rate_pct", *p.RetirementStateTaxRatePct, 0, 60); errMsg != "" {
+			return errMsg
+		}
+	}
+	if p.GlideStartYearsBefore < 0 || p.GlideStartYearsBefore > 30 {
+		return "glide_start_years_before must be between 0 and 30"
+	}
+	if errMsg := checkRate("retirement_target_return_pct", p.RetirementTargetReturnPct, -5, 25); errMsg != "" {
+		return errMsg
+	}
+	if errMsg := checkRate("retirement_target_vol_pct", p.RetirementTargetVolPct, 0, 60); errMsg != "" {
+		return errMsg
 	}
 	if errMsg := checkRate("contrib_growth_pct", p.ContribGrowthPct, -5, 20); errMsg != "" {
 		return errMsg
@@ -163,6 +393,38 @@ func ValidateProfile(p Profile) string {
 		return errMsg
 	}
 
+	if len(p.Milestones) > 25 {
+		return "milestones cannot exceed 25 entries"
+	}
+	for _, m := range p.Milestones {
+		if m.Age < 18 || m.Age > 110 {
+			return "milestone age must be between 18 and 110"
+		}
+		if m.AmountCents < -maxAnnualDollarsCents || m.AmountCents > maxAnnualDollarsCents {
+			return "milestone amount_cents out of range"
+		}
+	}
+
+	if len(p.Children) > 15 {
+		return "children cannot exceed 15 entries"
+	}
+	baseYear := now.Year()
+	for _, c := range p.Children {
+		dob, ok := parseBirthDate(c.BirthDate)
+		if !ok {
+			return "child birth_date must be a valid YYYY-MM-DD date"
+		}
+		if dob.Year() < 1995 || dob.Year() > baseYear+10 {
+			return "child birth_date year must be between 1995 and 10 years from now"
+		}
+		if c.AnnualExpenseOverrideCents < 0 || c.AnnualExpenseOverrideCents > 50_000_000 {
+			return "child annual_expense_override_cents out of range"
+		}
+		if c.AnnualCollegeCents < 0 || c.AnnualCollegeCents > 50_000_000 {
+			return "child annual_college_cents out of range"
+		}
+	}
+
 	amounts := []struct {
 		name string
 		val  int64
@@ -192,7 +454,7 @@ func checkRate(name string, v, lo, hi float64) string {
 	return ""
 }
 
-func normalizeProfile(p Profile) Profile {
+func normalizeProfile(p Profile, now time.Time) Profile {
 	if p.TaxYear <= 0 {
 		p.TaxYear = defaultTaxYear
 	}
@@ -214,8 +476,40 @@ func normalizeProfile(p Profile) Profile {
 	if p.SocialSecurityStartAge > 70 {
 		p.SocialSecurityStartAge = 70
 	}
+	if p.PartnerSocialSecurityStartAge < 62 {
+		p.PartnerSocialSecurityStartAge = 67
+	}
+	if p.PartnerSocialSecurityStartAge > 70 {
+		p.PartnerSocialSecurityStartAge = 70
+	}
+	if p.GlideStartYearsBefore <= 0 {
+		p.GlideStartYearsBefore = 10
+	}
+	if p.RetirementTargetReturnPct == 0 && !p.EnableGlidePath {
+		p.RetirementTargetReturnPct = 6.5
+	}
+	if p.RetirementTargetVolPct == 0 && !p.EnableGlidePath {
+		p.RetirementTargetVolPct = 9.5
+	}
+	effAge, _, _ := resolvePrimaryAges(p, now)
+	p.CurrentAge = effAge
+	if p.RetirementAge < p.CurrentAge {
+		p.RetirementAge = p.CurrentAge
+	}
+	if p.LifeExpectancyAge <= p.RetirementAge {
+		p.LifeExpectancyAge = p.RetirementAge + 1
+	}
+	if p.HasPartner {
+		pAge, _, _ := resolvePartnerAges(p, now)
+		p.PartnerCurrentAge = pAge
+		if p.PartnerRetirementAge <= 0 {
+			p.PartnerRetirementAge = p.RetirementAge
+		}
+	}
 	return p
 }
+
+// -------------------- Blended Portfolio & Glide Path --------------------
 
 // ComputeBlendedPortfolio returns expected nominal return %, real return %, volatility %,
 // and updated AssetClassShare slice using the live holdings mix (or balanced fallback).
@@ -290,7 +584,6 @@ func ComputeBlendedPortfolio(snap *Snapshot, p Profile) (nomPct, realPct, volPct
 		for _, k := range classOrder {
 			nomPct += weights[k] * retByClass[k]
 		}
-		// Portfolio variance using correlation matrix
 		var variance float64
 		for _, a := range classOrder {
 			wa := weights[a]
@@ -345,17 +638,196 @@ func assetCorrelation(a, b string) float64 {
 	}
 }
 
+func yearReturnAndVol(p Profile, age int, workNom, workVol float64) (float64, float64) {
+	if !p.EnableGlidePath {
+		return workNom, workVol
+	}
+	span := p.GlideStartYearsBefore
+	if span < 1 {
+		span = 1
+	}
+	startAge := p.RetirementAge - span
+	retNom := p.RetirementTargetReturnPct / 100.0
+	retVol := p.RetirementTargetVolPct / 100.0
+	if age <= startAge {
+		return workNom, workVol
+	}
+	if age >= p.RetirementAge {
+		return retNom, retVol
+	}
+	frac := float64(age-startAge) / float64(p.RetirementAge-startAge)
+	return workNom + frac*(retNom-workNom), workVol + frac*(retVol-workVol)
+}
+
+// -------------------- Children & Mortgage Cash-Flow Helpers --------------------
+
+func childAnnualCostRealCents(c ChildProfile, calYear int) (livingCents, collegeCents int64) {
+	dob, ok := parseBirthDate(c.BirthDate)
+	if !ok {
+		return 0, 0
+	}
+	cAge := calYear - dob.Year()
+	if cAge < 0 || cAge > 21 {
+		return 0, 0
+	}
+	if cAge <= 17 {
+		if c.AnnualExpenseOverrideCents > 0 {
+			return c.AnnualExpenseOverrideCents, 0
+		}
+		switch {
+		case cAge <= 4:
+			return 2_000_000, 0 // $20k/yr (daycare/early childhood)
+		case cAge <= 12:
+			return 1_400_000, 0 // $14k/yr
+		default:
+			return 1_600_000, 0 // $16k/yr
+		}
+	}
+	if c.IncludeCollege {
+		if c.AnnualCollegeCents > 0 {
+			return 0, c.AnnualCollegeCents
+		}
+		return 0, defaultCollegeCents
+	}
+	return 0, 0
+}
+
+func computeChildrenSchedule(p Profile, baseYear int) (totalByYear []int64, summary *ChildrenExpenseSummary) {
+	totalYears := p.LifeExpectancyAge - p.CurrentAge
+	totalByYear = make([]int64, totalYears+1)
+	if len(p.Children) == 0 {
+		return totalByYear, nil
+	}
+
+	var curAnnual, peakAnnual, totalLiving, totalCollege int64
+	emptyNestAge := 0
+	for t := 0; t <= totalYears; t++ {
+		calYear := baseYear + t
+		var yrLiving, yrCollege int64
+		for _, c := range p.Children {
+			liv, col := childAnnualCostRealCents(c, calYear)
+			yrLiving += liv
+			yrCollege += col
+		}
+		yrTotal := yrLiving + yrCollege
+		totalByYear[t] = yrTotal
+		if t == 0 {
+			curAnnual = yrTotal
+		}
+		if yrTotal > peakAnnual {
+			peakAnnual = yrTotal
+		}
+		totalLiving += yrLiving
+		totalCollege += yrCollege
+		if yrTotal > 0 {
+			emptyNestAge = p.CurrentAge + t + 1
+		}
+	}
+
+	return totalByYear, &ChildrenExpenseSummary{
+		ChildCount:                     len(p.Children),
+		CurrentAnnualCostRealCents:     curAnnual,
+		PeakAnnualCostRealCents:        peakAnnual,
+		TotalRemainingLivingRealCents:  totalLiving,
+		TotalRemainingCollegeRealCents: totalCollege,
+		EmptyNestAge:                   emptyNestAge,
+	}
+}
+
+type activeMortgageLine struct {
+	annualNominalCents int64
+	payoffYears        int
+}
+
+func resolveMortgageLines(snap Snapshot) []activeMortgageLine {
+	lines := make([]activeMortgageLine, 0)
+	for _, m := range snap.Mortgages {
+		if m.HasSavedTerms && m.MonthlyPICents > 0 && m.EffectivePayoffYears > 0 {
+			lines = append(lines, activeMortgageLine{
+				annualNominalCents: (m.MonthlyPICents + m.MonthlyPMICents) * 12,
+				payoffYears:        m.EffectivePayoffYears,
+			})
+		}
+	}
+	if len(lines) == 0 && snap.MortgageMonthlyPICents > 0 && snap.MortgagePayoffYears > 0 {
+		lines = append(lines, activeMortgageLine{
+			annualNominalCents: snap.MortgageMonthlyPICents * 12,
+			payoffYears:        snap.MortgagePayoffYears,
+		})
+	}
+	return lines
+}
+
+// mortgageCashFlowsAtYear returns:
+//   - totalStartNominal: sum of all tracked mortgages' fixed annual P&I+PMI today
+//   - activeNominal: sum still owed in year t
+//   - freedNominal: sum paid off by year t (for working-year savings boost)
+func mortgageCashFlowsAtYear(lines []activeMortgageLine, yearIdx int) (totalStart, active, freed float64) {
+	for _, l := range lines {
+		amt := float64(l.annualNominalCents)
+		totalStart += amt
+		if yearIdx <= l.payoffYears {
+			active += amt
+		} else {
+			freed += amt
+		}
+	}
+	return
+}
+
+func milestoneNetRealAtAge(p Profile, age int) float64 {
+	var net float64
+	for _, m := range p.Milestones {
+		if m.Age == age {
+			net += float64(m.AmountCents)
+		}
+	}
+	return net
+}
+
+func healthcareAnnualReal(p Profile, primaryAge, partnerAge int, primaryRetired bool) float64 {
+	if !primaryRetired || p.PreMedicareHealthcareMonthlyCents <= 0 {
+		return 0
+	}
+	full := float64(p.PreMedicareHealthcareMonthlyCents * 12)
+	if primaryAge < 65 {
+		return full
+	}
+	if p.HasPartner && partnerAge < 65 && partnerAge >= p.PartnerRetirementAge {
+		return full * 0.5
+	}
+	return 0
+}
+
+// -------------------- Main Evaluation Entrypoint --------------------
+
 // Evaluate runs the full deterministic projection, Monte Carlo simulation,
-// sensitivity analyses, and 2026 IRS tax-advantage guidance.
+// sensitivity analyses, early-retirement bridge check, and 2026 IRS tax-advantage guidance.
 func Evaluate(snap Snapshot, p Profile) PlanResult {
-	p = normalizeProfile(p)
-	baseYear := time.Now().UTC().Year()
-	birthYear := baseYear - p.CurrentAge
+	now := time.Now().UTC()
+	p = normalizeProfile(p, now)
+	baseYear := now.Year()
+
+	effAge, birthYear, irsCatchupAge := resolvePrimaryAges(p, now)
+	p.CurrentAge = effAge
+	var partnerEffAge, partnerCatchupAge int
+	if p.HasPartner {
+		partnerEffAge, _, partnerCatchupAge = resolvePartnerAges(p, now)
+	}
+	_, _, fraLabel := ssaFullRetirementAge(birthYear)
+	rmdStartAge := rmdStartAgeForBirthYear(birthYear)
+
+	estSSMonthly := EstimateSocialSecurityMonthlyCents(p.AnnualGrossIncomeCents, p.SocialSecurityStartAge, birthYear)
+	var partnerEstSSMonthly int64
+	if p.HasPartner && p.PartnerWorking {
+		_, pBirthYr, _ := resolvePartnerAges(p, now)
+		// Rough spousal estimate: half of primary FRA or scaled estimate from half household income
+		partnerEstSSMonthly = EstimateSocialSecurityMonthlyCents(p.AnnualGrossIncomeCents/2, p.PartnerSocialSecurityStartAge, pBirthYr)
+	}
 
 	nomPct, realPct, volPct := ComputeBlendedPortfolio(&snap, p)
-	taxProfile := estimateTaxes(p, snap)
+	taxProfile := estimateTaxes(p, snap, baseYear)
 
-	// Starting portfolio buckets (cents -> float dollars inside simulation)
 	startTaxable := math.Max(0, float64(snap.TaxableInvestmentCents))
 	if p.IncludeCashInPortfolio && snap.CashCents > 0 {
 		startTaxable += float64(snap.CashCents)
@@ -365,37 +837,32 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	startHSA := math.Max(0, float64(snap.HSACents))
 	startTotal := startTaxable + startDeferred + startRoth + startHSA
 
-	// Taxable cost basis initialized proportionally (default 70% if untracked)
 	startBasis := startTaxable * 0.70
 	if snap.TaxableTrackedMVCents > 0 && snap.TaxableCostBasisCents > 0 && snap.TaxableInvestmentCents > 0 {
 		ratio := clampFloat(float64(snap.TaxableCostBasisCents)/float64(snap.TaxableTrackedMVCents), 0.0, 1.2)
 		startBasis = math.Min(startTaxable, float64(snap.TaxableInvestmentCents)*ratio)
 		if p.IncludeCashInPortfolio && snap.CashCents > 0 {
-			startBasis += float64(snap.CashCents) // cash basis = par
+			startBasis += float64(snap.CashCents)
 		}
 	}
 
-	// Estimate annual taxable return drag from taxable bond/cash/dividend taxation
 	taxDragPct := computeTaxableDragPct(snap, p, taxProfile.combinedMarginalPct, taxProfile.ltcgRatePct)
 
-	// Projected retirement effective tax rate (user override or auto-estimated)
 	retEffTax := p.RetirementEffectiveTaxPct / 100.0
 	if retEffTax <= 0 {
 		retEffTax = taxProfile.retEffectivePct / 100.0
 	}
 	retEffTax = clampFloat(retEffTax, 0, 0.50)
 
-	// RMD start age under SECURE 2.0 (born >= 1960 => 75, else 73)
-	rmdStartAge := 73
-	if birthYear >= 1960 {
-		rmdStartAge = 75
-	}
+	childByYear, childSummary := computeChildrenSchedule(p, baseYear)
+	mortLines := resolveMortgageLines(snap)
+	ssFactor := 1.0 - clampFloat(p.SocialSecurityHaircutPct, 0, 100)/100.0
 
 	// Run deterministic bucket-by-bucket simulation
 	years, firstRMDReal, firstRMDNom, peakRMDReal, retireBuckets := runDeterministic(
-		snap, p, baseYear,
+		p, baseYear, partnerEffAge, mortLines, childByYear, ssFactor,
 		startTaxable, startDeferred, startRoth, startHSA, startBasis,
-		nomPct/100.0, taxDragPct/100.0, p.InflationPct/100.0,
+		nomPct/100.0, volPct/100.0, taxDragPct/100.0, p.InflationPct/100.0,
 		taxProfile.ltcgRatePct/100.0, retEffTax, rmdStartAge,
 	)
 
@@ -408,17 +875,19 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	retireDeflator := math.Pow(1.0+infl, float64(yearsToRetire))
 
 	retireSpendReal := float64(p.AnnualRetirementSpendCents)
-	if p.DropMortgageAtPayoff && snap.MortgageMonthlyPICents > 0 && snap.MortgagePayoffYears > 0 {
-		mortAnnual := float64(snap.MortgageMonthlyPICents * 12)
-		if yearsToRetire >= snap.MortgagePayoffYears && mortAnnual < retireSpendReal {
-			retireSpendReal -= mortAnnual
+	if p.DropMortgageAtPayoff && len(mortLines) > 0 {
+		_, _, freedAtRet := mortgageCashFlowsAtYear(mortLines, yearsToRetire)
+		if freedAtRet > 0 && freedAtRet < retireSpendReal {
+			retireSpendReal -= freedAtRet
 		}
 	}
-	ssAnnualReal := float64(p.SocialSecurityMonthlyCents * 12)
+	ssAnnualReal := float64(p.SocialSecurityMonthlyCents*12) * ssFactor
+	if p.HasPartner {
+		ssAnnualReal += float64(p.PartnerSocialSecurityMonthlyCents*12) * ssFactor
+	}
 	otherAnnualReal := float64(p.OtherRetirementIncomeMonthlyCents * 12)
 
 	postSSGap := math.Max(0, retireSpendReal-ssAnnualReal-otherAnnualReal)
-	// Modest gross-up for estimated retirement tax on blended portfolio withdrawals
 	grossUp := 1.0 / math.Max(0.55, 1.0-retEffTax*0.65)
 	postSSGapGrossed := postSSGap * grossUp
 
@@ -426,15 +895,14 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	baseSWRTarget := postSSGapGrossed / swr
 
 	var preSSBridge float64
-	if p.RetirementAge < p.SocialSecurityStartAge && ssAnnualReal > 0 {
+	if p.RetirementAge < p.SocialSecurityStartAge && p.SocialSecurityMonthlyCents > 0 {
 		bridgeYears := p.SocialSecurityStartAge - p.RetirementAge
 		rReal := math.Max(0, realPct/100.0)
-		preSSBridge = presentValueAnnuity(ssAnnualReal*grossUp, rReal, bridgeYears)
+		preSSBridge = presentValueAnnuity(float64(p.SocialSecurityMonthlyCents*12)*ssFactor*grossUp, rReal, bridgeYears)
 	}
 	reqNestEggReal := baseSWRTarget + preSSBridge
 	reqNestEggNom := reqNestEggReal * retireDeflator
 
-	// Projected balance at retirement from deterministic path
 	retireIdx := yearsToRetire
 	if retireIdx >= len(years) {
 		retireIdx = len(years) - 1
@@ -454,7 +922,6 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	}
 	surplusReal := projRetireReal - safeInt64(reqNestEggReal)
 
-	// Coast FI: dollars needed today that compound at real return to reach RequiredNestEgg at RetirementAge
 	coastFI := reqNestEggReal
 	if yearsToRetire > 0 {
 		rReal := realPct / 100.0
@@ -464,7 +931,6 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	}
 	coastReached := startTotal >= coastFI
 
-	// Estimated FI age (first age where deterministic real portfolio >= required nest egg)
 	var fiAgePtr *int
 	for _, yr := range years {
 		if float64(yr.TotalRealCents) >= reqNestEggReal {
@@ -474,9 +940,12 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 		}
 	}
 
+	// Early-retirement (<59.5) penalty bridge check
+	earlyBridge := buildEarlyRetirementBridge(p, years, retireIdx)
+
 	// Main Monte Carlo (1,000 paths, deterministic seed)
 	mcSummary, mcBands := runMonteCarlo(
-		snap, p,
+		snap, p, partnerEffAge, mortLines, childByYear, ssFactor,
 		startTotal,
 		nomPct/100.0, volPct/100.0, taxDragPct/100.0, infl, retEffTax,
 		mainMonteCarloRuns, 0x9E3779B97F4A7C15,
@@ -491,35 +960,44 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 		}
 	}
 
-	// What-If Sensitivities (500 paths each, same seed for fair comparison)
-	sensitivities := buildSensitivities(snap, p, startTotal, nomPct, volPct, taxDragPct, infl, retEffTax, mcSummary)
+	sensitivities := buildSensitivities(snap, p, partnerEffAge, mortLines, childByYear, ssFactor, startTotal, nomPct, volPct, taxDragPct, infl, retEffTax, mcSummary)
 
-	// 2026 IRS Tax-Advantage Guidance
-	taxGuidance := buildTaxGuidance(snap, p, taxProfile, retireBuckets, retireSpendReal, rmdStartAge, firstRMDReal, firstRMDNom, peakRMDReal)
+	taxGuidance := buildTaxGuidance(
+		snap, p, baseYear, irsCatchupAge, partnerCatchupAge,
+		taxProfile, retireBuckets, retireSpendReal, nomPct,
+		rmdStartAge, firstRMDReal, firstRMDNom, peakRMDReal,
+	)
 
 	return PlanResult{
-		BlendedNominalReturnPct:       nomPct,
-		BlendedRealReturnPct:          realPct,
-		BlendedVolatilityPct:          volPct,
-		TaxDragPct:                    round2(taxDragPct),
-		StartingPortfolioCents:        safeInt64(startTotal),
-		RequiredNestEggRealCents:      safeInt64(reqNestEggReal),
-		RequiredNestEggNominalCents:   safeInt64(reqNestEggNom),
-		BaseSWRTargetRealCents:        safeInt64(baseSWRTarget),
-		PreSSBridgeRealCents:          safeInt64(preSSBridge),
-		ProjectedAtRetireRealCents:    projRetireReal,
-		ProjectedAtRetireNominalCents: projRetireNom,
-		FundedPct:                     fundedPct,
-		SurplusShortfallRealCents:     surplusReal,
-		CoastFINumberRealCents:        safeInt64(coastFI),
-		CoastFIReached:                coastReached,
-		EstimatedFIAge:                fiAgePtr,
-		RetireAnnualSpendRealCents:    safeInt64(retireSpendReal),
-		RetireAnnualGapRealCents:      safeInt64(postSSGap),
-		Years:                         years,
-		MonteCarlo:                    mcSummary,
-		Sensitivities:                 sensitivities,
-		TaxGuidance:                   taxGuidance,
+		EffectiveCurrentAge:            p.CurrentAge,
+		BirthYear:                      birthYear,
+		FullRetirementAgeLabel:         fraLabel,
+		EstimatedSSMonthlyCents:        estSSMonthly,
+		PartnerEstimatedSSMonthlyCents: partnerEstSSMonthly,
+		BlendedNominalReturnPct:        nomPct,
+		BlendedRealReturnPct:           realPct,
+		BlendedVolatilityPct:           volPct,
+		TaxDragPct:                     round2(taxDragPct),
+		StartingPortfolioCents:         safeInt64(startTotal),
+		RequiredNestEggRealCents:       safeInt64(reqNestEggReal),
+		RequiredNestEggNominalCents:    safeInt64(reqNestEggNom),
+		BaseSWRTargetRealCents:         safeInt64(baseSWRTarget),
+		PreSSBridgeRealCents:           safeInt64(preSSBridge),
+		ProjectedAtRetireRealCents:     projRetireReal,
+		ProjectedAtRetireNominalCents:  projRetireNom,
+		FundedPct:                      fundedPct,
+		SurplusShortfallRealCents:      surplusReal,
+		CoastFINumberRealCents:         safeInt64(coastFI),
+		CoastFIReached:                 coastReached,
+		EstimatedFIAge:                 fiAgePtr,
+		RetireAnnualSpendRealCents:     safeInt64(retireSpendReal),
+		RetireAnnualGapRealCents:       safeInt64(postSSGap),
+		Years:                          years,
+		MonteCarlo:                     mcSummary,
+		Sensitivities:                  sensitivities,
+		TaxGuidance:                    taxGuidance,
+		EarlyRetirementBridge:          earlyBridge,
+		ChildrenSummary:                childSummary,
 	}
 }
 
@@ -530,41 +1008,61 @@ type bucketMixAtRetire struct {
 }
 
 func runDeterministic(
-	snap Snapshot,
 	p Profile,
-	baseYear int,
+	baseYear, partnerStartAge int,
+	mortLines []activeMortgageLine,
+	childByYear []int64,
+	ssFactor float64,
 	taxable, deferred, roth, hsa, taxableBasis float64,
-	nomReturn, taxDrag, infl, ltcgRate, retEffTax float64,
+	nomReturn, vol, taxDrag, infl, ltcgRate, retEffTax float64,
 	rmdStartAge int,
 ) (years []ProjectionYear, firstRMDReal, firstRMDNom, peakRMDReal int64, retireBuckets bucketMixAtRetire) {
 	totalYears := p.LifeExpectancyAge - p.CurrentAge
 	years = make([]ProjectionYear, 0, totalYears+1)
 
 	contribGrowth := p.ContribGrowthPct / 100.0
-	taxableNetReturn := nomReturn - taxDrag
-	if taxableNetReturn < -0.50 {
-		taxableNetReturn = -0.50
-	}
-
 	retireIdx := p.RetirementAge - p.CurrentAge
 	if retireIdx < 0 {
 		retireIdx = 0
 	}
+	baseChildReal := 0.0
+	if len(childByYear) > 0 {
+		baseChildReal = float64(childByYear[0])
+	}
 
 	for t := 0; t <= totalYears; t++ {
 		age := p.CurrentAge + t
+		partnerAge := partnerStartAge + t
 		calYear := baseYear + t
 		deflator := math.Pow(1.0+infl, float64(t))
 		retired := age >= p.RetirementAge
 
-		var annualContrib, targetSpend, ssInc, otherInc, rmdNom, withdrawalNom, estTaxNom, shortfallNom float64
+		yrNom, _ := yearReturnAndVol(p, age, nomReturn, vol)
+		taxableNetReturn := yrNom - taxDrag
+		if taxableNetReturn < -0.50 {
+			taxableNetReturn = -0.50
+		}
+
+		var annualContrib, targetSpend, hcNom, childNom, mortActiveNom, milestoneNetNom float64
+		var ssInc, partnerSSInc, otherInc, rmdNom, withdrawalNom, estTaxNom, shortfallNom float64
+
+		curChildReal := 0.0
+		if t < len(childByYear) {
+			curChildReal = float64(childByYear[t])
+		}
+		_, mortActive, mortFreed := mortgageCashFlowsAtYear(mortLines, t)
 
 		if t > 0 {
-			// Apply market growth to start-of-year balances
 			taxable = math.Max(0, taxable*(1.0+taxableNetReturn))
-			deferred = math.Max(0, deferred*(1.0+nomReturn))
-			roth = math.Max(0, roth*(1.0+nomReturn))
-			hsa = math.Max(0, hsa*(1.0+nomReturn))
+			deferred = math.Max(0, deferred*(1.0+yrNom))
+			roth = math.Max(0, roth*(1.0+yrNom))
+			hsa = math.Max(0, hsa*(1.0+yrNom))
+
+			milestoneNetNom = milestoneNetRealAtAge(p, age) * deflator
+			if milestoneNetNom > 0 {
+				taxable += milestoneNetNom
+				taxableBasis += milestoneNetNom
+			}
 
 			if !retired {
 				gFactor := math.Pow(1.0+contribGrowth, float64(t-1))
@@ -573,25 +1071,89 @@ func runDeterministic(
 				hsaC := float64(p.AnnualHSAContribCents) * gFactor
 				taxC := float64(p.AnnualTaxableContribCents) * gFactor
 
+				// Working-year mortgage payoff frees fixed P&I+PMI into taxable savings
+				if p.DropMortgageAtPayoff && p.RedirectPaidOffMortgageToSavings && mortFreed > 0 {
+					taxC += mortFreed
+				}
+				mortActiveNom = mortActive
+
+				// Zero double-counting: adjust working-year savings only by delta from t=0 child cost
+				if p.AdjustSavingsForChildChanges && len(childByYear) > 0 {
+					childDeltaNom := (curChildReal - baseChildReal) * deflator
+					childNom = curChildReal * deflator
+					taxC -= childDeltaNom
+				}
+
+				// Negative milestone expense during working years comes out of taxable contributions/balance
+				if milestoneNetNom < 0 {
+					taxC += milestoneNetNom
+				}
+
 				deferred += preTaxC
 				roth += rothC
 				hsa += hsaC
-				taxable += taxC
-				taxableBasis += taxC
+				if taxC >= 0 {
+					taxable += taxC
+					taxableBasis += taxC
+				} else {
+					draw := -taxC
+					if draw <= taxable {
+						ratio := 0.0
+						if taxable > 0 {
+							ratio = math.Max(0, (taxable-draw)/taxable)
+						}
+						taxable -= draw
+						taxableBasis *= ratio
+					} else {
+						shortfallNom = draw - taxable
+						taxable = 0
+						taxableBasis = 0
+					}
+				}
 				annualContrib = preTaxC + rothC + hsaC + taxC
 			} else {
-				// Target spending (nominal)
-				targetSpend = nominalAnnualSpend(snap, p, t, deflator)
+				// Retirement base spend + mortgage payoff handling
+				baseSpend := float64(p.AnnualRetirementSpendCents)
+				if p.DropMortgageAtPayoff && len(mortLines) > 0 {
+					totalStartMort, activeMort, _ := mortgageCashFlowsAtYear(mortLines, t)
+					if totalStartMort < baseSpend {
+						targetSpend = (baseSpend-totalStartMort)*deflator + activeMort
+					} else {
+						targetSpend = math.Max(0, baseSpend*deflator-(totalStartMort-activeMort))
+					}
+					mortActiveNom = activeMort
+				} else {
+					targetSpend = baseSpend * deflator
+					mortActiveNom = mortActive
+				}
 
-				// Guaranteed income
+				// Pre-Medicare healthcare bridge (<65)
+				hcNom = healthcareAnnualReal(p, age, partnerAge, true) * deflator
+				targetSpend += hcNom
+
+				// Children / college expenses continuing into retirement
+				if curChildReal > 0 {
+					childNom = curChildReal * deflator
+					targetSpend += childNom
+				}
+
+				// One-time negative milestone expense in retirement
+				if milestoneNetNom < 0 {
+					targetSpend += -milestoneNetNom
+				}
+
+				// Guaranteed income (with optional SS haircut)
 				if age >= p.SocialSecurityStartAge {
-					ssInc = float64(p.SocialSecurityMonthlyCents*12) * deflator
+					ssInc = float64(p.SocialSecurityMonthlyCents*12) * ssFactor * deflator
+				}
+				if p.HasPartner && partnerAge >= p.PartnerSocialSecurityStartAge {
+					partnerSSInc = float64(p.PartnerSocialSecurityMonthlyCents*12) * ssFactor * deflator
 				}
 				otherInc = float64(p.OtherRetirementIncomeMonthlyCents*12) * deflator
 
-				need := math.Max(0, targetSpend-ssInc-otherInc)
+				need := math.Max(0, targetSpend-ssInc-partnerSSInc-otherInc)
 
-				// Required Minimum Distribution (if age >= rmdStartAge)
+				// Required Minimum Distribution
 				if age >= rmdStartAge && deferred > 0 {
 					divisor := rmdDivisor(age)
 					rmdNom = math.Min(deferred, deferred/divisor)
@@ -620,7 +1182,7 @@ func runDeterministic(
 					}
 				}
 
-				// Tax-efficient withdrawal sequence: Taxable -> Tax-Deferred -> HSA -> Roth
+				// Drawdown order: Taxable -> Tax-Deferred -> HSA -> Roth
 				if need > 0 && taxable > 0 {
 					gainRatio := 0.0
 					if taxable > taxableBasis {
@@ -665,9 +1227,11 @@ func runDeterministic(
 				}
 				shortfallNom = need
 			}
+		} else {
+			mortActiveNom = mortActive
+			childNom = curChildReal
 		}
 
-		// Cap runaway values for safe int64 conversion
 		taxable = math.Min(taxable, maxBalanceFloatDollars)
 		deferred = math.Min(deferred, maxBalanceFloatDollars)
 		roth = math.Min(roth, maxBalanceFloatDollars)
@@ -684,49 +1248,88 @@ func runDeterministic(
 		}
 
 		years = append(years, ProjectionYear{
-			YearIndex:                t,
-			CalendarYear:             calYear,
-			Age:                      age,
-			Retired:                  retired,
-			Deflator:                 round4(deflator),
-			TaxableCents:             safeInt64(taxable),
-			TaxDeferredCents:         safeInt64(deferred),
-			RothCents:                safeInt64(roth),
-			HSACents:                 safeInt64(hsa),
-			TotalNominalCents:        safeInt64(totalNom),
-			TotalRealCents:           safeInt64(totalReal),
-			ContributionCents:        safeInt64(annualContrib),
-			TargetSpendCents:         safeInt64(targetSpend),
-			SocialSecurityCents:      safeInt64(ssInc),
-			OtherIncomeCents:         safeInt64(otherInc),
-			RMDCents:                 safeInt64(rmdNom),
-			PortfolioWithdrawalCents: safeInt64(withdrawalNom),
-			EstimatedTaxCents:        safeInt64(estTaxNom),
-			ShortfallCents:           safeInt64(shortfallNom),
+			YearIndex:                  t,
+			CalendarYear:               calYear,
+			Age:                        age,
+			Retired:                    retired,
+			Deflator:                   round4(deflator),
+			TaxableCents:               safeInt64(taxable),
+			TaxDeferredCents:           safeInt64(deferred),
+			RothCents:                  safeInt64(roth),
+			HSACents:                   safeInt64(hsa),
+			TotalNominalCents:          safeInt64(totalNom),
+			TotalRealCents:             safeInt64(totalReal),
+			ContributionCents:          safeInt64(annualContrib),
+			TargetSpendCents:           safeInt64(targetSpend),
+			HealthcareCents:            safeInt64(hcNom),
+			ChildExpenseCents:          safeInt64(childNom),
+			MilestoneNetCents:          safeInt64(milestoneNetNom),
+			MortgagePaymentCents:       safeInt64(mortActiveNom),
+			SocialSecurityCents:        safeInt64(ssInc),
+			PartnerSocialSecurityCents: safeInt64(partnerSSInc),
+			OtherIncomeCents:           safeInt64(otherInc),
+			RMDCents:                   safeInt64(rmdNom),
+			PortfolioWithdrawalCents:   safeInt64(withdrawalNom),
+			EstimatedTaxCents:          safeInt64(estTaxNom),
+			ShortfallCents:             safeInt64(shortfallNom),
 		})
 	}
 	return
 }
 
-func nominalAnnualSpend(snap Snapshot, p Profile, yearIdx int, deflator float64) float64 {
-	base := float64(p.AnnualRetirementSpendCents)
-	if p.DropMortgageAtPayoff && snap.MortgageMonthlyPICents > 0 && snap.MortgagePayoffYears > 0 {
-		mortAnnual := float64(snap.MortgageMonthlyPICents * 12)
-		if mortAnnual < base {
-			nonMort := base - mortAnnual
-			mortThisYear := 0.0
-			if yearIdx <= snap.MortgagePayoffYears {
-				mortThisYear = mortAnnual
-			}
-			return nonMort*deflator + mortThisYear
+func buildEarlyRetirementBridge(p Profile, years []ProjectionYear, retireIdx int) *EarlyRetirementBridge {
+	if p.RetirementAge >= 60 {
+		return nil
+	}
+	bridgeYears := math.Max(0, 59.5-float64(p.RetirementAge))
+	var needReal float64
+	for _, yr := range years {
+		if !yr.Retired || yr.Age >= 60 {
+			continue
+		}
+		weight := 1.0
+		if yr.Age == 59 {
+			weight = 0.5
+		}
+		if yr.Deflator > 0 {
+			needReal += (float64(yr.PortfolioWithdrawalCents+yr.ShortfallCents) / yr.Deflator) * weight
 		}
 	}
-	return base * deflator
+	var taxableAtRet float64
+	if retireIdx >= 0 && retireIdx < len(years) && years[retireIdx].Deflator > 0 {
+		taxableAtRet = float64(years[retireIdx].TaxableCents) / years[retireIdx].Deflator
+	}
+	covered := taxableAtRet >= needReal
+	gap := int64(0)
+	if !covered {
+		gap = safeInt64(needReal - taxableAtRet)
+	}
+	guidance := []string{
+		"Roth Conversion Ladder: Convert Pre-Tax → Roth each early-retirement year; converted principal becomes penalty-free after 5 tax years.",
+		"Rule of 55: If you separate from service in or after the year you turn 55, withdrawals from that employer's 401(k)/403(b) avoid the 10% penalty.",
+		"SEPP / Rule 72(t): Substantially Equal Periodic Payments allow penalty-free Pre-Tax withdrawals for at least 5 years or until age 59½ (whichever is longer).",
+	}
+	if covered {
+		guidance = append([]string{"Your projected Taxable Brokerage balance covers early-retirement spending until age 59½ without needing 10%-penalty withdrawals."}, guidance...)
+	}
+	return &EarlyRetirementBridge{
+		Applicable:                        true,
+		BridgeYears:                       round1(bridgeYears),
+		BridgeNeedRealCents:               safeInt64(needReal),
+		ProjectedTaxableAtRetireRealCents: safeInt64(taxableAtRet),
+		CoveredByTaxable:                  covered,
+		GapRealCents:                      gap,
+		Guidance:                          guidance,
+	}
 }
 
 func runMonteCarlo(
 	snap Snapshot,
 	p Profile,
+	partnerStartAge int,
+	mortLines []activeMortgageLine,
+	childByYear []int64,
+	ssFactor float64,
 	startTotal float64,
 	nomReturn, vol, taxDrag, infl, retEffTax float64,
 	runs int,
@@ -739,7 +1342,6 @@ func runMonteCarlo(
 	numCols := totalYears + 1
 	rng := newSplitMix64(seed)
 
-	// Blended net return drags gently only on the taxable share
 	taxableShare := 0.25
 	if startTotal > 0 {
 		taxable := math.Max(0, float64(snap.TaxableInvestmentCents))
@@ -748,12 +1350,7 @@ func runMonteCarlo(
 		}
 		taxableShare = clampFloat(taxable/startTotal, 0, 1)
 	}
-	effReturn := nomReturn - taxDrag*taxableShare
-	muLog := math.Log(math.Max(0.50, 1.0+effReturn))
-	sigma := math.Max(0, vol)
-	drift := muLog - 0.5*sigma*sigma
 
-	// Store per-year balances across all runs for exact percentile bands
 	matrix := make([][]float64, numCols)
 	for c := range matrix {
 		matrix[c] = make([]float64, runs)
@@ -769,24 +1366,79 @@ func runMonteCarlo(
 	if retireIdx >= numCols {
 		retireIdx = numCols - 1
 	}
+	baseChildReal := 0.0
+	if len(childByYear) > 0 {
+		baseChildReal = float64(childByYear[0])
+	}
 
-	// Precompute per-year deterministic cash flow items
 	deflators := make([]float64, numCols)
 	spends := make([]float64, numCols)
 	guarIncomes := make([]float64, numCols)
 	contribs := make([]float64, numCols)
+	windfalls := make([]float64, numCols)
+	drifts := make([]float64, numCols)
+	sigmas := make([]float64, numCols)
+
 	for t := 0; t < numCols; t++ {
 		def := math.Pow(1.0+infl, float64(t))
 		deflators[t] = def
 		age := p.CurrentAge + t
+		partnerAge := partnerStartAge + t
+
+		yrNom, yrVol := yearReturnAndVol(p, age, nomReturn, vol)
+		effRet := yrNom - taxDrag*taxableShare
+		muLog := math.Log(math.Max(0.50, 1.0+effRet))
+		sigmas[t] = math.Max(0, yrVol)
+		drifts[t] = muLog - 0.5*sigmas[t]*sigmas[t]
+
 		if t > 0 {
+			mNet := milestoneNetRealAtAge(p, age) * def
+			if mNet > 0 {
+				windfalls[t] = mNet
+			}
+			curChildReal := 0.0
+			if t < len(childByYear) {
+				curChildReal = float64(childByYear[t])
+			}
 			if age < p.RetirementAge {
-				contribs[t] = baseAnnualContrib * math.Pow(1.0+contribGrowth, float64(t-1))
+				c := baseAnnualContrib * math.Pow(1.0+contribGrowth, float64(t-1))
+				if p.DropMortgageAtPayoff && p.RedirectPaidOffMortgageToSavings && len(mortLines) > 0 {
+					_, _, freed := mortgageCashFlowsAtYear(mortLines, t)
+					c += freed
+				}
+				if p.AdjustSavingsForChildChanges && len(childByYear) > 0 {
+					c -= (curChildReal - baseChildReal) * def
+				}
+				if mNet < 0 {
+					c += mNet
+				}
+				contribs[t] = c
 			} else {
-				spends[t] = nominalAnnualSpend(snap, p, t, def)
+				baseSpend := float64(p.AnnualRetirementSpendCents)
+				var sp float64
+				if p.DropMortgageAtPayoff && len(mortLines) > 0 {
+					totalStartMort, activeMort, _ := mortgageCashFlowsAtYear(mortLines, t)
+					if totalStartMort < baseSpend {
+						sp = (baseSpend-totalStartMort)*def + activeMort
+					} else {
+						sp = math.Max(0, baseSpend*def-(totalStartMort-activeMort))
+					}
+				} else {
+					sp = baseSpend * def
+				}
+				sp += healthcareAnnualReal(p, age, partnerAge, true) * def
+				sp += curChildReal * def
+				if mNet < 0 {
+					sp += -mNet
+				}
+				spends[t] = sp
+
 				inc := float64(p.OtherRetirementIncomeMonthlyCents*12) * def
 				if age >= p.SocialSecurityStartAge {
-					inc += float64(p.SocialSecurityMonthlyCents*12) * def
+					inc += float64(p.SocialSecurityMonthlyCents*12) * ssFactor * def
+				}
+				if p.HasPartner && partnerAge >= p.PartnerSocialSecurityStartAge {
+					inc += float64(p.PartnerSocialSecurityMonthlyCents*12) * ssFactor * def
 				}
 				guarIncomes[t] = inc
 			}
@@ -800,13 +1452,13 @@ func runMonteCarlo(
 		depleted := false
 		for t := 1; t < numCols; t++ {
 			z := rng.normal()
-			yrRet := math.Exp(drift+sigma*z) - 1.0
+			yrRet := math.Exp(drifts[t]+sigmas[t]*z) - 1.0
 			if yrRet < -0.55 {
 				yrRet = -0.55
 			}
-			bal = math.Max(0, bal*(1.0+yrRet))
+			bal = math.Max(0, bal*(1.0+yrRet)+windfalls[t])
 			if p.CurrentAge+t < p.RetirementAge {
-				bal += contribs[t]
+				bal = math.Max(0, bal+contribs[t])
 			} else {
 				need := math.Max(0, spends[t]-guarIncomes[t]) * grossUp
 				if need > bal {
@@ -859,6 +1511,10 @@ func runMonteCarlo(
 func buildSensitivities(
 	snap Snapshot,
 	baseProfile Profile,
+	partnerStartAge int,
+	mortLines []activeMortgageLine,
+	childByYear []int64,
+	ssFactor float64,
 	startTotal, nomPct, volPct, taxDragPct, infl, retEffTax float64,
 	baseMC MonteCarloSummary,
 ) []SensitivityScenario {
@@ -866,7 +1522,7 @@ func buildSensitivities(
 	out := make([]SensitivityScenario, 0, 5)
 
 	add := func(key, label, desc string, mod Profile, modNomPct float64) {
-		mc, _ := runMonteCarlo(snap, mod, startTotal, modNomPct/100.0, volPct/100.0, taxDragPct/100.0, infl, retEffTax, whatIfMonteCarloRuns, seed)
+		mc, _ := runMonteCarlo(snap, mod, partnerStartAge, mortLines, childByYear, ssFactor, startTotal, modNomPct/100.0, volPct/100.0, taxDragPct/100.0, infl, retEffTax, whatIfMonteCarloRuns, seed)
 		out = append(out, SensitivityScenario{
 			Key:                         key,
 			Label:                       label,
@@ -878,91 +1534,64 @@ func buildSensitivities(
 		})
 	}
 
-	// 1. Retire 2 years later
 	if baseProfile.RetirementAge+2 <= 95 && baseProfile.RetirementAge+2 < baseProfile.LifeExpectancyAge {
 		p2 := baseProfile
 		p2.RetirementAge += 2
 		add("retire_later", "Retire +2 Years", fmt.Sprintf("Work until age %d", p2.RetirementAge), p2, nomPct)
 	}
-
-	// 2. Retire 2 years earlier
 	if baseProfile.RetirementAge-2 >= baseProfile.CurrentAge {
 		p2 := baseProfile
 		p2.RetirementAge -= 2
 		add("retire_earlier", "Retire -2 Years", fmt.Sprintf("Stop working at age %d", p2.RetirementAge), p2, nomPct)
 	}
 
-	// 3. Save +$500/mo ($6,000/yr)
 	pSave := baseProfile
 	pSave.AnnualTaxableContribCents += 600_000
 	add("save_more", "Save +$500/mo", "Add $6,000/yr invested", pSave, nomPct)
 
-	// 4. Lower Market Return (-1.0%)
 	add("lower_returns", "Return -1.0%", fmt.Sprintf("%.2f%% nominal vs %.2f%%", nomPct-1.0, nomPct), baseProfile, nomPct-1.0)
 
-	// 5. Delay Social Security to 70 (or claim early at 62 if already 70)
 	if baseProfile.SocialSecurityMonthlyCents > 0 {
 		pSS := baseProfile
+		_, birthYr, _ := resolvePrimaryAges(baseProfile, time.Now().UTC())
 		if baseProfile.SocialSecurityStartAge < 70 {
-			oldMult := ssClaimMultiplier(baseProfile.SocialSecurityStartAge)
-			newMult := ssClaimMultiplier(70)
+			oldMult := ssClaimFactor(baseProfile.SocialSecurityStartAge, birthYr)
+			newMult := ssClaimFactor(70, birthYr)
 			pSS.SocialSecurityStartAge = 70
 			pSS.SocialSecurityMonthlyCents = safeInt64(float64(baseProfile.SocialSecurityMonthlyCents) * (newMult / oldMult))
 			add("delay_ss", "Delay SS to 70", "+8%/yr delayed credit vs FRA", pSS, nomPct)
 		} else {
-			oldMult := ssClaimMultiplier(70)
-			newMult := ssClaimMultiplier(62)
+			oldMult := ssClaimFactor(70, birthYr)
+			newMult := ssClaimFactor(62, birthYr)
 			pSS.SocialSecurityStartAge = 62
 			pSS.SocialSecurityMonthlyCents = safeInt64(float64(baseProfile.SocialSecurityMonthlyCents) * (newMult / oldMult))
-			add("delay_ss", "Claim SS at 62", "Early benefit reduction (~30%)", pSS, nomPct)
+			add("delay_ss", "Claim SS at 62", "Early benefit reduction vs FRA", pSS, nomPct)
 		}
 	}
 
 	return out
 }
 
-// ssClaimMultiplier approximates SSA adjustment factors relative to FRA 67.
-func ssClaimMultiplier(claimAge int) float64 {
-	switch {
-	case claimAge <= 62:
-		return 0.70
-	case claimAge == 63:
-		return 0.75
-	case claimAge == 64:
-		return 0.80
-	case claimAge == 65:
-		return 0.8667
-	case claimAge == 66:
-		return 0.9333
-	case claimAge == 67:
-		return 1.00
-	case claimAge == 68:
-		return 1.08
-	case claimAge == 69:
-		return 1.16
-	default:
-		return 1.24
-	}
-}
-
 // -------------------- 2026 Federal Taxes & Guidance --------------------
 
 type taxBracket struct {
-	upper float64 // taxable income upper bound (math.MaxFloat64 for top)
-	rate  float64 // decimal e.g. 0.22
+	upper float64
+	rate  float64
 }
 
 type taxProfileEst struct {
-	fedMarginalPct    float64
-	statePct          float64
+	fedMarginalPct      float64
+	statePct            float64
+	retStatePct         float64
 	combinedMarginalPct float64
-	effFedPct         float64
-	ltcgRatePct       float64
-	niitApplies       bool
-	retMarginalPct    float64
-	retEffectivePct   float64
-	stdDeduction      float64
-	brackets          []taxBracket
+	effFedPct           float64
+	ltcgRatePct         float64
+	niitApplies         bool
+	retMarginalPct      float64
+	retEffectivePct     float64
+	stdDeduction        float64
+	childTaxCreditCents int64
+	brackets            []taxBracket
 }
 
 func fedParams2026(filing string) (stdDed float64, brackets []taxBracket, ltcg15Start, ltcg20Start, niitThreshold float64) {
@@ -1039,7 +1668,36 @@ func computeFedTax(taxableIncome float64, brackets []taxBracket) (tax float64, m
 	return tax, marginalRate
 }
 
-func estimateTaxes(p Profile, snap Snapshot) taxProfileEst {
+func computeChildTaxCredit(p Profile, magi float64, baseYear int) int64 {
+	if len(p.Children) == 0 {
+		return 0
+	}
+	eligible := 0
+	for _, c := range p.Children {
+		dob, ok := parseBirthDate(c.BirthDate)
+		if !ok {
+			continue
+		}
+		if baseYear-dob.Year() < 17 {
+			eligible++
+		}
+	}
+	if eligible == 0 {
+		return 0
+	}
+	credit := float64(eligible) * 2200.0
+	threshold := 200000.0
+	if p.FilingStatus == "mfj" {
+		threshold = 400000.0
+	}
+	if magi > threshold {
+		reduction := math.Ceil((magi-threshold)/1000.0) * 50.0
+		credit = math.Max(0, credit-reduction)
+	}
+	return safeInt64(credit * 100.0)
+}
+
+func estimateTaxes(p Profile, snap Snapshot, baseYear int) taxProfileEst {
 	stdDed, brackets, ltcg15, ltcg20, niitThreshold := fedParams2026(p.FilingStatus)
 	gross := float64(p.AnnualGrossIncomeCents) / 100.0
 	preTaxDed := float64(p.AnnualPreTaxContribCents+p.AnnualHSAContribCents) / 100.0
@@ -1047,9 +1705,11 @@ func estimateTaxes(p Profile, snap Snapshot) taxProfileEst {
 	taxable := math.Max(0, magi-stdDed)
 
 	fedTax, fedMarg := computeFedTax(taxable, brackets)
+	ctcCents := computeChildTaxCredit(p, magi, baseYear)
+	fedTaxAfterCTC := math.Max(0, fedTax-float64(ctcCents)/100.0)
 	effFed := 0.0
 	if gross > 0 {
-		effFed = (fedTax / gross) * 100.0
+		effFed = (fedTaxAfterCTC / gross) * 100.0
 	}
 
 	ltcg := 0.0
@@ -1063,39 +1723,49 @@ func estimateTaxes(p Profile, snap Snapshot) taxProfileEst {
 		ltcg += 3.8
 	}
 
-	// Estimate retirement marginal & effective rates based on target spending (today's dollars)
+	// Separate retirement state tax rate (if provided, supports 0%-tax retirement states cleanly)
+	retStatePct := p.StateTaxRatePct * 0.65
+	if p.RetirementStateTaxRatePct != nil {
+		retStatePct = *p.RetirementStateTaxRatePct
+	}
+
 	retSpend := float64(p.AnnualRetirementSpendCents) / 100.0
-	if p.DropMortgageAtPayoff && snap.MortgageMonthlyPICents > 0 && snap.MortgagePayoffYears > 0 {
+	mortLines := resolveMortgageLines(snap)
+	if p.DropMortgageAtPayoff && len(mortLines) > 0 {
 		yearsToRet := p.RetirementAge - p.CurrentAge
-		mortAnnual := float64(snap.MortgageMonthlyPICents*12) / 100.0
-		if yearsToRet >= snap.MortgagePayoffYears && mortAnnual < retSpend {
-			retSpend -= mortAnnual
+		_, _, freed := mortgageCashFlowsAtYear(mortLines, yearsToRet)
+		if freed > 0 && freed/100.0 < retSpend {
+			retSpend -= freed / 100.0
 		}
 	}
 	ssAnnual := float64(p.SocialSecurityMonthlyCents*12) / 100.0
-	// Assume ~75% of retirement spending is ordinary taxable (Pre-Tax + taxable SS) for a conservative bracket check
+	if p.HasPartner {
+		ssAnnual += float64(p.PartnerSocialSecurityMonthlyCents*12) / 100.0
+	}
 	estRetTaxableIncome := math.Max(0, retSpend*0.80+ssAnnual*0.15-stdDed)
 	retFedTax, retFedMarg := computeFedTax(estRetTaxableIncome, brackets)
 	retEffPct := p.RetirementEffectiveTaxPct
 	if retEffPct <= 0 {
 		if retSpend > 0 {
-			retEffPct = (retFedTax/retSpend)*100.0 + p.StateTaxRatePct*0.65
+			retEffPct = (retFedTax/retSpend)*100.0 + retStatePct
 		} else {
 			retEffPct = 12.0
 		}
-		retEffPct = clampFloat(retEffPct, 5.0, 42.0)
+		retEffPct = clampFloat(retEffPct, 0.0, 48.0)
 	}
 
 	return taxProfileEst{
 		fedMarginalPct:      round1(fedMarg * 100.0),
 		statePct:            round1(p.StateTaxRatePct),
+		retStatePct:         round1(retStatePct),
 		combinedMarginalPct: round1(fedMarg*100.0 + p.StateTaxRatePct),
 		effFedPct:           round1(effFed),
 		ltcgRatePct:         round1(ltcg),
 		niitApplies:         niit,
-		retMarginalPct:      round1(retFedMarg*100.0 + p.StateTaxRatePct*0.65),
+		retMarginalPct:      round1(retFedMarg*100.0 + retStatePct),
 		retEffectivePct:     round1(retEffPct),
 		stdDeduction:        stdDed,
+		childTaxCreditCents: ctcCents,
 		brackets:            brackets,
 	}
 }
@@ -1127,16 +1797,36 @@ func computeTaxableDragPct(snap Snapshot, p Profile, combinedMargPct, ltcgRatePc
 	return clampFloat(dragPct, 0, 2.5)
 }
 
+func catchup401kLimit(irsAge int) (int64, bool) {
+	if irsAge >= 60 && irsAge <= 63 {
+		return 24_500_00 + 11_250_00, true
+	}
+	if irsAge >= 50 {
+		return 24_500_00 + 8_000_00, true
+	}
+	return 24_500_00, false
+}
+
+func sec415Limit(irsAge int) int64 {
+	if irsAge >= 60 && irsAge <= 63 {
+		return 72_000_00 + 11_250_00
+	}
+	if irsAge >= 50 {
+		return 72_000_00 + 8_000_00
+	}
+	return 72_000_00
+}
+
 func buildTaxGuidance(
 	snap Snapshot,
 	p Profile,
+	baseYear, irsCatchupAge, partnerCatchupAge int,
 	tp taxProfileEst,
 	retireBuckets bucketMixAtRetire,
-	retireSpendReal float64,
+	retireSpendReal, blendedNomPct float64,
 	rmdStartAge int,
 	firstRMDReal, firstRMDNom, peakRMDReal int64,
 ) TaxGuidance {
-	// 1. Pre-Tax vs Roth Verdict
 	spread := tp.combinedMarginalPct - tp.retEffectivePct
 	verdict := "split"
 	summary := fmt.Sprintf("Your current combined marginal rate (%.1f%%) is close to your projected retirement effective rate (%.1f%%). Splitting contributions between Pre-Tax and Roth keeps retirement tax brackets flexible.", tp.combinedMarginalPct, tp.retEffectivePct)
@@ -1148,38 +1838,49 @@ func buildTaxGuidance(
 		summary = fmt.Sprintf("Your projected retirement effective rate (%.1f%%) is higher than or near your current marginal rate (%.1f%%). Prioritizing Roth contributions locks in today's lower tax rate for tax-free compounding.", tp.retEffectivePct, tp.combinedMarginalPct)
 	}
 
-	// 2. 2026 IRS Contribution Priority Waterfall
+	partnerIncluded := p.FilingStatus == "mfj" && p.HasPartner
+
+	// 2026 IRS Limits (calendar-year age + optional partner doubling)
 	var hsaLimit int64 = 4_400_00
-	if p.HSACoverage == "family" {
+	if p.HSACoverage == "family" || partnerIncluded {
 		hsaLimit = 8_750_00
 	}
-	if p.CurrentAge >= 55 {
+	hsaCatchupCount := 0
+	if irsCatchupAge >= 55 {
 		hsaLimit += 1_000_00
+		hsaCatchupCount++
+	}
+	if partnerIncluded && partnerCatchupAge >= 55 {
+		hsaLimit += 1_000_00
+		hsaCatchupCount++
 	}
 
 	var iraLimit int64 = 7_500_00
-	if p.CurrentAge >= 50 {
+	if irsCatchupAge >= 50 {
 		iraLimit += 1_100_00
 	}
+	if partnerIncluded {
+		iraLimit += 7_500_00
+		if partnerCatchupAge >= 50 {
+			iraLimit += 1_100_00
+		}
+	}
 
-	var k401Limit int64 = 24_500_00
+	k401Limit, primaryCatch := catchup401kLimit(irsCatchupAge)
 	k401Badge := "2026 limit"
-	if p.CurrentAge >= 60 && p.CurrentAge <= 63 {
-		k401Limit += 11_250_00
+	if irsCatchupAge >= 60 && irsCatchupAge <= 63 {
 		k401Badge = "Age 60–63 super catch-up"
-	} else if p.CurrentAge >= 50 {
-		k401Limit += 8_000_00
+	} else if primaryCatch {
 		k401Badge = "Age 50+ catch-up"
 	}
-
-	var sec415Cap int64 = 72_000_00
-	if p.CurrentAge >= 60 && p.CurrentAge <= 63 {
-		sec415Cap += 11_250_00
-	} else if p.CurrentAge >= 50 {
-		sec415Cap += 8_000_00
+	totalSec415 := sec415Limit(irsCatchupAge)
+	if partnerIncluded && p.PartnerWorking {
+		pkLim, _ := catchup401kLimit(partnerCatchupAge)
+		k401Limit += pkLim
+		totalSec415 += sec415Limit(partnerCatchupAge)
+		k401Badge = "Combined (2 earners)"
 	}
 
-	// Check Roth IRA MAGI phase-out (2026 thresholds)
 	magi := math.Max(0, float64(p.AnnualGrossIncomeCents-p.AnnualPreTaxContribCents-p.AnnualHSAContribCents)/100.0)
 	backdoorNeeded := false
 	phaseOutNote := "Direct Roth IRA eligible at current income."
@@ -1190,10 +1891,8 @@ func buildTaxGuidance(
 			phaseOutNote = "MAGI is inside/above the 2026 MFJ Roth IRA phase-out ($242k–$252k); use Backdoor Roth IRA."
 		}
 	case "mfs":
-		if magi >= 0 {
-			backdoorNeeded = true
-			phaseOutNote = "MFS Roth IRA phase-out starts at $0 ($0–$10k); Backdoor Roth IRA is typically required."
-		}
+		backdoorNeeded = true
+		phaseOutNote = "MFS Roth IRA phase-out starts at $0 ($0–$10k); Backdoor Roth IRA is typically required."
 	default:
 		if magi >= 153000 {
 			backdoorNeeded = true
@@ -1208,7 +1907,6 @@ func buildTaxGuidance(
 
 	steps := make([]ContributionStep, 0, 6)
 
-	// Step 1: 401(k) Employer Match
 	matchStatus := "opportunity"
 	matchDetail := "Contribute enough to capture 100% of your employer's 401(k)/403(b) match — an immediate guaranteed return."
 	if p.AnnualEmployerMatchCents > 0 && p.AnnualPreTaxContribCents+p.AnnualRothContribCents > 0 {
@@ -1229,11 +1927,10 @@ func buildTaxGuidance(
 		Detail:           matchDetail,
 	})
 
-	// Step 2: HSA
 	hsaStatus := "not_applicable"
 	hsaRem := int64(0)
 	hsaTaxSave := int64(0)
-	hsaDetail := "Enable HSA Eligible in Advanced settings if enrolled in a qualifying High-Deductible Health Plan (HDHP)."
+	hsaDetail := "Enable HSA Eligible in Tax & Market settings if enrolled in a qualifying High-Deductible Health Plan (HDHP)."
 	if p.HSAEligible {
 		hsaRem = maxInt64(0, hsaLimit-p.AnnualHSAContribCents)
 		hsaTaxSave = safeInt64(float64(minInt64(hsaLimit, p.AnnualHSAContribCents)) * ((tp.combinedMarginalPct + 7.65) / 100.0))
@@ -1247,8 +1944,8 @@ func buildTaxGuidance(
 		hsaDetail = "Triple-tax-advantaged (pre-tax in, tax-free growth, tax-free medical out). Payroll contributions also save 7.65% FICA."
 	}
 	hsaBadge := "2026 limit"
-	if p.CurrentAge >= 55 {
-		hsaBadge = "Age 55+ catch-up"
+	if hsaCatchupCount > 0 {
+		hsaBadge = fmt.Sprintf("+%d× 55+ catch-up", hsaCatchupCount)
 	}
 	steps = append(steps, ContributionStep{
 		Order:                    2,
@@ -1263,7 +1960,6 @@ func buildTaxGuidance(
 		Detail:                   hsaDetail,
 	})
 
-	// Step 3: Roth IRA / Backdoor Roth
 	rothPlanned := minInt64(iraLimit, p.AnnualRothContribCents)
 	rothRem := maxInt64(0, iraLimit-rothPlanned)
 	rothStatus := "opportunity"
@@ -1277,8 +1973,15 @@ func buildTaxGuidance(
 	}
 	rothTitle := "Max Roth IRA"
 	rothBadge := "Tax-free growth"
+	if partnerIncluded {
+		rothTitle = "Max Roth IRAs (You + Partner)"
+		rothBadge = "Combined limit"
+	}
 	if backdoorNeeded {
 		rothTitle = "Backdoor Roth IRA"
+		if partnerIncluded {
+			rothTitle = "Backdoor Roth IRAs (2×)"
+		}
 		rothBadge = "MAGI phase-out"
 	}
 	steps = append(steps, ContributionStep{
@@ -1290,11 +1993,10 @@ func buildTaxGuidance(
 		PlannedCents:       rothPlanned,
 		RemainingRoomCents: rothRem,
 		Badge:              rothBadge,
-		Detail:             phaseOutNote + " Note: Roth IRA contributions entered above are shared across IRA/Roth 401(k).",
+		Detail:             phaseOutNote + " Note: Roth contributions entered above are shared across IRA/Roth 401(k).",
 		Warning:            proRataWarning,
 	})
 
-	// Step 4: Max 401(k) / 403(b) Elective Deferral
 	kPlanned := minInt64(k401Limit, p.AnnualPreTaxContribCents)
 	kRem := maxInt64(0, k401Limit-kPlanned)
 	kStatus := "opportunity"
@@ -1317,10 +2019,9 @@ func buildTaxGuidance(
 		Detail:                   fmt.Sprintf("Each additional $1,000 pre-tax saves ~%s in current combined federal + state tax.", fmtUSD(safeInt64(100_000*(tp.combinedMarginalPct/100.0)))),
 	})
 
-	// Step 5: Mega Backdoor Roth
-	megaRoom := maxInt64(0, sec415Cap-kPlanned-p.AnnualEmployerMatchCents)
+	megaRoom := maxInt64(0, totalSec415-kPlanned-p.AnnualEmployerMatchCents)
 	megaStatus := "not_applicable"
-	megaDetail := "Optional: check if your 401(k) allows after-tax contributions plus in-plan Roth conversions (2026 §415(c) cap $72,000 excl. catch-up)."
+	megaDetail := "Optional: check if your 401(k) allows after-tax contributions plus in-plan Roth conversions (2026 §415(c) cap $72,000/earner excl. catch-up)."
 	if p.HasMegaBackdoor && megaRoom > 0 {
 		megaStatus = "opportunity"
 		megaDetail = fmt.Sprintf("Your plan allows after-tax Mega Backdoor Roth. Estimated remaining §415(c) room: %s/yr.", fmtUSD(megaRoom))
@@ -1337,7 +2038,6 @@ func buildTaxGuidance(
 		Detail:             megaDetail,
 	})
 
-	// Step 6: Taxable Brokerage
 	taxableStatus := "opportunity"
 	if p.AnnualTaxableContribCents > 0 {
 		taxableStatus = "complete"
@@ -1353,15 +2053,14 @@ func buildTaxGuidance(
 		Detail:           "Flexible early-retirement bridge with no age-59½ penalty, tax-loss harvesting, and step-up in basis.",
 	})
 
-	// 3. Asset Location & Tax Drag Report
-	assetLoc := buildAssetLocationReport(snap, p, tp)
-
-	// 4. Withdrawal Sequencing, RMD Risk & Roth Conversion Window
+	assetLoc := buildAssetLocationReport(snap, p, baseYear, tp, blendedNomPct)
 	withdrawal := buildWithdrawalStrategy(p, tp, retireBuckets, retireSpendReal, rmdStartAge, firstRMDReal, firstRMDNom, peakRMDReal)
 
 	return TaxGuidance{
 		TaxYear:                         p.TaxYear,
 		FilingStatus:                    p.FilingStatus,
+		PartnerIncluded:                 partnerIncluded,
+		ChildTaxCreditCents:             tp.childTaxCreditCents,
 		EstimatedFederalMarginalPct:     tp.fedMarginalPct,
 		EstimatedStatePct:               tp.statePct,
 		CombinedMarginalPct:             tp.combinedMarginalPct,
@@ -1379,8 +2078,8 @@ func buildTaxGuidance(
 	}
 }
 
-func buildAssetLocationReport(snap Snapshot, p Profile, tp taxProfileEst) AssetLocationReport {
-	items := make([]TaxInsightItem, 0, 6)
+func buildAssetLocationReport(snap Snapshot, p Profile, baseYear int, tp taxProfileEst, blendedNomPct float64) AssetLocationReport {
+	items := make([]TaxInsightItem, 0, 8)
 	var totalDrag, optimizable int64
 
 	bondTax := safeInt64(float64(snap.TaxableFixedIncomeCents) * 0.045 * (tp.combinedMarginalPct / 100.0))
@@ -1392,7 +2091,7 @@ func buildAssetLocationReport(snap Snapshot, p Profile, tp taxProfileEst) AssetL
 	eqTax := safeInt64(eqDiv * (tp.ltcgRatePct / 100.0))
 	totalDrag = bondTax + cashTax + eqTax
 
-	if snap.TaxableFixedIncomeCents >= 500_000 { // >= $5k
+	if snap.TaxableFixedIncomeCents >= 500_000 {
 		items = append(items, TaxInsightItem{
 			Severity:    "high",
 			Category:    "Asset Location",
@@ -1452,6 +2151,56 @@ func buildAssetLocationReport(snap Snapshot, p Profile, tp taxProfileEst) AssetL
 			ImpactCents: tlhSave,
 		})
 	}
+
+	// 529 College Savings + SECURE 2.0 Roth Rollover insight
+	collegeKids := 0
+	for _, c := range p.Children {
+		if !c.IncludeCollege {
+			continue
+		}
+		if dob, ok := parseBirthDate(c.BirthDate); ok && baseYear-dob.Year() < 18 {
+			collegeKids++
+		}
+	}
+	if collegeKids > 0 {
+		items = append(items, TaxInsightItem{
+			Severity: "info",
+			Category: "Education Planning",
+			Title:    fmt.Sprintf("529 Tax-Advantaged Savings (%d child%s)", collegeKids, pluralChild(collegeKids)),
+			Detail:   "Contributions grow tax-free for qualified education expenses (many states offer deductions/credits). Under SECURE 2.0, unused 529 funds held 15+ years can roll over up to $35,000 lifetime to the beneficiary's Roth IRA.",
+		})
+	}
+
+	// Mortgage APR & Itemization Strategy insights
+	for _, m := range snap.Mortgages {
+		if !m.HasSavedTerms || m.BalanceCents <= 0 || m.InterestRatePct <= 0 {
+			continue
+		}
+		annualIntDollars := (float64(m.FullBalanceCents) / 100.0) * (m.InterestRatePct / 100.0)
+		itemizes := annualIntDollars > tp.stdDeduction
+		dedNote := fmt.Sprintf("Est. first-year interest (%s) sits below the $%.0fk standard deduction, so extra interest likely provides minimal federal tax deduction benefit.", fmtUSD(safeInt64(annualIntDollars*100)), tp.stdDeduction/1000)
+		effAPR := m.InterestRatePct
+		if itemizes {
+			effAPR = round2(m.InterestRatePct * (1.0 - tp.fedMarginalPct/100.0))
+			dedNote = fmt.Sprintf("Est. first-year interest (%s) exceeds the $%.0fk standard deduction — effective federal after-tax APR is ~%.2f%%.", fmtUSD(safeInt64(annualIntDollars*100)), tp.stdDeduction/1000, effAPR)
+		}
+		if effAPR <= blendedNomPct-2.0 {
+			items = append(items, TaxInsightItem{
+				Severity: "positive",
+				Category: "Mortgage Strategy",
+				Title:    fmt.Sprintf("%s: Low %.2f%% APR Favors Investing", m.Name, m.InterestRatePct),
+				Detail:   fmt.Sprintf("At %.2f%% APR vs %.2f%% expected nominal market return, paying minimums and investing surplus maximizes long-term net worth. %s", m.InterestRatePct, blendedNomPct, dedNote),
+			})
+		} else if effAPR >= 6.0 {
+			items = append(items, TaxInsightItem{
+				Severity: "medium",
+				Category: "Mortgage Strategy",
+				Title:    fmt.Sprintf("%s: High %.2f%% APR — Consider Paydown or Refi", m.Name, m.InterestRatePct),
+				Detail:   fmt.Sprintf("Extra principal earns a guaranteed %.2f%% after-tax return. Watch live market rates in Goals & Equity for refinance savings. %s", effAPR, dedNote),
+			})
+		}
+	}
+
 	if len(items) == 0 {
 		items = append(items, TaxInsightItem{
 			Severity: "info",
@@ -1466,6 +2215,13 @@ func buildAssetLocationReport(snap Snapshot, p Profile, tp taxProfileEst) AssetL
 		EstimatedOptimizableSavingsCents: optimizable,
 		Items:                            items,
 	}
+}
+
+func pluralChild(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "ren"
 }
 
 func buildWithdrawalStrategy(
@@ -1497,13 +2253,12 @@ func buildWithdrawalStrategy(
 		convYears = 0
 	}
 
-	// Suggested annual Roth conversion headroom up to top of 22% (or 12% if lower income) federal bracket
 	var targetBracketTop float64
 	if len(tp.brackets) >= 3 {
 		if tp.retMarginalPct <= 16.0 {
-			targetBracketTop = tp.brackets[1].upper // top of 12%
+			targetBracketTop = tp.brackets[1].upper
 		} else {
-			targetBracketTop = tp.brackets[2].upper // top of 22%
+			targetBracketTop = tp.brackets[2].upper
 		}
 	}
 	var suggestedConvReal int64
@@ -1576,7 +2331,6 @@ func (r *splitMix64) nextUint64() uint64 {
 }
 
 func (r *splitMix64) uniform() float64 {
-	// (0, 1) strictly positive to keep math.Log safe
 	return (float64(r.nextUint64()>>11) + 0.5) / (float64(uint64(1)<<53) + 1.0)
 }
 

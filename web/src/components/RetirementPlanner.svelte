@@ -3,15 +3,21 @@
   import type { EChartsCoreOption } from 'echarts/core';
   import {
     AlertTriangle,
+    Baby,
     CheckCircle2,
     ChevronDown,
+    HeartPulse,
+    Home,
     Info,
     Landmark,
+    Plus,
     RotateCcw,
     Save,
     ShieldCheck,
     Sparkles,
-    TrendingUp
+    Trash2,
+    TrendingUp,
+    Users
   } from 'lucide-svelte';
   import EChart from './EChart.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -23,13 +29,21 @@
   } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney } from '../lib/format';
   import type {
+    RetirementChildProfile,
     RetirementContributionStep,
+    RetirementMilestoneEvent,
     RetirementPlanResponse,
     RetirementPlanResult,
     RetirementProfile,
     RetirementSnapshot
   } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
+
+  let {
+    onOpenMortgageEvaluator
+  }: {
+    onOpenMortgageEvaluator?: (loanAccountID?: string) => void;
+  } = $props();
 
   let loading = $state(true);
   let loadError = $state('');
@@ -46,9 +60,11 @@
   let displayMode = $state<'real' | 'nominal'>('real');
   let chartMode = $state<'montecarlo' | 'buckets' | 'cashflow'>('montecarlo');
   let yScale = $state<'linear' | 'log'>('linear');
+  let showHousehold = $state(false);
   let showAdvanced = $state(false);
 
   // Form inputs (dollars as strings for smooth editing)
+  let fBirthDate = $state('');
   let fCurrentAge = $state('35');
   let fRetireAge = $state('60');
   let fLifeAge = $state('92');
@@ -58,6 +74,38 @@
   let fSWR = $state('4');
   let fSSMonthly = $state('2200');
   let fSSAge = $state('67');
+  let fSSHaircut = $state('0');
+
+  // Partner / Spouse inputs
+  let fHasPartner = $state(false);
+  let fPartnerBirthDate = $state('');
+  let fPartnerAge = $state('35');
+  let fPartnerRetireAge = $state('60');
+  let fPartnerWorking = $state(true);
+  let fPartnerSSMonthly = $state('0');
+  let fPartnerSSAge = $state('67');
+
+  // Healthcare, Children & Milestones
+  let fPreMedHealthcare = $state('0');
+  let fAdjustChildSavings = $state(true);
+  let fChildren = $state<
+    Array<{
+      id: string;
+      name: string;
+      birth_date: string;
+      expense_override: string;
+      include_college: boolean;
+      college_cost: string;
+    }>
+  >([]);
+  let fMilestones = $state<
+    Array<{
+      id: string;
+      label: string;
+      age: string;
+      amount: string;
+    }>
+  >([]);
 
   let fPreTax = $state('0');
   let fMatch = $state('0');
@@ -66,6 +114,7 @@
   let fTaxable = $state('0');
 
   let fStateTax = $state('5');
+  let fRetStateTax = $state('');
   let fRetEffTax = $state('');
   let fInflation = $state('2.5');
   let fContribGrowth = $state('2.5');
@@ -74,6 +123,7 @@
   let fHSACoverage = $state<'self' | 'family'>('self');
   let fMegaBackdoor = $state(false);
   let fDropMortgage = $state(true);
+  let fRedirectMortgage = $state(true);
   let fIncludeCash = $state(false);
 
   let fUseBlended = $state(true);
@@ -85,12 +135,19 @@
   let fCashRet = $state('3');
   let fAltRet = $state('7.5');
 
+  // Retirement Glide Path
+  let fEnableGlide = $state(false);
+  let fGlideStartYrs = $state('10');
+  let fRetTargetReturn = $state('6.5');
+  let fRetTargetVol = $state('9.5');
+
   let initialized = $state(false);
   let evalTimer: ReturnType<typeof setTimeout> | null = null;
 
   function applyProfileToForm(p: RetirementProfile) {
     baseProfile = p;
     displayMode = p.display_dollars === 'nominal' ? 'nominal' : 'real';
+    fBirthDate = p.birth_date ?? '';
     fCurrentAge = String(p.current_age);
     fRetireAge = String(p.retirement_age);
     fLifeAge = String(p.life_expectancy_age);
@@ -100,6 +157,32 @@
     fSWR = String(p.safe_withdrawal_rate_pct ?? 4);
     fSSMonthly = String(Math.round((p.social_security_monthly_cents ?? 0) / 100));
     fSSAge = String(p.social_security_start_age ?? 67);
+    fSSHaircut = String(p.social_security_haircut_pct ?? 0);
+
+    fHasPartner = Boolean(p.has_partner);
+    fPartnerBirthDate = p.partner_birth_date ?? '';
+    fPartnerAge = String(p.partner_current_age || p.current_age || 35);
+    fPartnerRetireAge = String(p.partner_retirement_age || p.retirement_age || 60);
+    fPartnerWorking = p.partner_working !== false;
+    fPartnerSSMonthly = String(Math.round((p.partner_social_security_monthly_cents ?? 0) / 100));
+    fPartnerSSAge = String(p.partner_social_security_start_age || 67);
+
+    fPreMedHealthcare = String(Math.round((p.pre_medicare_healthcare_monthly_cents ?? 0) / 100));
+    fAdjustChildSavings = p.adjust_savings_for_child_changes !== false;
+    fChildren = (p.children ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      birth_date: c.birth_date,
+      expense_override: c.annual_expense_override_cents > 0 ? String(Math.round(c.annual_expense_override_cents / 100)) : '',
+      include_college: Boolean(c.include_college),
+      college_cost: c.annual_college_cents > 0 ? String(Math.round(c.annual_college_cents / 100)) : ''
+    }));
+    fMilestones = (p.milestones ?? []).map((m) => ({
+      id: m.id,
+      label: m.label,
+      age: String(m.age),
+      amount: String(Math.round(m.amount_cents / 100))
+    }));
 
     fPreTax = String(Math.round((p.annual_pretax_contrib_cents ?? 0) / 100));
     fMatch = String(Math.round((p.annual_employer_match_cents ?? 0) / 100));
@@ -108,6 +191,10 @@
     fTaxable = String(Math.round((p.annual_taxable_contrib_cents ?? 0) / 100));
 
     fStateTax = String(p.state_tax_rate_pct ?? 5);
+    fRetStateTax =
+      p.retirement_state_tax_rate_pct !== null && p.retirement_state_tax_rate_pct !== undefined
+        ? String(p.retirement_state_tax_rate_pct)
+        : '';
     fRetEffTax = p.retirement_effective_tax_pct > 0 ? String(p.retirement_effective_tax_pct) : '';
     fInflation = String(p.inflation_pct ?? 2.5);
     fContribGrowth = String(p.contrib_growth_pct ?? 2.5);
@@ -116,6 +203,7 @@
     fHSACoverage = p.hsa_coverage === 'family' ? 'family' : 'self';
     fMegaBackdoor = Boolean(p.has_mega_backdoor);
     fDropMortgage = Boolean(p.drop_mortgage_at_payoff);
+    fRedirectMortgage = p.redirect_paid_off_mortgage_to_savings !== false;
     fIncludeCash = Boolean(p.include_cash_in_portfolio);
 
     fUseBlended = p.use_holdings_blended_return !== false;
@@ -126,6 +214,20 @@
     fFIRet = String(p.fixed_income_return_pct ?? 4.5);
     fCashRet = String(p.cash_return_pct ?? 3);
     fAltRet = String(p.alternatives_return_pct ?? 7.5);
+
+    fEnableGlide = Boolean(p.enable_glide_path);
+    fGlideStartYrs = String(p.glide_start_years_before || 10);
+    fRetTargetReturn = String(p.retirement_target_return_pct ?? 6.5);
+    fRetTargetVol = String(p.retirement_target_vol_pct ?? 9.5);
+
+    if (
+      p.has_partner ||
+      (p.children?.length ?? 0) > 0 ||
+      (p.milestones?.length ?? 0) > 0 ||
+      (p.pre_medicare_healthcare_monthly_cents ?? 0) > 0
+    ) {
+      showHousehold = true;
+    }
   }
 
   function num(s: string, fallback: number, min = -Infinity, max = Infinity): number {
@@ -138,18 +240,92 @@
     return Math.max(0, dollarsToCents(s));
   }
 
+  function signedCents(s: string): number {
+    return dollarsToCents(s);
+  }
+
+  function addChild() {
+    const defaultDOB = `${new Date().getUTCFullYear() - 3}-06-15`;
+    fChildren = [
+      ...fChildren,
+      {
+        id: `c-${Date.now()}-${fChildren.length}`,
+        name: `Child ${fChildren.length + 1}`,
+        birth_date: defaultDOB,
+        expense_override: '',
+        include_college: true,
+        college_cost: ''
+      }
+    ];
+    showHousehold = true;
+    scheduleEvaluate();
+  }
+
+  function removeChild(id: string) {
+    fChildren = fChildren.filter((c) => c.id !== id);
+    scheduleEvaluate();
+  }
+
+  function addMilestone() {
+    const defaultAge = Math.min(95, Math.max(18, Math.round(num(fRetireAge, 60, 18, 95)) + 5));
+    fMilestones = [
+      ...fMilestones,
+      {
+        id: `m-${Date.now()}-${fMilestones.length}`,
+        label: 'Major Event',
+        age: String(defaultAge),
+        amount: '50000'
+      }
+    ];
+    showHousehold = true;
+    scheduleEvaluate();
+  }
+
+  function removeMilestone(id: string) {
+    fMilestones = fMilestones.filter((m) => m.id !== id);
+    scheduleEvaluate();
+  }
+
   function buildProfile(): RetirementProfile {
     const curAge = Math.round(num(fCurrentAge, 35, 18, 90));
     const retAge = Math.round(num(fRetireAge, Math.max(curAge, 60), curAge, 95));
     const lifeAge = Math.round(num(fLifeAge, Math.max(retAge + 1, 92), retAge + 1, 110));
+    const children: RetirementChildProfile[] = fChildren
+      .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.birth_date.trim()))
+      .map((c) => ({
+        id: c.id,
+        name: c.name.trim() || 'Child',
+        birth_date: c.birth_date.trim(),
+        annual_expense_override_cents: c.expense_override.trim() ? cents(c.expense_override) : 0,
+        include_college: c.include_college,
+        annual_college_cents: c.college_cost.trim() ? cents(c.college_cost) : 0
+      }));
+    const milestones: RetirementMilestoneEvent[] = fMilestones
+      .filter((m) => m.age.trim() !== '')
+      .map((m) => ({
+        id: m.id,
+        label: m.label.trim() || 'Milestone',
+        age: Math.round(num(m.age, retAge, 18, 110)),
+        amount_cents: signedCents(m.amount)
+      }));
+
     return {
+      birth_date: fBirthDate.trim(),
       current_age: curAge,
       retirement_age: retAge,
       life_expectancy_age: lifeAge,
+      has_partner: fHasPartner,
+      partner_birth_date: fPartnerBirthDate.trim(),
+      partner_current_age: Math.round(num(fPartnerAge, curAge, 18, 95)),
+      partner_retirement_age: Math.round(num(fPartnerRetireAge, retAge, 18, 95)),
+      partner_working: fPartnerWorking,
+      partner_social_security_monthly_cents: cents(fPartnerSSMonthly),
+      partner_social_security_start_age: Math.round(num(fPartnerSSAge, 67, 62, 70)),
       tax_year: baseProfile?.tax_year ?? 2026,
       filing_status: fFilingStatus,
       annual_gross_income_cents: cents(fGrossIncome),
       state_tax_rate_pct: num(fStateTax, 5, 0, 60),
+      retirement_state_tax_rate_pct: fRetStateTax.trim() ? num(fRetStateTax, 0, 0, 60) : null,
       retirement_effective_tax_pct: fRetEffTax.trim() ? num(fRetEffTax, 0, 0, 60) : 0,
       hsa_eligible: fHSAEligible,
       hsa_coverage: fHSACoverage,
@@ -161,10 +337,13 @@
       annual_taxable_contrib_cents: cents(fTaxable),
       contrib_growth_pct: num(fContribGrowth, 2.5, -5, 20),
       annual_retirement_spend_cents: cents(fRetireSpend),
+      pre_medicare_healthcare_monthly_cents: cents(fPreMedHealthcare),
       drop_mortgage_at_payoff: fDropMortgage,
+      redirect_paid_off_mortgage_to_savings: fRedirectMortgage,
       safe_withdrawal_rate_pct: num(fSWR, 4, 1, 15),
       social_security_monthly_cents: cents(fSSMonthly),
       social_security_start_age: Math.round(num(fSSAge, 67, 62, 70)),
+      social_security_haircut_pct: num(fSSHaircut, 0, 0, 100),
       other_retirement_income_monthly_cents: cents(fOtherIncMonthly),
       include_cash_in_portfolio: fIncludeCash,
       use_holdings_blended_return: fUseBlended,
@@ -176,6 +355,13 @@
       fixed_income_return_pct: num(fFIRet, 4.5, -5, 25),
       cash_return_pct: num(fCashRet, 3, -5, 25),
       alternatives_return_pct: num(fAltRet, 7.5, -5, 25),
+      enable_glide_path: fEnableGlide,
+      glide_start_years_before: Math.round(num(fGlideStartYrs, 10, 0, 30)),
+      retirement_target_return_pct: num(fRetTargetReturn, 6.5, -5, 25),
+      retirement_target_vol_pct: num(fRetTargetVol, 9.5, 0, 60),
+      milestones,
+      children,
+      adjust_savings_for_child_changes: fAdjustChildSavings,
       display_dollars: displayMode
     };
   }
@@ -698,7 +884,9 @@
     // Cash Flow in Retirement mode
     const retYears = years.filter((y) => y.retired);
     const ages = retYears.map((y) => `${y.age}`);
-    const ssVals = retYears.map((y) => scaleDisplay(y.social_security_cents, y.deflator));
+    const ssVals = retYears.map((y) =>
+      scaleDisplay(y.social_security_cents + (y.partner_social_security_cents ?? 0), y.deflator)
+    );
     const otherVals = retYears.map((y) => scaleDisplay(y.other_income_cents, y.deflator));
     const wdVals = retYears.map((y) => scaleDisplay(y.portfolio_withdrawal_cents, y.deflator));
     const spendVals = retYears.map((y) => scaleDisplay(y.target_spend_cents, y.deflator));
@@ -721,6 +909,18 @@
             `Other Income: ${fmtDollar(otherVals[idx])}`,
             `Portfolio Withdrawal: ${fmtDollar(wdVals[idx])}`
           ];
+          if ((yr.healthcare_cents ?? 0) > 0) {
+            lines.push(`Pre-Medicare Healthcare: ${fmtDollar(scaleDisplay(yr.healthcare_cents, yr.deflator))}`);
+          }
+          if ((yr.child_expense_cents ?? 0) > 0) {
+            lines.push(`Children / College: ${fmtDollar(scaleDisplay(yr.child_expense_cents, yr.deflator))}`);
+          }
+          if ((yr.mortgage_payment_cents ?? 0) > 0) {
+            lines.push(`Mortgage P&I: ${fmtDollar(scaleDisplay(yr.mortgage_payment_cents, yr.deflator))}`);
+          }
+          if ((yr.milestone_net_cents ?? 0) !== 0) {
+            lines.push(`Milestone Event: ${fmtDollar(scaleDisplay(yr.milestone_net_cents, yr.deflator))}`);
+          }
           if (rmdVals[idx] > 0) lines.push(`Required RMD: ${fmtDollar(rmdVals[idx])}`);
           return lines.join('\n');
         }
@@ -1106,10 +1306,21 @@
 
       <!-- Core Retirement Inputs -->
       <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div>
-          <label for="ret-cur-age" class="mb-1 block text-xs text-slate-400">Current Age</label>
-          <input id="ret-cur-age" type="number" min="18" max="90" bind:value={fCurrentAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+        <div class="min-w-0">
+          <label for="ret-dob" class="mb-1 flex items-center justify-between gap-1 text-xs text-slate-400">
+            <span>Birthday</span>
+            {#if plan.effective_current_age > 0}
+              <span class="text-[10px] font-medium text-emerald-400">Age {plan.effective_current_age} · FRA {plan.full_retirement_age_label}</span>
+            {/if}
+          </label>
+          <input id="ret-dob" type="date" bind:value={fBirthDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
         </div>
+        {#if !fBirthDate.trim()}
+          <div>
+            <label for="ret-cur-age" class="mb-1 block text-xs text-slate-400">Current Age</label>
+            <input id="ret-cur-age" type="number" min="18" max="90" bind:value={fCurrentAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          </div>
+        {/if}
         <div>
           <label for="ret-age" class="mb-1 block text-xs text-slate-400">Retirement Age</label>
           <input id="ret-age" type="number" min="18" max="95" bind:value={fRetireAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
@@ -1120,7 +1331,7 @@
         </div>
         <div>
           <label for="ret-filing" class="mb-1 block text-xs text-slate-400">Filing Status</label>
-          <select id="ret-filing" bind:value={fFilingStatus} onchange={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+          <select id="ret-filing" bind:value={fFilingStatus} onchange={() => { if (fFilingStatus === 'mfj' && !fHasPartner) fHasPartner = true; scheduleEvaluate(); }} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
             <option value="single">Single</option>
             <option value="mfj">Married Joint</option>
             <option value="hoh">Head of Household</option>
@@ -1140,24 +1351,303 @@
           <input id="ret-swr" type="number" min="1" max="15" step="0.25" bind:value={fSWR} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
         </div>
         <div>
-          <label for="ret-ss-mo" class="mb-1 block text-xs text-slate-400">Social Security ($/mo)</label>
+          <label for="ret-ss-mo" class="mb-1 flex items-center justify-between gap-1 text-xs text-slate-400">
+            <span>Social Security ($/mo)</span>
+            {#if plan.estimated_ss_monthly_cents > 0}
+              <button
+                type="button"
+                onclick={() => {
+                  fSSMonthly = String(Math.round(plan!.estimated_ss_monthly_cents / 100));
+                  scheduleEvaluate();
+                }}
+                class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25 tabular-nums"
+                title="Apply rough 2026 SSA bend-point estimate"
+              >
+                Est {formatCompactDollars(plan.estimated_ss_monthly_cents / 100)}
+              </button>
+            {/if}
+          </label>
           <input id="ret-ss-mo" type="number" min="0" step="100" bind:value={fSSMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
         </div>
         <div>
           <label for="ret-ss-age" class="mb-1 block text-xs text-slate-400">SS Claim Age</label>
           <input id="ret-ss-age" type="number" min="62" max="70" bind:value={fSSAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
         </div>
-        <div class="flex items-end">
-          <button
-            type="button"
-            onclick={() => (showAdvanced = !showAdvanced)}
-            class="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
-          >
-            <ChevronDown class="h-3.5 w-3.5 transition-transform {showAdvanced ? 'rotate-180' : ''}" />
-            {showAdvanced ? 'Hide Advanced' : 'Tax & Market'}
-          </button>
-        </div>
       </div>
+
+      <!-- Early-Retirement (<59.5) Bridge Callout -->
+      {#if plan.early_retirement_bridge?.applicable}
+        <div class="rounded-xl border p-3.5 text-xs {plan.early_retirement_bridge.covered_by_taxable ? 'border-emerald-500/35 bg-emerald-500/[0.06] text-emerald-100' : 'border-amber-500/45 bg-amber-500/10 text-amber-100'}">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-semibold">
+              <ShieldCheck class="h-4 w-4 shrink-0" />
+              Early-Retirement Bridge (Age {fRetireAge} → 59½ · {plan.early_retirement_bridge.bridge_years} yrs)
+            </div>
+            <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {plan.early_retirement_bridge.covered_by_taxable ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'}">
+              {plan.early_retirement_bridge.covered_by_taxable ? 'Covered by Taxable' : `Gap: ${formatCompactDollars(plan.early_retirement_bridge.gap_real_cents / 100)}`}
+            </span>
+          </div>
+          <p class="mt-1 text-[11px] opacity-90 tabular-nums">
+            Estimated net withdrawal need before 59½: {formatMoney(plan.early_retirement_bridge.bridge_need_real_cents)} vs. projected Taxable Brokerage {formatMoney(plan.early_retirement_bridge.projected_taxable_at_retire_real_cents)}.
+          </p>
+          <ul class="mt-1.5 space-y-0.5 text-[11px] opacity-85">
+            {#each plan.early_retirement_bridge.guidance.slice(0, 2) as tip}
+              <li>• {tip}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+
+      <!-- Tracked Mortgages Strip -->
+      {#if (snapshot.mortgages?.length ?? 0) > 0}
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
+              <Home class="h-3.5 w-3.5 text-indigo-400" />
+              Tracked Mortgages &amp; Loans
+            </div>
+            <span class="text-[11px] text-slate-500">Terms synced from Accounts &amp; Mortgage Evaluator</span>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-2">
+            {#each snapshot.mortgages ?? [] as m}
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/70 px-3 py-2 text-xs">
+                <div class="min-w-0">
+                  <div class="truncate font-medium text-slate-100">{m.name}</div>
+                  <div class="text-[11px] text-slate-400 tabular-nums">
+                    {formatMoney(m.balance_cents)}
+                    {#if m.has_saved_terms}
+                      · <span class="text-emerald-300">{m.interest_rate_pct.toFixed(2)}% APR</span>
+                      {#if m.monthly_pi_cents > 0}
+                        · {formatMoney(m.monthly_pi_cents)}/mo P&amp;I
+                      {/if}
+                      {#if m.payoff_year > 0}
+                        · Payoff {m.payoff_year}
+                      {/if}
+                    {:else}
+                      · <span class="text-amber-300">No APR saved</span>
+                    {/if}
+                  </div>
+                </div>
+                {#if onOpenMortgageEvaluator}
+                  <button
+                    type="button"
+                    onclick={() => onOpenMortgageEvaluator?.(m.account_id)}
+                    class="rounded-md border border-slate-700 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-slate-800"
+                  >
+                    {m.has_saved_terms ? 'Edit Terms' : 'Add APR'}
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <!-- Toggle Buttons for Expandable Sections -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onclick={() => (showHousehold = !showHousehold)}
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+        >
+          <Users class="h-3.5 w-3.5 text-sky-400" />
+          Household, Children &amp; Healthcare
+          <ChevronDown class="h-3.5 w-3.5 transition-transform {showHousehold ? 'rotate-180' : ''}" />
+        </button>
+        <button
+          type="button"
+          onclick={() => (showAdvanced = !showAdvanced)}
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+        >
+          <ChevronDown class="h-3.5 w-3.5 transition-transform {showAdvanced ? 'rotate-180' : ''}" />
+          {showAdvanced ? 'Hide Tax & Market' : 'Tax, Glide Path & Market'}
+        </button>
+      </div>
+
+      <!-- Expandable Household, Partner, Children, Healthcare & Milestones Panel -->
+      {#if showHousehold}
+        <div class="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+          <!-- Partner / Spouse -->
+          <div class="space-y-2.5">
+            <label class="inline-flex items-center gap-2 text-xs font-semibold text-white">
+              <input type="checkbox" bind:checked={fHasPartner} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+              Include Partner / Spouse (doubles MFJ 401k &amp; IRA caps)
+            </label>
+            {#if fHasPartner}
+              <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div class="min-w-0">
+                  <label for="ret-partner-dob" class="mb-1 block text-[11px] text-slate-400">Partner Birthday</label>
+                  <input id="ret-partner-dob" type="date" bind:value={fPartnerBirthDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+                </div>
+                <div>
+                  <label for="ret-partner-ret" class="mb-1 block text-[11px] text-slate-400">Partner Retire Age</label>
+                  <input id="ret-partner-ret" type="number" min="18" max="95" bind:value={fPartnerRetireAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                </div>
+                <div>
+                  <label for="ret-partner-ss" class="mb-1 flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                    <span>Partner SS ($/mo)</span>
+                    {#if plan.partner_estimated_ss_monthly_cents > 0}
+                      <button
+                        type="button"
+                        onclick={() => {
+                          fPartnerSSMonthly = String(Math.round(plan!.partner_estimated_ss_monthly_cents / 100));
+                          scheduleEvaluate();
+                        }}
+                        class="rounded bg-sky-500/15 px-1 py-0.5 text-[9px] text-sky-300"
+                      >
+                        Est
+                      </button>
+                    {/if}
+                  </label>
+                  <input id="ret-partner-ss" type="number" min="0" step="100" bind:value={fPartnerSSMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                </div>
+                <div>
+                  <label for="ret-partner-ss-age" class="mb-1 block text-[11px] text-slate-400">Partner SS Age</label>
+                  <input id="ret-partner-ss-age" type="number" min="62" max="70" bind:value={fPartnerSSAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                </div>
+                <label class="inline-flex items-center gap-2 pb-2 text-xs text-slate-300">
+                  <input type="checkbox" bind:checked={fPartnerWorking} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                  Partner working
+                </label>
+              </div>
+            {/if}
+          </div>
+
+          <!-- Pre-Medicare Healthcare Bridge -->
+          <div class="grid gap-3 border-t border-slate-800 pt-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label for="ret-hc-mo" class="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-300">
+                <HeartPulse class="h-3.5 w-3.5 text-rose-400" />
+                Pre-Medicare Healthcare ($/mo)
+              </label>
+              <input id="ret-hc-mo" type="number" min="0" step="50" placeholder="e.g. 1200" bind:value={fPreMedHealthcare} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+              <p class="mt-1 text-[10px] text-slate-500">Added while retired &amp; under age 65 (ACA/COBRA estimate).</p>
+            </div>
+          </div>
+
+          <!-- Children & College Estimator -->
+          <div class="space-y-2.5 border-t border-slate-800 pt-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Baby class="h-3.5 w-3.5 text-amber-300" />
+                Children &amp; College Expenses (Birthday-Driven)
+              </div>
+              <button
+                type="button"
+                onclick={addChild}
+                class="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+              >
+                <Plus class="h-3 w-3" /> Add Child
+              </button>
+            </div>
+            {#if plan.children_summary && plan.children_summary.child_count > 0}
+              <div class="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+                <span class="rounded-full bg-slate-900 px-2 py-0.5 text-slate-300">Current: {formatCompactDollars(plan.children_summary.current_annual_cost_real_cents / 100)}/yr</span>
+                <span class="rounded-full bg-slate-900 px-2 py-0.5 text-slate-300">Peak: {formatCompactDollars(plan.children_summary.peak_annual_cost_real_cents / 100)}/yr</span>
+                {#if plan.children_summary.total_remaining_college_real_cents > 0}
+                  <span class="rounded-full bg-indigo-500/15 px-2 py-0.5 text-indigo-300">College total: {formatCompactDollars(plan.children_summary.total_remaining_college_real_cents / 100)}</span>
+                {/if}
+                {#if plan.children_summary.empty_nest_age > 0}
+                  <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300">Empty nest at age {plan.children_summary.empty_nest_age}</span>
+                {/if}
+                {#if plan.tax_guidance.child_tax_credit_cents > 0}
+                  <span class="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">2026 CTC: {formatMoney(plan.tax_guidance.child_tax_credit_cents)}</span>
+                {/if}
+                {#if plan.children_summary.current_annual_cost_real_cents > 0}
+                  <button
+                    type="button"
+                    onclick={() => {
+                      const next = Math.max(0, cents(fRetireSpend) - plan!.children_summary!.current_annual_cost_real_cents);
+                      fRetireSpend = String(Math.round(next / 100));
+                      ui.toast.info('Subtracted current child cost from base retirement spend');
+                      scheduleEvaluate();
+                    }}
+                    class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    Exclude current child cost from base retire spend
+                  </button>
+                {/if}
+              </div>
+            {/if}
+            {#if fChildren.length > 0}
+              <div class="space-y-2">
+                {#each fChildren as child (child.id)}
+                  <div class="grid grid-cols-2 items-end gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 sm:grid-cols-6">
+                    <label class="block text-[10px] text-slate-400">
+                      <span class="mb-1 block">Name</span>
+                      <input type="text" bind:value={child.name} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
+                    </label>
+                    <label class="block min-w-0 text-[10px] text-slate-400">
+                      <span class="mb-1 block">Birthday</span>
+                      <input type="date" bind:value={child.birth_date} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
+                    </label>
+                    <label class="block text-[10px] text-slate-400">
+                      <span class="mb-1 block">Living $/yr (Auto)</span>
+                      <input type="number" min="0" placeholder="Age-tiered" bind:value={child.expense_override} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 pb-1.5 text-[11px] text-slate-300">
+                      <input type="checkbox" bind:checked={child.include_college} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-950 accent-emerald-500" />
+                      College (18–21)
+                    </label>
+                    <label class="block text-[10px] text-slate-400">
+                      <span class="mb-1 block">College $/yr</span>
+                      <input type="number" min="0" placeholder="$28k" disabled={!child.include_college} bind:value={child.college_cost} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums disabled:opacity-40" />
+                    </label>
+                    <div class="flex justify-end pb-1">
+                      <button type="button" onclick={() => removeChild(child.id)} class="rounded p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400" title="Remove child">
+                        <Trash2 class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              <label class="inline-flex items-center gap-2 text-[11px] text-slate-400">
+                <input type="checkbox" bind:checked={fAdjustChildSavings} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                Adjust working-year savings as child &amp; college expenses rise or drop off (no double-counting today)
+              </label>
+            {/if}
+          </div>
+
+          <!-- One-Time Milestones -->
+          <div class="space-y-2 border-t border-slate-800 pt-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-white">One-Time Milestones (Windfalls &amp; Major Expenses)</div>
+              <button
+                type="button"
+                onclick={addMilestone}
+                class="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+              >
+                <Plus class="h-3 w-3" /> Add Milestone
+              </button>
+            </div>
+            {#if fMilestones.length > 0}
+              <div class="space-y-2">
+                {#each fMilestones as ms (ms.id)}
+                  <div class="grid grid-cols-2 items-end gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 sm:grid-cols-4">
+                    <label class="block text-[10px] text-slate-400">
+                      <span class="mb-1 block">Label</span>
+                      <input type="text" placeholder="Downsize, Tuition..." bind:value={ms.label} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
+                    </label>
+                    <label class="block text-[10px] text-slate-400">
+                      <span class="mb-1 block">At Age</span>
+                      <input type="number" min="18" max="110" bind:value={ms.age} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+                    </label>
+                    <label class="block text-[10px] text-slate-400">
+                      <span class="mb-1 block">Amount (+/− $)</span>
+                      <input type="number" step="1000" bind:value={ms.amount} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+                    </label>
+                    <div class="flex justify-end pb-1">
+                      <button type="button" onclick={() => removeMilestone(ms.id)} class="rounded p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400" title="Remove milestone">
+                        <Trash2 class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+      {/if}
 
       <!-- Annual Contributions Row -->
       <div class="border-t border-slate-800 pt-3">
@@ -1191,8 +1681,16 @@
         <div class="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
           <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <div>
-              <label for="ret-state-tax" class="mb-1 block text-[11px] text-slate-400">State Tax (%)</label>
+              <label for="ret-state-tax" class="mb-1 block text-[11px] text-slate-400">Working State Tax (%)</label>
               <input id="ret-state-tax" type="number" min="0" max="20" step="0.25" bind:value={fStateTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+            </div>
+            <div>
+              <label for="ret-ret-state-tax" class="mb-1 block text-[11px] text-slate-400">Retire State Tax (%)</label>
+              <input id="ret-ret-state-tax" type="number" min="0" max="20" step="0.25" placeholder="Same" bind:value={fRetStateTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+            </div>
+            <div>
+              <label for="ret-ss-haircut" class="mb-1 block text-[11px] text-slate-400">SS Haircut (%)</label>
+              <input id="ret-ss-haircut" type="number" min="0" max="100" step="5" bind:value={fSSHaircut} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
             </div>
             <div>
               <label for="ret-eff-tax" class="mb-1 block text-[11px] text-slate-400">Retire Eff. Tax (%)</label>
@@ -1225,6 +1723,10 @@
               Use holdings-weighted return
             </label>
             <label class="inline-flex items-center gap-2">
+              <input type="checkbox" bind:checked={fEnableGlide} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+              Retirement glide path
+            </label>
+            <label class="inline-flex items-center gap-2">
               <input type="checkbox" bind:checked={fHSAEligible} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
               HSA eligible (HDHP)
             </label>
@@ -1245,7 +1747,30 @@
                 </span>
               {/if}
             </label>
+            {#if fDropMortgage}
+              <label class="inline-flex items-center gap-2">
+                <input type="checkbox" bind:checked={fRedirectMortgage} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                Redirect paid-off mortgage P&amp;I to savings
+              </label>
+            {/if}
           </div>
+
+          {#if fEnableGlide}
+            <div class="grid grid-cols-3 gap-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:max-w-lg">
+              <div>
+                <label for="ret-glide-yrs" class="mb-1 block text-[11px] text-slate-400">Start Yrs Before</label>
+                <input id="ret-glide-yrs" type="number" min="0" max="30" bind:value={fGlideStartYrs} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="ret-glide-ret" class="mb-1 block text-[11px] text-slate-400">Retire Return (%)</label>
+                <input id="ret-glide-ret" type="number" min="-5" max="25" step="0.25" bind:value={fRetTargetReturn} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="ret-glide-vol" class="mb-1 block text-[11px] text-slate-400">Retire Vol (%)</label>
+                <input id="ret-glide-vol" type="number" min="0" max="60" step="0.5" bind:value={fRetTargetVol} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+              </div>
+            </div>
+          {/if}
 
           {#if !fUseBlended}
             <div class="grid grid-cols-2 gap-3 sm:max-w-sm">

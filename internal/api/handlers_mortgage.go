@@ -25,6 +25,24 @@ func (s *Server) handleGetMortgageMarketRates(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, rates)
 }
 
+func (s *Server) handleListMortgageProfiles(w http.ResponseWriter, r *http.Request) {
+	accounts, err := s.store.ListAccounts(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load accounts")
+		return
+	}
+	loanIDs := make([]string, 0)
+	for _, a := range accounts {
+		if a.Type == "loan" || a.Type == "liability" {
+			loanIDs = append(loanIDs, a.ID)
+		}
+	}
+	profiles := s.mortgage.ListSavedProfiles(r.Context(), loanIDs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profiles": profiles,
+	})
+}
+
 func (s *Server) handleGetMortgageProfile(w http.ResponseWriter, r *http.Request) {
 	accountID := strings.TrimSpace(chi.URLParam(r, "account_id"))
 	if accountID == "" {
@@ -194,6 +212,27 @@ func validateMortgageProfile(p mortgage.Profile) string {
 	}
 	if p.CustomRefi15Pct < 0 || p.CustomRefi15Pct > 30 {
 		return "custom_refi_15_pct must be between 0 and 30"
+	}
+	if p.MonthlyEscrowCents < 0 {
+		return "monthly_escrow_cents cannot be negative"
+	}
+	if s := strings.TrimSpace(p.OriginationDate); s != "" {
+		if err := domain.ValidateDateISO(s); err != nil {
+			return "origination_date must be a valid YYYY-MM-DD date"
+		}
+	}
+	if s := strings.TrimSpace(p.MaturityDate); s != "" {
+		if err := domain.ValidateDateISO(s); err != nil {
+			return "maturity_date must be a valid YYYY-MM-DD date"
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(p.LoanType)) {
+	case "", "fixed", "arm":
+	default:
+		return "loan_type must be fixed or arm"
+	}
+	if len(p.LenderName) > 120 {
+		return "lender_name must be 120 characters or fewer"
 	}
 	return ""
 }

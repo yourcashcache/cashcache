@@ -204,4 +204,179 @@ func TestValidateProfileRejectsInvalid(t *testing.T) {
 	if ValidateProfile(badInfl) == "" {
 		t.Fatalf("expected validation error for inflation_pct=99")
 	}
+	badDOB := base
+	badDOB.BirthDate = "not-a-date"
+	if ValidateProfile(badDOB) == "" {
+		t.Fatalf("expected validation error for invalid birth_date")
+	}
+	badChild := base
+	badChild.Children = []ChildProfile{{ID: "c1", Name: "Kid", BirthDate: "bad"}}
+	if ValidateProfile(badChild) == "" {
+		t.Fatalf("expected validation error for invalid child birth_date")
+	}
+}
+
+func TestBirthdayFRARMDCatchupsAndSSEstimator(t *testing.T) {
+	if y, m, lbl := ssaFullRetirementAge(1958); y != 66 || m != 8 || lbl != "66y 8m" {
+		t.Fatalf("unexpected FRA for 1958: %d %d %s", y, m, lbl)
+	}
+	if y, _, lbl := ssaFullRetirementAge(1965); y != 67 || lbl != "67" {
+		t.Fatalf("unexpected FRA for 1965: %d %s", y, lbl)
+	}
+	if got := rmdStartAgeForBirthYear(1958); got != 73 {
+		t.Fatalf("expected RMD age 73 for 1958, got %d", got)
+	}
+	if got := rmdStartAgeForBirthYear(1962); got != 75 {
+		t.Fatalf("expected RMD age 75 for 1962, got %d", got)
+	}
+	est67 := EstimateSocialSecurityMonthlyCents(120_000_00, 67, 1985)
+	est70 := EstimateSocialSecurityMonthlyCents(120_000_00, 70, 1985)
+	if est67 <= 100_000 || est70 <= est67 {
+		t.Fatalf("unexpected SS estimates: 67=%d 70=%d", est67, est70)
+	}
+
+	// Birth date in Dec 1976 turns 50 in calendar year 2026 => eligible for 50+ catch-up even before birthday
+	snap := Snapshot{}
+	p := DefaultProfile(snap)
+	p.BirthDate = "1976-12-31"
+	p.TaxYear = 2026
+	p.RetirementAge = 65
+	res := Evaluate(snap, p)
+	if res.BirthYear != 1976 || res.FullRetirementAgeLabel != "67" {
+		t.Fatalf("unexpected birthday metadata: year=%d fra=%s", res.BirthYear, res.FullRetirementAgeLabel)
+	}
+	var found50 bool
+	for _, s := range res.TaxGuidance.ContributionWaterfall {
+		if s.Key == "max_401k" && s.AnnualLimitCents == 32_500_00 {
+			found50 = true
+		}
+	}
+	if !found50 {
+		t.Fatalf("expected calendar-year age 50+ 401k limit ($32,500) for DOB 1976-12-31 in 2026")
+	}
+}
+
+func TestPartnerChildrenHealthcareMilestonesGlidePathAndMortgages(t *testing.T) {
+	snap := Snapshot{
+		TaxableInvestmentCents: 150_000_00,
+		TaxDeferredCents:       350_000_00,
+		RothCents:              80_000_00,
+		Mortgages: []MortgageSummary{
+			{
+				AccountID:            "m1",
+				Name:                 "Primary Mortgage",
+				BalanceCents:         300_000_00,
+				FullBalanceCents:     300_000_00,
+				OwnershipPct:         100,
+				InterestRatePct:      3.25,
+				MonthlyPICents:       200_000,
+				EffectivePayoffYears: 10,
+				HasSavedTerms:        true,
+			},
+			{
+				AccountID:            "m2",
+				Name:                 "Cabin Mortgage",
+				BalanceCents:         100_000_00,
+				FullBalanceCents:     100_000_00,
+				OwnershipPct:         100,
+				InterestRatePct:      7.25,
+				MonthlyPICents:       70_000,
+				EffectivePayoffYears: 15,
+				HasSavedTerms:        true,
+			},
+		},
+	}
+
+	p := DefaultProfile(snap)
+	p.BirthDate = "1986-05-15"
+	p.RetirementAge = 55 // triggers early-retirement <59.5 bridge
+	p.LifeExpectancyAge = 90
+	p.FilingStatus = "mfj"
+	p.HasPartner = true
+	p.PartnerBirthDate = "1987-03-10"
+	p.PartnerWorking = true
+	p.PartnerRetirementAge = 55
+	p.PartnerSocialSecurityMonthlyCents = 150_000
+	p.PartnerSocialSecurityStartAge = 67
+	p.SocialSecurityMonthlyCents = 250_000
+	p.SocialSecurityStartAge = 67
+	p.SocialSecurityHaircutPct = 25
+	zeroState := 0.0
+	p.RetirementStateTaxRatePct = &zeroState
+	p.PreMedicareHealthcareMonthlyCents = 120_000 // $1,200/mo
+	p.AnnualGrossIncomeCents = 260_000_00
+	p.AnnualRetirementSpendCents = 90_000_00
+	p.AnnualTaxableContribCents = 20_000_00
+	p.EnableGlidePath = true
+	p.GlideStartYearsBefore = 10
+	p.RetirementTargetReturnPct = 5.5
+	p.RetirementTargetVolPct = 8.0
+	p.Milestones = []MilestoneEvent{
+		{ID: "w1", Label: "Inheritance", Age: 58, AmountCents: 100_000_00},
+		{ID: "e1", Label: "Roof", Age: 62, AmountCents: -25_000_00},
+	}
+	p.Children = []ChildProfile{
+		{ID: "k1", Name: "Alice", BirthDate: "2020-06-01", IncludeCollege: true},
+		{ID: "k2", Name: "Bob", BirthDate: "2024-02-01", IncludeCollege: true},
+	}
+
+	if msg := ValidateProfile(p); msg != "" {
+		t.Fatalf("expected valid full household profile, got: %s", msg)
+	}
+	res := Evaluate(snap, p)
+
+	if !res.TaxGuidance.PartnerIncluded {
+		t.Fatalf("expected PartnerIncluded=true")
+	}
+	if res.TaxGuidance.ChildTaxCreditCents != 440_000 { // 2 kids * $2,200
+		t.Fatalf("expected CTC $4,400, got %d", res.TaxGuidance.ChildTaxCreditCents)
+	}
+	if res.ChildrenSummary == nil || res.ChildrenSummary.ChildCount != 2 || res.ChildrenSummary.TotalRemainingCollegeRealCents <= 0 {
+		t.Fatalf("unexpected ChildrenSummary: %+v", res.ChildrenSummary)
+	}
+	if res.EarlyRetirementBridge == nil || !res.EarlyRetirementBridge.Applicable || res.EarlyRetirementBridge.BridgeYears <= 0 {
+		t.Fatalf("expected early retirement bridge check for retire age 55, got %+v", res.EarlyRetirementBridge)
+	}
+
+	// Doubled 401k limit for 2 working MFJ earners
+	for _, s := range res.TaxGuidance.ContributionWaterfall {
+		if s.Key == "max_401k" && s.AnnualLimitCents != 49_000_00 {
+			t.Fatalf("expected doubled 401k limit $49,000, got %d", s.AnnualLimitCents)
+		}
+	}
+
+	// Pre-Medicare healthcare active at age 60, drops to 0 when both >= 65
+	var foundHC60, foundHC67, foundMortLow, foundMortHigh, found529 bool
+	for _, yr := range res.Years {
+		if yr.Age == 60 && yr.HealthcareCents > 0 {
+			foundHC60 = true
+		}
+		if yr.Age == 67 && yr.HealthcareCents == 0 {
+			foundHC67 = true
+		}
+		if yr.Age == 68 && yr.SocialSecurityCents > 0 {
+			// Verify 25% haircut applied (allow tiny rounding tolerance from 4-decimal deflator)
+			wantSS := float64(p.SocialSecurityMonthlyCents*12) * 0.75 * yr.Deflator
+			if math.Abs(float64(yr.SocialSecurityCents)-wantSS) > math.Max(5, wantSS*0.0005) {
+				t.Fatalf("SS haircut mismatch at age 68: got %d want %.0f", yr.SocialSecurityCents, wantSS)
+			}
+		}
+	}
+	if !foundHC60 || !foundHC67 {
+		t.Fatalf("expected healthcare bridge active at 60 (%v) and 0 at 67 (%v)", foundHC60, foundHC67)
+	}
+	for _, it := range res.TaxGuidance.AssetLocation.Items {
+		if it.Category == "Education Planning" {
+			found529 = true
+		}
+		if it.Category == "Mortgage Strategy" && it.Severity == "positive" {
+			foundMortLow = true
+		}
+		if it.Category == "Mortgage Strategy" && it.Severity == "medium" {
+			foundMortHigh = true
+		}
+	}
+	if !found529 || !foundMortLow || !foundMortHigh {
+		t.Fatalf("expected 529 (%v), low-APR mortgage (%v), and high-APR mortgage (%v) insights", found529, foundMortLow, foundMortHigh)
+	}
 }

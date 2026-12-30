@@ -867,8 +867,13 @@ export interface MortgageProfile {
   account_id: string;
   interest_rate_pct: number;
   monthly_pi_cents: number;
+  monthly_escrow_cents?: number;
   remaining_months: number;
   original_term_months: number;
+  origination_date?: string;
+  maturity_date?: string;
+  loan_type?: 'fixed' | 'arm' | '';
+  lender_name?: string;
   monthly_pmi_cents: number;
   extra_monthly_cents: number;
   closing_cost_pct: number;
@@ -950,14 +955,77 @@ export interface MortgageEvaluation {
   linked_mortgage_name?: string;
 }
 
+export interface RetirementMilestoneEvent {
+  id: string;
+  label: string;
+  age: number;
+  amount_cents: number;
+}
+
+export interface RetirementChildProfile {
+  id: string;
+  name: string;
+  birth_date: string;
+  annual_expense_override_cents: number;
+  include_college: boolean;
+  annual_college_cents: number;
+}
+
+export interface RetirementMortgageSummary {
+  account_id: string;
+  name: string;
+  balance_cents: number;
+  full_balance_cents: number;
+  ownership_pct: number;
+  interest_rate_pct: number;
+  monthly_pi_cents: number;
+  monthly_pmi_cents: number;
+  monthly_escrow_cents: number;
+  extra_monthly_cents: number;
+  remaining_months: number;
+  effective_payoff_years: number;
+  payoff_year: number;
+  has_saved_terms: boolean;
+  origination_date?: string;
+  maturity_date?: string;
+}
+
+export interface RetirementEarlyBridge {
+  applicable: boolean;
+  bridge_years: number;
+  bridge_need_real_cents: number;
+  projected_taxable_at_retire_real_cents: number;
+  covered_by_taxable: boolean;
+  gap_real_cents: number;
+  guidance: string[];
+}
+
+export interface RetirementChildrenSummary {
+  child_count: number;
+  current_annual_cost_real_cents: number;
+  peak_annual_cost_real_cents: number;
+  total_remaining_living_real_cents: number;
+  total_remaining_college_real_cents: number;
+  empty_nest_age: number;
+}
+
 export interface RetirementProfile {
+  birth_date?: string;
   current_age: number;
   retirement_age: number;
   life_expectancy_age: number;
+  has_partner: boolean;
+  partner_birth_date?: string;
+  partner_current_age: number;
+  partner_retirement_age: number;
+  partner_working: boolean;
+  partner_social_security_monthly_cents: number;
+  partner_social_security_start_age: number;
   tax_year: number;
   filing_status: 'single' | 'mfj' | 'hoh' | 'mfs';
   annual_gross_income_cents: number;
   state_tax_rate_pct: number;
+  retirement_state_tax_rate_pct?: number | null;
   retirement_effective_tax_pct: number;
   hsa_eligible: boolean;
   hsa_coverage: 'self' | 'family';
@@ -969,10 +1037,13 @@ export interface RetirementProfile {
   annual_taxable_contrib_cents: number;
   contrib_growth_pct: number;
   annual_retirement_spend_cents: number;
+  pre_medicare_healthcare_monthly_cents: number;
   drop_mortgage_at_payoff: boolean;
+  redirect_paid_off_mortgage_to_savings: boolean;
   safe_withdrawal_rate_pct: number;
   social_security_monthly_cents: number;
   social_security_start_age: number;
+  social_security_haircut_pct: number;
   other_retirement_income_monthly_cents: number;
   include_cash_in_portfolio: boolean;
   use_holdings_blended_return: boolean;
@@ -984,6 +1055,13 @@ export interface RetirementProfile {
   fixed_income_return_pct: number;
   cash_return_pct: number;
   alternatives_return_pct: number;
+  enable_glide_path: boolean;
+  glide_start_years_before: number;
+  retirement_target_return_pct: number;
+  retirement_target_vol_pct: number;
+  milestones?: RetirementMilestoneEvent[];
+  children?: RetirementChildProfile[];
+  adjust_savings_for_child_changes: boolean;
   display_dollars: 'real' | 'nominal';
   updated_at?: string;
 }
@@ -1035,6 +1113,7 @@ export interface RetirementSnapshot {
   mortgage_monthly_pi_cents: number;
   mortgage_payoff_years: number;
   mortgage_account_name?: string;
+  mortgages?: RetirementMortgageSummary[];
 }
 
 export interface RetirementProjectionYear {
@@ -1051,7 +1130,12 @@ export interface RetirementProjectionYear {
   total_real_cents: number;
   contribution_cents: number;
   target_spend_cents: number;
+  healthcare_cents: number;
+  child_expense_cents: number;
+  milestone_net_cents: number;
+  mortgage_payment_cents: number;
   social_security_cents: number;
+  partner_social_security_cents: number;
   other_income_cents: number;
   rmd_cents: number;
   portfolio_withdrawal_cents: number;
@@ -1131,6 +1215,8 @@ export interface RetirementWithdrawalStrategy {
 export interface RetirementTaxGuidance {
   tax_year: number;
   filing_status: string;
+  partner_included: boolean;
+  child_tax_credit_cents: number;
   estimated_federal_marginal_pct: number;
   estimated_state_pct: number;
   combined_marginal_pct: number;
@@ -1148,6 +1234,11 @@ export interface RetirementTaxGuidance {
 }
 
 export interface RetirementPlanResult {
+  effective_current_age: number;
+  birth_year: number;
+  full_retirement_age_label: string;
+  estimated_ss_monthly_cents: number;
+  partner_estimated_ss_monthly_cents: number;
   blended_nominal_return_pct: number;
   blended_real_return_pct: number;
   blended_volatility_pct: number;
@@ -1170,6 +1261,8 @@ export interface RetirementPlanResult {
   monte_carlo: RetirementMonteCarlo;
   sensitivities: RetirementSensitivity[];
   tax_guidance: RetirementTaxGuidance;
+  early_retirement_bridge?: RetirementEarlyBridge;
+  children_summary?: RetirementChildrenSummary;
 }
 
 export interface RetirementPlanResponse {

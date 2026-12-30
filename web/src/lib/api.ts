@@ -626,6 +626,8 @@ export const api = {
 
   getMortgageMarketRates: (refresh = false) =>
     request<MortgageMarketRates>(`/mortgage/market-rates${refresh ? '?refresh=true' : ''}`),
+  listMortgageProfiles: () =>
+    request<{ profiles: Record<string, MortgageProfile> }>('/mortgage/profiles'),
   getMortgageProfile: (accountID: string) =>
     request<{ profile: MortgageProfile; saved: boolean }>(
       `/mortgage/profile/${encodeURIComponent(accountID)}`

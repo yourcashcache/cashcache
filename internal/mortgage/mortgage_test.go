@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"money/internal/store/sqlite"
 )
@@ -205,12 +206,40 @@ func TestEvaluateRefinanceScenarios(t *testing.T) {
 		}
 		p.InterestRatePct = 6.875
 		p.MonthlyPICents = 215000
+		p.MonthlyEscrowCents = 42000
+		p.OriginationDate = "2024-06-01"
+		p.MaturityDate = "2054-06-01"
+		p.LoanType = "fixed"
+		p.LenderName = "Example Bank"
 		if _, err := svc.SaveProfile(ctx, "acct-1", p); err != nil {
 			t.Fatalf("SaveProfile: %v", err)
 		}
 		loaded, found, err := svc.GetProfile(ctx, "acct-1")
-		if err != nil || !found || loaded.InterestRatePct != 6.875 || loaded.MonthlyPICents != 215000 {
+		if err != nil || !found || loaded.InterestRatePct != 6.875 || loaded.MonthlyPICents != 215000 || loaded.MonthlyEscrowCents != 42000 || loaded.MaturityDate != "2054-06-01" || loaded.LenderName != "Example Bank" {
 			t.Fatalf("unexpected loaded profile: found=%v err=%v p=%+v", found, err, loaded)
+		}
+		savedMap := svc.ListSavedProfiles(ctx, []string{"acct-1", "acct-missing"})
+		if len(savedMap) != 1 || savedMap["acct-1"].InterestRatePct != 6.875 {
+			t.Fatalf("unexpected ListSavedProfiles result: %+v", savedMap)
+		}
+	})
+
+	t.Run("effective remaining months calculation", func(t *testing.T) {
+		now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+
+		pMat := Profile{MaturityDate: "2036-12-30", RemainingMonths: 360}
+		if got := pMat.EffectiveRemainingMonths(now); got != 120 {
+			t.Fatalf("maturity remaining months: got %d, want 120", got)
+		}
+
+		pOrig := Profile{OriginationDate: "2020-12-30", OriginalTermMonths: 360}
+		if got := pOrig.EffectiveRemainingMonths(now); got != 288 {
+			t.Fatalf("origination remaining months: got %d, want 288", got)
+		}
+
+		pUpd := Profile{RemainingMonths: 200, UpdatedAt: now.AddDate(0, -3, 0).Format(time.RFC3339)}
+		if got := pUpd.EffectiveRemainingMonths(now); got != 197 {
+			t.Fatalf("updated_at auto-decrement: got %d, want 197", got)
 		}
 	})
 }

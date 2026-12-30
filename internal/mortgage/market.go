@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"money/internal/store"
+	"cashcache/internal/store"
 )
 
 const (
@@ -243,7 +243,7 @@ func (s *Service) fetchSeries(ctx context.Context, seriesID, cosd string) ([]Rat
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "MoneyApp/1.0 (+self-hosted)")
+	req.Header.Set("User-Agent", "CashCache/1.0 (+self-hosted)")
 
 	resp, err := s.client.Do(req)
 	if err != nil {

@@ -9,10 +9,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/auth"
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/auth"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 type pendingTOTPEntry struct {

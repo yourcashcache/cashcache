@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 // LinkTransfers finds opposite-sign transactions of equal amount across distinct owned accounts

@@ -1,4 +1,4 @@
-# Money
+# CashCache
 
 A self-hosted personal finance Progressive Web App (PWA) shipped as a single static Go binary with an embedded Svelte 5 frontend, designed to run in a minimal distroless container behind HTTPS.
 
@@ -19,8 +19,8 @@ A self-hosted personal finance Progressive Web App (PWA) shipped as a single sta
 
 1. Clone the repository and copy the environment template:
    ```bash
-   git clone https://github.com/<your-org>/Money.git
-   cd Money
+   git clone https://github.com/<your-org>/cashcache.git
+   cd cashcache
    cp .env.example .env
    ```
 
@@ -33,7 +33,7 @@ A self-hosted personal finance Progressive Web App (PWA) shipped as a single sta
    ```bash
    docker compose up -d --build
    ```
-   The included `docker-compose.yml` uses a named volume (`money_data:/data`), which automatically preserves the distroless `nonroot` (`65532:65532`) ownership. If you switch to a host bind mount (`./data:/data`), set ownership first:
+   The included `docker-compose.yml` uses a named volume (`cashcache_data:/data`), which automatically preserves the distroless `nonroot` (`65532:65532`) ownership. If you switch to a host bind mount (`./data:/data`), set ownership first:
    ```bash
    mkdir -p ./data && chown -R 65532:65532 ./data
    ```
@@ -49,32 +49,32 @@ All runtime configuration is supplied via environment variables parsed in [`inte
 | `PORT` | `8080` | HTTP listen port inside the container/process. |
 | `APP_ENV` | `development` | Set to `production` to require an explicit encryption key and enable secure cookie defaults. |
 | `DATA_DIR` | `./data` | Directory for the SQLite database, automated backups, and cached assets. |
-| `DATABASE_URL` | `sqlite://<DATA_DIR>/money.db` | Database DSN (`sqlite://...` or `postgres://...` / `postgresql://...`). |
+| `DATABASE_URL` | `sqlite://<DATA_DIR>/cashcache.db` (auto-uses legacy `money.db` if present) | Database DSN (`sqlite://...` or `postgres://...` / `postgresql://...`). |
 | `APP_ENCRYPTION_KEY` | *(required in prod)* | 32-byte master key encoded as 64 hex chars or base64. Auto-generated to `.dev-encryption-key` in development only. |
 | `APP_ENCRYPTION_KEY_FILE` | *(unset)* | Path to a file containing the 32-byte master key (recommended in production; `chmod 600`). |
 | `COOKIE_SECURE` | `true` in prod, `false` in dev | Marks session cookies `Secure` and enables `Strict-Transport-Security`. |
 | `TRUSTED_PROXY_CIDRS` | Loopback + RFC 1918 | Comma-separated IPs/CIDRs trusted for forwarded headers. **Must be explicitly set** when `AUTH_TRUSTED_HEADER` is enabled. |
 | `AUTH_TRUSTED_HEADER` | *(unset)* | Optional reverse-proxy auth header (e.g., `Remote-User` from Authelia/Authentik/Tailscale). |
-| `WEBAUTHN_RP_ID` | Derived from request host | Recommended in production to pin WebAuthn relying-party ID (e.g., `money.example.com`). |
-| `WEBAUTHN_ALLOWED_ORIGINS` | Derived from request host | Comma-separated allowed WebAuthn origins (e.g., `https://money.example.com`). |
+| `WEBAUTHN_RP_ID` | Derived from request host | Recommended in production to pin WebAuthn relying-party ID (e.g., `cashcache.example.com`). |
+| `WEBAUTHN_ALLOWED_ORIGINS` | Derived from request host | Comma-separated allowed WebAuthn origins (e.g., `https://cashcache.example.com`). |
 | `SYNC_INTERVAL_HOURS` | `12` | Scheduled provider sync interval in hours (`0` disables scheduled sync). |
 | `BACKUP_RETENTION_DAYS` | `14` | Daily SQLite `VACUUM INTO` backup retention in days (`0` disables scheduled backups). |
 | `PLAID_CLIENT_ID` | *(unset)* | Optional Plaid API client ID. |
 | `PLAID_SECRET` | *(unset)* | Optional Plaid API secret. |
 | `PLAID_SECRET_FILE` | *(unset)* | File-based alternative to `PLAID_SECRET`. |
 | `PLAID_ENV` | `sandbox` | Plaid environment (`sandbox`, `development`, or `production`). |
-| `PLAID_REDIRECT_URI` | *(unset)* | Optional Plaid OAuth redirect URI (e.g., `https://money.example.com/connect/plaid/oauth`). |
+| `PLAID_REDIRECT_URI` | *(unset)* | Optional Plaid OAuth redirect URI (e.g., `https://cashcache.example.com/connect/plaid/oauth`). |
 | `PLAID_WEBHOOK_URL` | *(unset)* | Optional publicly reachable URL for Plaid webhooks. |
 | `PLAID_WEBHOOK_SECRET` | *(unset)* | Optional shared secret validated on `POST /api/v1/webhooks/plaid` (`X-Webhook-Secret` header or `?secret=`). |
 | `PLAID_WEBHOOK_SECRET_FILE` | *(unset)* | File-based alternative to `PLAID_WEBHOOK_SECRET`. |
 | `RENTCAST_API_KEY` | *(unset)* | Optional RentCast API key for automated property valuation refreshes. |
 | `RENTCAST_API_KEY_FILE` | *(unset)* | File-based alternative to `RENTCAST_API_KEY`. |
-| `VAPID_SUBJECT` | Derived from `PLAID_REDIRECT_URI` if HTTPS | Contact URL or `mailto:` address for Web Push VAPID claims (e.g., `https://money.example.com`). |
+| `VAPID_SUBJECT` | Derived from `PLAID_REDIRECT_URI` if HTTPS | Contact URL or `mailto:` address for Web Push VAPID claims (e.g., `https://cashcache.example.com`). |
 
 ## Database Options
 
-- **SQLite (default):** Uses pure-Go `modernc.org/sqlite` (zero CGO) in WAL mode with separate read/write pools. When `BACKUP_RETENTION_DAYS > 0`, Money runs daily online backups (`VACUUM INTO`) into `<DATA_DIR>/backups/` and prunes expired snapshots.
-- **PostgreSQL:** Set `DATABASE_URL=postgres://user:pass@host:5432/money?sslmode=disable` (powered by `pgx/v5`). Both SQLite and PostgreSQL share matching versioned `goose` migrations in [`migrations/`](migrations/).
+- **SQLite (default):** Uses pure-Go `modernc.org/sqlite` (zero CGO) in WAL mode with separate read/write pools. When `BACKUP_RETENTION_DAYS > 0`, CashCache runs daily online backups (`VACUUM INTO`) into `<DATA_DIR>/backups/` and prunes expired snapshots.
+- **PostgreSQL:** Set `DATABASE_URL=postgres://user:pass@host:5432/cashcache?sslmode=disable` (powered by `pgx/v5`). Both SQLite and PostgreSQL share matching versioned `goose` migrations in [`migrations/`](migrations/).
 
 ## Reverse Proxy & HTTPS
 
@@ -83,7 +83,7 @@ HTTPS is required by browsers outside `localhost` for **WebAuthn Passkeys**, **W
 Example **Caddy** configuration with short upstream retries for low-downtime container restarts:
 
 ```caddyfile
-money.example.com {
+cashcache.example.com {
     reverse_proxy 127.0.0.1:8080 {
         transport http {
             dial_timeout 500ms
@@ -94,22 +94,22 @@ money.example.com {
 }
 ```
 
-Set `APP_ENV=production`, `COOKIE_SECURE=true`, `WEBAUTHN_RP_ID=money.example.com`, `WEBAUTHN_ALLOWED_ORIGINS=https://money.example.com`, and an explicit `TRUSTED_PROXY_CIDRS` matching your proxy address or subnet.
+Set `APP_ENV=production`, `COOKIE_SECURE=true`, `WEBAUTHN_RP_ID=cashcache.example.com`, `WEBAUTHN_ALLOWED_ORIGINS=https://cashcache.example.com`, and an explicit `TRUSTED_PROXY_CIDRS` matching your proxy address or subnet.
 
 ## CLI Flags & Maintenance
 
-The `/money` binary provides maintenance flags in addition to running the HTTP server:
+The `/cashcache` binary provides maintenance flags in addition to running the HTTP server:
 
 ```bash
 # Built-in container healthcheck (GET http://127.0.0.1:<PORT>/api/v1/health)
-/money -healthcheck
+/cashcache -healthcheck
 
 # Atomically re-wrap all per-user DEKs and system-encrypted secrets to a new master key
-/money -rotate-kek -new-key-file=/path/to/new-key
+/cashcache -rotate-kek -new-key-file=/path/to/new-key
 
 # Trigger a one-shot sync for a specific provider connection
-/money -sync-connection=<connection-id>
-/money -sync-connection=<connection-id> -full-history
+/cashcache -sync-connection=<connection-id>
+/cashcache -sync-connection=<connection-id> -full-history
 ```
 
 When rotating `APP_ENCRYPTION_KEY`, back up your database first, run `-rotate-kek`, and then start the server configured with the new key.

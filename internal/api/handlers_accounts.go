@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/domain"
-	"money/internal/icons"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/icons"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {

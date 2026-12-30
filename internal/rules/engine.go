@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 const (

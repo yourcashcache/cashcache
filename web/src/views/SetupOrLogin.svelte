@@ -71,7 +71,7 @@
         <Wallet class="h-6 w-6" />
       </div>
       <div>
-        <h1 class="text-xl font-semibold tracking-tight text-white">Money</h1>
+        <h1 class="text-xl font-semibold tracking-tight text-white">CashCache</h1>
         <p class="text-xs text-slate-400">
           {initialized ? 'Sign in to your household ledger' : 'First-time setup — create owner account'}
         </p>

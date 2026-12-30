@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/auth"
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/providers/simplefin"
-	"money/internal/push"
-	"money/internal/store/sqlite"
-	syncsvc "money/internal/sync"
+	"cashcache/internal/auth"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/providers/simplefin"
+	"cashcache/internal/push"
+	"cashcache/internal/store/sqlite"
+	syncsvc "cashcache/internal/sync"
 )
 
 func TestSecurityHardeningControls(t *testing.T) {

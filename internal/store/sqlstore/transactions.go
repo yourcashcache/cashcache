@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 const transactionSelectFrom = `

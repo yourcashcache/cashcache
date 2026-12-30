@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/taxprofile"
+	"cashcache/internal/domain"
+	"cashcache/internal/taxprofile"
 )
 
 func strPtr(s string) *string { return &s }

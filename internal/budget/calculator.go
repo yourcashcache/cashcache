@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 const (

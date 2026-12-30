@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/store/sqlite"
+	"cashcache/internal/store/sqlite"
 )
 
 func TestMarketRatesFetchCacheAndFallback(t *testing.T) {

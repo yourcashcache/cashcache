@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/providers"
+	"cashcache/internal/domain"
+	"cashcache/internal/providers"
 )
 
 const (

@@ -315,7 +315,7 @@
     const prevTab = activeTab;
     activeTab = resolvedTab;
     drillContext = nextDrill;
-    document.title = TAB_TITLES[resolvedTab] ?? 'Money';
+    document.title = TAB_TITLES[resolvedTab] ?? 'CashCache';
 
     if (resolvedTab !== prevTab) {
       window.scrollTo({ top: 0 });
@@ -499,7 +499,7 @@
       }
     }
     user = null;
-    authError = lastErr instanceof Error ? lastErr.message : 'Unable to reach the Money server.';
+    authError = lastErr instanceof Error ? lastErr.message : 'Unable to reach the CashCache server.';
     loadingAuth = false;
   }
 
@@ -526,8 +526,9 @@
       }
     }
 
-    // Clear authenticated institution icons SW cache.
+    // Clear authenticated institution icons SW cache (both current and legacy names).
     if ('caches' in window) {
+      await caches.delete('cashcache-institution-icons').catch(() => {});
       await caches.delete('money-institution-icons').catch(() => {});
     }
 
@@ -553,7 +554,7 @@
   }
 
   onMount(() => {
-    document.title = TAB_TITLES[activeTab] ?? 'Money';
+    document.title = TAB_TITLES[activeTab] ?? 'CashCache';
     offline = !navigator.onLine;
     const stopTheme = ui.initThemeListener();
 
@@ -633,7 +634,7 @@
       drillContext = st?.drill ?? null;
       navTrail = { ...navTrail, [navIndex]: TAB_SHORT_LABELS[next.tab] ?? 'Back' };
       activeTab = next.tab;
-      document.title = TAB_TITLES[next.tab] ?? 'Money';
+      document.title = TAB_TITLES[next.tab] ?? 'CashCache';
       if (next.tab === 'transactions') {
         txnInitAcc = next.account;
         txnInitCat = next.category;
@@ -673,7 +674,7 @@
           window.history.pushState({ tab: nextLoc.tab, navIndex: nextIdx, drill: null }, '', nextURL);
           drillContext = null;
           activeTab = nextLoc.tab;
-          document.title = TAB_TITLES[nextLoc.tab] ?? 'Money';
+          document.title = TAB_TITLES[nextLoc.tab] ?? 'CashCache';
           if (nextLoc.tab === 'transactions') {
             txnInitAcc = nextLoc.account;
             txnInitCat = nextLoc.category;
@@ -1149,7 +1150,7 @@
     <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
       <Wallet class="h-7 w-7" />
     </div>
-    <div class="text-base font-semibold tracking-tight text-white">Money</div>
+    <div class="text-base font-semibold tracking-tight text-white">CashCache</div>
   </div>
 {/if}
 
@@ -1160,7 +1161,7 @@
 
 {#if needRefresh}
   <div class="fixed right-3 left-3 bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl sm:left-auto sm:right-4 md:bottom-4">
-    <span>A new version of Money is available.</span>
+    <span>A new version of CashCache is available.</span>
     <div class="flex items-center gap-2">
       <button
         onclick={() => updateSW?.(true)}

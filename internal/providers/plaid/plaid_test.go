@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/crypto"
+	"cashcache/internal/crypto"
 )
 
 func TestPlaidLinkExchangeAndSync(t *testing.T) {

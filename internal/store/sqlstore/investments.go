@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 // ListAllBalanceSnapshots returns all balance snapshots ordered chronologically per account.

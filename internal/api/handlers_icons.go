@@ -10,8 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/icons"
-	"money/internal/store"
+	"cashcache/internal/icons"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleGetIcon(w http.ResponseWriter, r *http.Request) {

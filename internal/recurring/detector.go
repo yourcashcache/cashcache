@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 var nonAlphaRegex = regexp.MustCompile(`[^a-z\s]+`)

@@ -7,9 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/auth"
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/auth"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleNotificationStatus(w http.ResponseWriter, r *http.Request) {

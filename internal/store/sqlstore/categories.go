@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 type seedGroup struct {

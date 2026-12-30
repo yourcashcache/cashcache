@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/auth"
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/auth"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 const legacyWebAuthnPasskeysKey = "webauthn_passkeys_v1"
@@ -232,7 +232,7 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 		"challenge": challenge,
 		"rp": map[string]string{
 			"id":   rpID,
-			"name": "Money",
+			"name": "CashCache",
 		},
 		"user": map[string]string{
 			"id":          base64.RawURLEncoding.EncodeToString([]byte(user.ID)),

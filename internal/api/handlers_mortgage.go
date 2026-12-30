@@ -7,9 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/domain"
-	"money/internal/mortgage"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/mortgage"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleGetMortgageMarketRates(w http.ResponseWriter, r *http.Request) {

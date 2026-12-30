@@ -17,8 +17,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}']
       },
       manifest: {
-        name: 'Money — Personal Finance',
-        short_name: 'Money',
+        name: 'CashCache — Personal Finance',
+        short_name: 'CashCache',
         description: 'Self-hosted budgeting, recurring bills, and net worth tracking',
         theme_color: '#0f172a',
         background_color: '#0f172a',

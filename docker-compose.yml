@@ -1,8 +1,8 @@
 services:
-  money:
+  cashcache:
     build: .
-    image: money:local
-    container_name: money
+    image: cashcache:local
+    container_name: cashcache
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
@@ -14,29 +14,29 @@ services:
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY in .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       # Optional: restrict WebAuthn RP ID / Origins (recommended in production)
-      # WEBAUTHN_RP_ID: money.example.com
-      # WEBAUTHN_ALLOWED_ORIGINS: https://money.example.com
+      # WEBAUTHN_RP_ID: cashcache.example.com
+      # WEBAUTHN_ALLOWED_ORIGINS: https://cashcache.example.com
       # Optional: trust reverse-proxy auth header (requires explicit TRUSTED_PROXY_CIDRS)
       # TRUSTED_PROXY_CIDRS: 127.0.0.1/32,172.18.0.0/16
       # AUTH_TRUSTED_HEADER: Remote-User
       # Optional PostgreSQL DSN:
-      # DATABASE_URL: postgres://money:money@postgres:5432/money?sslmode=disable
+      # DATABASE_URL: postgres://cashcache:cashcache@postgres:5432/cashcache?sslmode=disable
     volumes:
       # Named volume preserves distroless nonroot (65532:65532) ownership automatically.
       # If using a host bind mount (./data:/data), first run: chown -R 65532:65532 ./data
-      - money_data:/data
+      - cashcache_data:/data
 
   # Optional PostgreSQL service:
   # postgres:
   #   image: postgres:17-alpine
   #   restart: unless-stopped
   #   environment:
-  #     POSTGRES_DB: money
-  #     POSTGRES_USER: money
+  #     POSTGRES_DB: cashcache
+  #     POSTGRES_USER: cashcache
   #     POSTGRES_PASSWORD: change-me
   #   volumes:
   #     - postgres_data:/var/lib/postgresql/data
 
 volumes:
-  money_data:
+  cashcache_data:
   # postgres_data:

@@ -9,8 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleListGoals(w http.ResponseWriter, r *http.Request) {

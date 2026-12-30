@@ -63,7 +63,7 @@
       <Wallet class="h-6 w-6" />
     </div>
 
-    <h1 class="text-xl font-semibold tracking-tight text-white">Money is Locked</h1>
+    <h1 class="text-xl font-semibold tracking-tight text-white">CashCache is Locked</h1>
     <div class="mt-2 inline-flex max-w-full items-center gap-2 rounded-full border border-slate-800 bg-slate-950/70 px-3 py-1">
       <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-semibold text-emerald-300">
         {userInitial}

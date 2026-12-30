@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/providers/plaid"
-	"money/internal/providers/simplefin"
-	"money/internal/store/sqlite"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/providers/plaid"
+	"cashcache/internal/providers/simplefin"
+	"cashcache/internal/store/sqlite"
 )
 
 func setupTestEnv(t *testing.T) (*sqlite.Store, *crypto.Cipher) {

@@ -48,4 +48,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build container image
-        run: docker build -t money:ci .
+        run: docker build -t cashcache:ci .

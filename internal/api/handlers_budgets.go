@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/budget"
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/budget"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleGetBudgets(w http.ResponseWriter, r *http.Request) {

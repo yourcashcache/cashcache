@@ -9,17 +9,17 @@ import (
 	"sync"
 	"time"
 
-	"money/internal/categorizer"
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/icons"
-	"money/internal/providers"
-	"money/internal/providers/plaid"
-	"money/internal/providers/simplefin"
-	"money/internal/push"
-	"money/internal/recurring"
-	"money/internal/rules"
-	"money/internal/store"
+	"cashcache/internal/categorizer"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/icons"
+	"cashcache/internal/providers"
+	"cashcache/internal/providers/plaid"
+	"cashcache/internal/providers/simplefin"
+	"cashcache/internal/push"
+	"cashcache/internal/recurring"
+	"cashcache/internal/rules"
+	"cashcache/internal/store"
 )
 
 // ErrSyncInProgress is returned when a sync is already running for the requested connection.

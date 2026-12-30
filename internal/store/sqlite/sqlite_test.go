@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func openTestStore(t *testing.T) *Store {

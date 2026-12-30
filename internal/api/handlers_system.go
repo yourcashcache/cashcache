@@ -23,8 +23,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/auth"
-	"money/internal/domain"
+	"cashcache/internal/auth"
+	"cashcache/internal/domain"
 )
 
 const (
@@ -113,7 +113,7 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	name := fmt.Sprintf("money-%s.db", time.Now().UTC().Format("2006-01-02T150405Z"))
+	name := fmt.Sprintf("cashcache-%s.db", time.Now().UTC().Format("2006-01-02T150405Z"))
 	dest := filepath.Join(dir, name)
 	if err := s.store.BackupToFile(r.Context(), dest); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create backup")
@@ -251,7 +251,7 @@ func (s *Server) handleExportJSON(w http.ResponseWriter, r *http.Request) {
 		"balance_snapshots": snaps,
 	}
 
-	filename := fmt.Sprintf("money-export-%s.json", domain.TodayISO())
+	filename := fmt.Sprintf("cashcache-export-%s.json", domain.TodayISO())
 	setDownloadHeaders(w, "application/json", filename)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -268,7 +268,7 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 		s.auditLog(r, "export.csv", "actor_id", user.ID)
 	}
 
-	filename := fmt.Sprintf("money-transactions-%s.csv", domain.TodayISO())
+	filename := fmt.Sprintf("cashcache-transactions-%s.csv", domain.TodayISO())
 	setDownloadHeaders(w, "text/csv; charset=utf-8", filename)
 
 	cw := csv.NewWriter(w)

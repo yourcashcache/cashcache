@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 const dateLayout = "2006-01-02"

@@ -10,13 +10,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/categorizer"
-	"money/internal/csvimport"
-	"money/internal/domain"
-	"money/internal/ofximport"
-	"money/internal/recurring"
-	"money/internal/rules"
-	"money/internal/store"
+	"cashcache/internal/categorizer"
+	"cashcache/internal/csvimport"
+	"cashcache/internal/domain"
+	"cashcache/internal/ofximport"
+	"cashcache/internal/recurring"
+	"cashcache/internal/rules"
+	"cashcache/internal/store"
 )
 
 func (s *Server) handleListTransactions(w http.ResponseWriter, r *http.Request) {

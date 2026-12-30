@@ -23,9 +23,9 @@ func GenerateTOTPSecret(username string) (secretB32, otpauthURI string, err erro
 		return "", "", fmt.Errorf("generate totp secret: %w", err)
 	}
 	secretB32 = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
-	label := url.PathEscape("Money:" + username)
+	label := url.PathEscape("CashCache:" + username)
 	otpauthURI = fmt.Sprintf(
-		"otpauth://totp/%s?secret=%s&issuer=Money&algorithm=SHA1&digits=6&period=30",
+		"otpauth://totp/%s?secret=%s&issuer=CashCache&algorithm=SHA1&digits=6&period=30",
 		label,
 		url.QueryEscape(secretB32),
 	)

@@ -8,10 +8,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/auth"
-	"money/internal/domain"
-	"money/internal/store"
-	syncsvc "money/internal/sync"
+	"cashcache/internal/auth"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
+	syncsvc "cashcache/internal/sync"
 )
 
 func canManageConnection(cur *domain.User, conn *domain.ProviderConnection) bool {

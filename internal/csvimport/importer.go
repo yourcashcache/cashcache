@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 // Mapping describes which zero-based CSV columns map to transaction fields.

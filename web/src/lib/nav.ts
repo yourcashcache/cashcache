@@ -93,18 +93,18 @@ export const PATH_TO_TAB: Record<string, string> = {
 };
 
 export const TAB_TITLES: Record<string, string> = {
-  dashboard: 'Money — Dashboard',
-  budgets: 'Money — Budgets',
-  transactions: 'Money — Transactions',
-  networth: 'Money — Net Worth',
-  reports: 'Money — Reports',
-  investments: 'Money — Investments',
-  accounts: 'Money — Accounts',
-  goals: 'Money — Goals & Planning',
-  recurring: 'Money — Recurring',
-  connections: 'Money — Connections',
-  rules: 'Money — Rules & Tags',
-  settings: 'Money — Settings'
+  dashboard: 'CashCache — Dashboard',
+  budgets: 'CashCache — Budgets',
+  transactions: 'CashCache — Transactions',
+  networth: 'CashCache — Net Worth',
+  reports: 'CashCache — Reports',
+  investments: 'CashCache — Investments',
+  accounts: 'CashCache — Accounts',
+  goals: 'CashCache — Goals & Planning',
+  recurring: 'CashCache — Recurring',
+  connections: 'CashCache — Connections',
+  rules: 'CashCache — Rules & Tags',
+  settings: 'CashCache — Settings'
 };
 
 export const TAB_SHORT_LABELS: Record<string, string> = {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"money/internal/crypto"
+	"cashcache/internal/crypto"
 )
 
 func TestGetValuationSuccessAndErrors(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 type reportRange struct {

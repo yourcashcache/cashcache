@@ -8,6 +8,6 @@ pkgs.mkShell {
   ];
 
   shellHook = ''
-    echo "Money dev shell ready (go $(go version | awk '{print $3}'), node $(node --version))"
+    echo "CashCache dev shell ready (go $(go version | awk '{print $3}'), node $(node --version))"
   '';
 }

@@ -7,9 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/domain"
-	"money/internal/rules"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/rules"
+	"cashcache/internal/store"
 )
 
 // --- Tags ---

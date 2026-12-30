@@ -3,7 +3,7 @@ package recurring
 import (
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func TestDetectPatterns(t *testing.T) {

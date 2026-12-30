@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/auth"
-	"money/internal/retirement"
-	"money/internal/store"
-	"money/internal/taxprofile"
+	"cashcache/internal/auth"
+	"cashcache/internal/retirement"
+	"cashcache/internal/store"
+	"cashcache/internal/taxprofile"
 )
 
 const taxProfileKeyPrefix = "tax_profile_v1:"

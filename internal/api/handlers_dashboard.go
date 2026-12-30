@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"money/internal/auth"
-	"money/internal/categorizer"
-	"money/internal/domain"
-	"money/internal/recurring"
+	"cashcache/internal/auth"
+	"cashcache/internal/categorizer"
+	"cashcache/internal/domain"
+	"cashcache/internal/recurring"
 )
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {

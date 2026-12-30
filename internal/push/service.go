@@ -14,10 +14,10 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/netguard"
-	"money/internal/store"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/netguard"
+	"cashcache/internal/store"
 )
 
 const prefsKeyPrefix = "notification_prefs:"
@@ -426,17 +426,17 @@ func (s *Service) SendTest(ctx context.Context, userID string) (int, int, error)
 // SendTestWithDetail dispatches an immediate test notification and returns any delivery failure detail.
 func (s *Service) SendTestWithDetail(ctx context.Context, userID string) (int, int, string, error) {
 	full := Payload{
-		Title: "Money",
+		Title: "CashCache",
 		Body:  "Test notification — push alerts are active on this device.",
 		URL:   "/settings",
-		Tag:   "money-test",
+		Tag:   "cashcache-test",
 		Kind:  "test",
 	}
 	redacted := Payload{
-		Title: "Money",
+		Title: "CashCache",
 		Body:  "Test notification (Privacy Mode active — amounts & merchants hidden).",
 		URL:   "/settings",
-		Tag:   "money-test",
+		Tag:   "cashcache-test",
 		Kind:  "test",
 	}
 	return s.sendToUserInternal(ctx, userID, full, redacted, true)

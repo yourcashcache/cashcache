@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 // Dialect selects SQL syntax differences between SQLite and PostgreSQL.

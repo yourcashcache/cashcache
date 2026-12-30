@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/providers"
+	"cashcache/internal/domain"
+	"cashcache/internal/providers"
 )
 
 // UpsertSyncedAccount creates or updates an account linked to connectionID and records today's balance snapshot.

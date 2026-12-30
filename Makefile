@@ -1,6 +1,6 @@
 .PHONY: dev-api dev-web build-web build test docker-build clean
 
-BINARY := bin/money
+BINARY := bin/cashcache
 
 dev-api:
 	go run ./cmd/server
@@ -18,7 +18,7 @@ test:
 	go test -v -race ./...
 
 docker-build:
-	docker build -t money:local .
+	docker build -t cashcache:local .
 
 clean:
 	rm -rf bin web/dist

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/netguard"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/netguard"
+	"cashcache/internal/store"
 )
 
 const (
@@ -235,7 +235,7 @@ func (s *Service) downloadImage(ctx context.Context, rawURL string) ([]byte, str
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; MoneyIconFetcher/1.0)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; CashCacheIconFetcher/1.0)")
 	req.Header.Set("Accept", "image/png,image/webp,image/jpeg,image/x-icon,image/*;q=0.8")
 
 	resp, err := s.httpClient.Do(req)
@@ -263,7 +263,7 @@ func (s *Service) discoverIconURLs(ctx context.Context, pageURL string) []string
 	if err != nil {
 		return nil
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; MoneyIconFetcher/1.0)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; CashCacheIconFetcher/1.0)")
 	resp, err := s.httpClient.Do(req)
 	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if resp != nil {

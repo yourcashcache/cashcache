@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 const dateLayout = "2006-01-02"

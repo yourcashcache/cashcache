@@ -16,7 +16,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(
   ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/api/v1/icons/'),
   new StaleWhileRevalidate({
-    cacheName: 'money-institution-icons'
+    cacheName: 'cashcache-institution-icons'
   })
 );
 
@@ -50,8 +50,8 @@ interface PushPayload {
 // iOS 16.4+ APNs strictly requires showNotification() inside event.waitUntil() on every push event.
 self.addEventListener('push', (event: PushEvent) => {
   let payload: PushPayload = {
-    title: 'Money',
-    body: 'Open Money to review a new alert.',
+    title: 'CashCache',
+    body: 'Open CashCache to review a new alert.',
     url: '/'
   };
 
@@ -59,8 +59,8 @@ self.addEventListener('push', (event: PushEvent) => {
     try {
       const parsed = event.data.json() as PushPayload;
       payload = {
-        title: parsed.title || 'Money',
-        body: parsed.body || 'Open Money to review a new alert.',
+        title: parsed.title || 'CashCache',
+        body: parsed.body || 'Open CashCache to review a new alert.',
         url: parsed.url || '/',
         tag: parsed.tag
       };
@@ -80,7 +80,7 @@ self.addEventListener('push', (event: PushEvent) => {
     data: { url: payload.url || '/' }
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title || 'Money', options));
+  event.waitUntil(self.registration.showNotification(payload.title || 'CashCache', options));
 });
 
 self.addEventListener('notificationclick', (event: NotificationEvent) => {

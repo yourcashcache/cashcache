@@ -3,7 +3,7 @@ package categorizer
 import (
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func TestNormalizeMerchant(t *testing.T) {

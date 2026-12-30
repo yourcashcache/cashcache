@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"money/internal/domain"
-	"money/internal/providers"
+	"cashcache/internal/domain"
+	"cashcache/internal/providers"
 )
 
 func TestPostgresFullStoreSuite(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
-	"money/internal/store/sqlstore"
-	"money/migrations"
+	"cashcache/internal/store/sqlstore"
+	"cashcache/migrations"
 )
 
 // Store aliases the shared dialect-aware sqlstore.Store for PostgreSQL.

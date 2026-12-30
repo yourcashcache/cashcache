@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/netguard"
-	"money/internal/store/sqlite"
+	"cashcache/internal/netguard"
+	"cashcache/internal/store/sqlite"
 )
 
 func makeTestPNG(t *testing.T, c color.RGBA) []byte {

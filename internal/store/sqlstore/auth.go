@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 func (s *Store) CountUsers(ctx context.Context) (int, error) {

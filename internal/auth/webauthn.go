@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 const (

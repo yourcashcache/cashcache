@@ -3,7 +3,7 @@ package api
 import (
 	"math"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func buildFinancialHealth(

@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 // Context holds the preloaded category-name index and learned merchant history

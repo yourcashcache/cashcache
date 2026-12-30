@@ -278,7 +278,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `money-tag-rollup-${analytics?.period_start ?? 'start'}-to-${analytics?.period_end ?? 'end'}.csv`;
+    a.download = `cashcache-tag-rollup-${analytics?.period_start ?? 'start'}-to-${analytics?.period_end ?? 'end'}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }

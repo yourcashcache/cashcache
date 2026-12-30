@@ -6,9 +6,9 @@ import (
 	"sort"
 	"time"
 
-	"money/internal/budget"
-	"money/internal/domain"
-	"money/internal/recurring"
+	"cashcache/internal/budget"
+	"cashcache/internal/domain"
+	"cashcache/internal/recurring"
 )
 
 func (s *Server) buildBudgetForecast(ctx context.Context, groups []domain.CategoryGroup, accounts []domain.Account, rules []domain.RecurringRule) domain.BudgetForecastSummary {

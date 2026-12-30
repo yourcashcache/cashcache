@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 type cfCatAgg struct {

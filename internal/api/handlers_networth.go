@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"money/internal/domain"
-	"money/internal/networth"
+	"cashcache/internal/domain"
+	"cashcache/internal/networth"
 )
 
 func (s *Server) handleGetNetWorth(w http.ResponseWriter, r *http.Request) {

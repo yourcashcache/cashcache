@@ -93,7 +93,7 @@
     {:else}
       <div class="flex min-h-[36px] min-w-0 items-center gap-1.5 pl-0.5">
         <Wallet class="h-4 w-4 shrink-0 text-emerald-400" />
-        <span class="font-semibold text-white">Money</span>
+        <span class="font-semibold text-white">CashCache</span>
         {#if viewLabel}
           <span class="text-slate-600">·</span>
           <span class="truncate text-xs font-medium text-slate-400">{viewLabel}</span>

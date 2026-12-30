@@ -3,7 +3,7 @@ package rules
 import (
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func strPtr(v string) *string { return &v }

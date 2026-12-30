@@ -15,23 +15,23 @@ import (
 	"syscall"
 	"time"
 
-	"money/internal/api"
-	"money/internal/auth"
-	"money/internal/config"
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/icons"
-	"money/internal/mortgage"
-	"money/internal/providers/plaid"
-	"money/internal/providers/rentcast"
-	"money/internal/providers/simplefin"
-	"money/internal/push"
-	"money/internal/recurring"
-	"money/internal/store"
-	"money/internal/store/postgres"
-	"money/internal/store/sqlite"
-	syncsvc "money/internal/sync"
-	"money/web"
+	"cashcache/internal/api"
+	"cashcache/internal/auth"
+	"cashcache/internal/config"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/icons"
+	"cashcache/internal/mortgage"
+	"cashcache/internal/providers/plaid"
+	"cashcache/internal/providers/rentcast"
+	"cashcache/internal/providers/simplefin"
+	"cashcache/internal/push"
+	"cashcache/internal/recurring"
+	"cashcache/internal/store"
+	"cashcache/internal/store/postgres"
+	"cashcache/internal/store/sqlite"
+	syncsvc "cashcache/internal/sync"
+	"cashcache/web"
 )
 
 func main() {
@@ -516,7 +516,7 @@ func runScheduledBackup(ctx context.Context, st store.Store, dataDir string, ret
 		logger.Warn("failed creating backup dir", "error", err)
 		return
 	}
-	name := fmt.Sprintf("money-%s.db", time.Now().UTC().Format("2006-01-02"))
+	name := fmt.Sprintf("cashcache-%s.db", time.Now().UTC().Format("2006-01-02"))
 	dest := filepath.Join(dir, name)
 	if err := st.BackupToFile(ctx, dest); err != nil {
 		logger.Warn("scheduled backup failed", "error", err)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func isReinvestDividend(tx domain.InvestmentTransactionView) bool {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/domain"
-	"money/internal/taxprofile"
+	"cashcache/internal/domain"
+	"cashcache/internal/taxprofile"
 )
 
 func buildInvestmentAnalytics(
@@ -721,7 +721,7 @@ func buildInvestmentAnalytics(
 				Severity: "warning",
 				Category: "cash_sweep",
 				Title:    "Add your state to calculate cash-sweep tax savings",
-				Detail:   fmt.Sprintf("You hold %s in taxable cash/money market funds (~%.2f%% %s yield). Add your US state in your Tax Profile so Money can calculate exact state income tax savings on U.S. Treasuries (SGOV/VUSXX) vs. taxable cash.", formatCompactUSD(taxableCashCents), actualYield, yieldLabel),
+				Detail:   fmt.Sprintf("You hold %s in taxable cash/money market funds (~%.2f%% %s yield). Add your US state in your Tax Profile so CashCache can calculate exact state income tax savings on U.S. Treasuries (SGOV/VUSXX) vs. taxable cash.", formatCompactUSD(taxableCashCents), actualYield, yieldLabel),
 			}
 			if actualYield < benchYield-0.75 {
 				ins.Comparison = &domain.RecommendationComparison{
@@ -937,7 +937,7 @@ func buildInvestmentAnalytics(
 			ID:          "missing_state",
 			Severity:    "high",
 			Title:       "US state not set",
-			Detail:      "Add your US state so Money can calculate exact state income tax savings on cash sweeps, taxable bonds, tax-loss harvesting, and YTD investment taxes.",
+			Detail:      "Add your US state so CashCache can calculate exact state income tax savings on cash sweeps, taxable bonds, tax-loss harvesting, and YTD investment taxes.",
 			Impacts:     "Cash Sweep Savings · Taxable Bonds · TLH · YTD Tax",
 			ActionLabel: "Set State",
 			ActionKind:  "tax_profile",

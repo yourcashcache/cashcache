@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/store/sqlite"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/store/sqlite"
 )
 
 func newTestPushEnv(t *testing.T) (*sqlite.Store, *crypto.Cipher, *Service, *domain.User) {
@@ -110,7 +110,7 @@ func TestRFC8291AppendixAVector(t *testing.T) {
 
 func TestEncryptDecryptRoundTrip(t *testing.T) {
 	uaPriv, _, authSecret, _ := makeTestReceiver(t)
-	plaintext := []byte(`{"title":"Money","body":"$742.50 at Best Buy","url":"/transactions"}`)
+	plaintext := []byte(`{"title":"CashCache","body":"$742.50 at Best Buy","url":"/transactions"}`)
 	encrypted, err := EncryptPayload(uaPriv.PublicKey().Bytes(), authSecret, plaintext)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -178,12 +178,12 @@ func TestVAPIDPersistenceAndSignature(t *testing.T) {
 
 func TestNormalizeSubjectRejectsDotLocal(t *testing.T) {
 	cases := map[string]string{
-		"mailto:money@example.local": defaultVAPIDSubject,
-		"https://money.local":        defaultVAPIDSubject,
-		"http://money.example.com":   defaultVAPIDSubject,
-		"mailto:user@localhost":      defaultVAPIDSubject,
-		"https://money.example.com":  "https://money.example.com",
-		"mailto:user@example.com":    "mailto:user@example.com",
+		"mailto:cashcache@example.local": defaultVAPIDSubject,
+		"https://cashcache.local":        defaultVAPIDSubject,
+		"http://cashcache.example.com":   defaultVAPIDSubject,
+		"mailto:user@localhost":          defaultVAPIDSubject,
+		"https://cashcache.example.com":  "https://cashcache.example.com",
+		"mailto:user@example.com":        "mailto:user@example.com",
 	}
 	for in, want := range cases {
 		if got := normalizeSubject(in); got != want {
@@ -228,7 +228,7 @@ func TestSendToUserPrivacyQuietHoursAndGonePruning(t *testing.T) {
 	}
 
 	full := Payload{Title: "Large Transaction", Body: "$742.50 at Best Buy", URL: "/transactions"}
-	redacted := Payload{Title: "Money — Large Transaction", Body: "A large transaction was recorded.", URL: "/transactions"}
+	redacted := Payload{Title: "CashCache — Large Transaction", Body: "A large transaction was recorded.", URL: "/transactions"}
 
 	// Default prefs have PrivacyMode=true
 	sent, failed, err := svc.SendToUser(ctx, user.ID, full, redacted, false)
@@ -522,7 +522,7 @@ func TestPerDevicePrivacyModeOverride(t *testing.T) {
 	}
 
 	full := Payload{Title: "Large Transaction", Body: "$742.50 at Best Buy", URL: "/transactions"}
-	redacted := Payload{Title: "Money", Body: "A large transaction was recorded.", URL: "/transactions"}
+	redacted := Payload{Title: "CashCache", Body: "A large transaction was recorded.", URL: "/transactions"}
 
 	sent, failed, err := svc.SendToUser(ctx, user.ID, full, redacted, true)
 	if err != nil || sent != 3 || failed != 0 {

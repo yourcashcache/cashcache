@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func TestInvestmentsHoldingsDividendsAndBackfill(t *testing.T) {

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/crypto"
-	"money/internal/domain"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
 )
 
 // Client calls RentCast's official Automated Valuation Model (AVM) REST API.

@@ -770,7 +770,7 @@
 
     {#if iosNeedsInstall}
       <div class="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-        On iPhone/iPad, tap <strong>Share → Add to Home Screen</strong>, then open the installed Money app to enable background push notifications (iOS 16.4+).
+        On iPhone/iPad, tap <strong>Share → Add to Home Screen</strong>, then open the installed CashCache app to enable background push notifications (iOS 16.4+).
       </div>
     {:else if !pushSupported}
       <div class="mb-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-400">
@@ -1052,13 +1052,13 @@
 
     {#if !passkeySupported}
       <div class="mb-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-400">
-        This browser does not support WebAuthn platform passkeys. Password unlock and app-switcher privacy still work, or open Money over HTTPS in Safari/Chrome/Edge to enable Face ID or Touch ID.
+        This browser does not support WebAuthn platform passkeys. Password unlock and app-switcher privacy still work, or open CashCache over HTTPS in Safari/Chrome/Edge to enable Face ID or Touch ID.
       </div>
     {:else}
       <div class="mb-5 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
         <div class="mb-2 text-xs font-semibold text-white">Registered Biometric Passkeys</div>
         <p class="mb-3 text-[11px] text-slate-400">
-          Add this device to unlock Money and sign in with Face ID, Touch ID, or your device biometric. You can always fall back to your password.
+          Add this device to unlock CashCache and sign in with Face ID, Touch ID, or your device biometric. You can always fall back to your password.
         </p>
         <label for="passkey-label" class="mb-1 block text-[11px] font-medium text-slate-400">Device Label</label>
         <div class="flex flex-col gap-2 sm:flex-row">
@@ -1149,7 +1149,7 @@
           />
           <div class="min-w-0 text-xs">
             <div class="font-semibold text-white">Lock on app launch</div>
-            <div class="text-slate-400">Require unlock whenever Money is opened fresh from the home screen or browser.</div>
+            <div class="text-slate-400">Require unlock whenever CashCache is opened fresh from the home screen or browser.</div>
           </div>
         </label>
 

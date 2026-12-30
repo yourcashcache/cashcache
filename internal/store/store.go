@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"money/internal/domain"
-	"money/internal/providers"
+	"cashcache/internal/domain"
+	"cashcache/internal/providers"
 )
 
 // ErrNotFound is returned when a requested record does not exist.

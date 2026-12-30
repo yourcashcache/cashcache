@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 var (

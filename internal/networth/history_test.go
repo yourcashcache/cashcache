@@ -3,7 +3,7 @@ package networth
 import (
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func TestBuildHistoryCarryForwardAndBuckets(t *testing.T) {

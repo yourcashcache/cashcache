@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/crypto"
-	"money/internal/providers"
+	"cashcache/internal/crypto"
+	"cashcache/internal/providers"
 )
 
 // Client talks directly to Plaid's REST API using standard net/http.
@@ -133,7 +133,7 @@ func (c *Client) post(ctx context.Context, path string, body map[string]any, out
 func (c *Client) CreateLinkToken(ctx context.Context, userID, accessTokenForUpdate string) (string, error) {
 	body := map[string]any{
 		"user":          map[string]string{"client_user_id": userID},
-		"client_name":   "Money",
+		"client_name":   "CashCache",
 		"country_codes": []string{"US"},
 		"language":      "en",
 	}

@@ -8,8 +8,8 @@ import (
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 
-	"money/internal/store/sqlstore"
-	"money/migrations"
+	"cashcache/internal/store/sqlstore"
+	"cashcache/migrations"
 )
 
 // Store aliases the shared dialect-aware sqlstore.Store for SQLite.
@@ -20,7 +20,7 @@ func Open(databaseURL string) (*Store, error) {
 	dbPath := strings.TrimPrefix(databaseURL, "sqlite://")
 	dbPath = strings.TrimPrefix(dbPath, "file:")
 	if dbPath == "" {
-		dbPath = "money.db"
+		dbPath = "cashcache.db"
 	}
 
 	sep := "?"

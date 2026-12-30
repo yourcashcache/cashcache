@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"money/internal/domain"
-	"money/internal/store/sqlite"
+	"cashcache/internal/domain"
+	"cashcache/internal/store/sqlite"
 )
 
 func intPtr(v int) *int       { return &v }

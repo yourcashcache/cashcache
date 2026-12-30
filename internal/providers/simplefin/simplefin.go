@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/crypto"
-	"money/internal/netguard"
-	"money/internal/providers"
+	"cashcache/internal/crypto"
+	"cashcache/internal/netguard"
+	"cashcache/internal/providers"
 )
 
 const maxSimpleFINResponseBytes = 32 << 20 // 32 MiB

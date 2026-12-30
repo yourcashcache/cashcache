@@ -15,14 +15,14 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"money/internal/auth"
-	"money/internal/crypto"
-	"money/internal/icons"
-	"money/internal/mortgage"
-	"money/internal/providers/rentcast"
-	"money/internal/push"
-	"money/internal/store"
-	syncsvc "money/internal/sync"
+	"cashcache/internal/auth"
+	"cashcache/internal/crypto"
+	"cashcache/internal/icons"
+	"cashcache/internal/mortgage"
+	"cashcache/internal/providers/rentcast"
+	"cashcache/internal/push"
+	"cashcache/internal/store"
+	syncsvc "cashcache/internal/sync"
 )
 
 const defaultMaxJSONBodyBytes int64 = 1 << 20 // 1 MiB

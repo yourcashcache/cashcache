@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"money/internal/auth"
-	"money/internal/domain"
-	"money/internal/mortgage"
-	"money/internal/retirement"
-	"money/internal/store"
-	"money/internal/taxprofile"
+	"cashcache/internal/auth"
+	"cashcache/internal/domain"
+	"cashcache/internal/mortgage"
+	"cashcache/internal/retirement"
+	"cashcache/internal/store"
+	"cashcache/internal/taxprofile"
 )
 
 const retirementProfileKeyPrefix = "retirement_profile:"

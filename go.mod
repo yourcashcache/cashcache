@@ -1,4 +1,4 @@
-module money
+module cashcache
 
 go 1.24
 

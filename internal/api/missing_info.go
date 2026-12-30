@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"money/internal/domain"
-	"money/internal/store"
-	"money/internal/taxprofile"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
+	"cashcache/internal/taxprofile"
 )
 
 // collectMortgageAccounts identifies linked property-to-loan mappings and returns

@@ -19,14 +19,15 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/store"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 const (
-	SessionCookieName = "money_session"
-	SessionTTL        = 30 * 24 * time.Hour
+	SessionCookieName       = "cashcache_session"
+	legacySessionCookieName = "money_session"
+	SessionTTL              = 30 * 24 * time.Hour
 	SessionIdleTTL    = 7 * 24 * time.Hour
 	StepUpWindow      = 15 * time.Minute
 
@@ -289,10 +290,20 @@ func (s *Service) CreateSession(ctx context.Context, w http.ResponseWriter, user
 	return nil
 }
 
+func sessionCookieValue(r *http.Request) (string, bool) {
+	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
+		return c.Value, true
+	}
+	if c, err := r.Cookie(legacySessionCookieName); err == nil && c.Value != "" {
+		return c.Value, true
+	}
+	return "", false
+}
+
 // RotateSession deletes any existing session cookie from r before minting a fresh session for userID.
 func (s *Service) RotateSession(ctx context.Context, w http.ResponseWriter, r *http.Request, userID string) error {
-	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
-		tokenHash := HashToken(c.Value)
+	if val, ok := sessionCookieValue(r); ok {
+		tokenHash := HashToken(val)
 		s.evictToken(tokenHash)
 		_ = s.store.DeleteSessionByTokenHash(ctx, tokenHash)
 	}
@@ -336,11 +347,11 @@ func (s *Service) InvalidateUserSessionsExcept(ctx context.Context, userID, keep
 
 // LockCurrentSession persists locked_at on the current session and evicts it from cache.
 func (s *Service) LockCurrentSession(ctx context.Context, r *http.Request) error {
-	c, err := r.Cookie(SessionCookieName)
-	if err != nil || c.Value == "" {
+	val, ok := sessionCookieValue(r)
+	if !ok {
 		return nil
 	}
-	tokenHash := HashToken(c.Value)
+	tokenHash := HashToken(val)
 	now := domain.NowUTC()
 	if err := s.store.SetSessionLocked(ctx, tokenHash, &now, nil); err != nil {
 		return err
@@ -351,11 +362,11 @@ func (s *Service) LockCurrentSession(ctx context.Context, r *http.Request) error
 
 // UnlockCurrentSession clears locked_at and updates auth_at/last_seen_at on the current session.
 func (s *Service) UnlockCurrentSession(ctx context.Context, r *http.Request) error {
-	c, err := r.Cookie(SessionCookieName)
-	if err != nil || c.Value == "" {
+	val, ok := sessionCookieValue(r)
+	if !ok {
 		return nil
 	}
-	tokenHash := HashToken(c.Value)
+	tokenHash := HashToken(val)
 	now := domain.NowUTC()
 	if err := s.store.SetSessionLocked(ctx, tokenHash, nil, &now); err != nil {
 		return err
@@ -371,21 +382,23 @@ func (s *Service) MarkSessionReauthenticated(ctx context.Context, r *http.Reques
 
 // ClearSession deletes the current session from the store and clears the cookie.
 func (s *Service) ClearSession(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
-		tokenHash := HashToken(c.Value)
+	if val, ok := sessionCookieValue(r); ok {
+		tokenHash := HashToken(val)
 		s.evictToken(tokenHash)
 		_ = s.store.DeleteSessionByTokenHash(ctx, tokenHash)
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   s.cookieSecure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-		Expires:  time.Unix(0, 0),
-	})
+	for _, name := range []string{SessionCookieName, legacySessionCookieName} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   s.cookieSecure,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   -1,
+			Expires:  time.Unix(0, 0),
+		})
+	}
 }
 
 // IsSessionIdleLocked checks if the user's AppLockPrefs idle timeout has elapsed since sess.LastSeenAt.
@@ -465,11 +478,11 @@ func (s *Service) CurrentSession(r *http.Request) (*domain.Session, *domain.User
 		}
 	}
 
-	cookie, err := r.Cookie(SessionCookieName)
-	if err != nil || cookie.Value == "" {
+	cookieVal, ok := sessionCookieValue(r)
+	if !ok {
 		return nil, nil, nil
 	}
-	tokenHash := HashToken(cookie.Value)
+	tokenHash := HashToken(cookieVal)
 	now := time.Now().UTC()
 
 	s.sessionMu.RLock()

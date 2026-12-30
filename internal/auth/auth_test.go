@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"money/internal/crypto"
-	"money/internal/domain"
-	"money/internal/store/sqlite"
+	"cashcache/internal/crypto"
+	"cashcache/internal/domain"
+	"cashcache/internal/store/sqlite"
 )
 
 func TestPasswordHashAndVerify(t *testing.T) {

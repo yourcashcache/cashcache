@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"money/internal/crypto"
+	"cashcache/internal/crypto"
 )
 
 // Config holds runtime application configuration parsed from environment variables.
@@ -49,7 +49,17 @@ func Load(logger *slog.Logger) (Config, error) {
 	dataDir := envOr("DATA_DIR", "./data")
 	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if databaseURL == "" {
-		databaseURL = "sqlite://" + filepath.Join(dataDir, "money.db")
+		defaultDB := filepath.Join(dataDir, "cashcache.db")
+		legacyDB := filepath.Join(dataDir, "money.db")
+		if _, err := os.Stat(defaultDB); errors.Is(err, os.ErrNotExist) {
+			if _, legErr := os.Stat(legacyDB); legErr == nil {
+				defaultDB = legacyDB
+				if logger != nil {
+					logger.Info("using existing legacy SQLite database", "path", legacyDB)
+				}
+			}
+		}
+		databaseURL = "sqlite://" + defaultDB
 	}
 
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {

@@ -637,7 +637,7 @@ func buildAssetLocationReport(snap Snapshot, p Profile, baseYear int, tp taxProf
 			Severity: "info",
 			Category: "Asset Location",
 			Title:    "Connect or Classify Holdings for Tailored Guidance",
-			Detail:   "Once taxable, Pre-Tax, and Roth holdings are synced and assigned asset classes, Money quantifies exact annual tax drag and relocation ideas.",
+			Detail:   "Once taxable, Pre-Tax, and Roth holdings are synced and assigned asset classes, CashCache quantifies exact annual tax drag and relocation ideas.",
 		})
 	}
 

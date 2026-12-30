@@ -3,7 +3,7 @@ package api
 import (
 	"sort"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func buildSankeyFlow(

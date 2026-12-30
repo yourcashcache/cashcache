@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/crypto"
-	"money/internal/store"
+	"cashcache/internal/crypto"
+	"cashcache/internal/store"
 )
 
 const (

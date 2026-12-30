@@ -12,12 +12,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"money/internal/auth"
-	"money/internal/domain"
-	"money/internal/networth"
-	"money/internal/providers"
-	"money/internal/store"
-	"money/internal/taxprofile"
+	"cashcache/internal/auth"
+	"cashcache/internal/domain"
+	"cashcache/internal/networth"
+	"cashcache/internal/providers"
+	"cashcache/internal/store"
+	"cashcache/internal/taxprofile"
 )
 
 const (

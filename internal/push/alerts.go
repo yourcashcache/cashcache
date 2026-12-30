@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"money/internal/categorizer"
-	"money/internal/domain"
-	"money/internal/recurring"
+	"cashcache/internal/categorizer"
+	"cashcache/internal/domain"
+	"cashcache/internal/recurring"
 )
 
 func (s *Service) subscribedUserIDs(ctx context.Context) []string {
@@ -81,7 +81,7 @@ func (s *Service) NotifyAfterSync(
 
 		// 1. Sync error / re-auth required
 		if (syncErr != "" || needsReauth) && prefs.SyncErrorsEnabled {
-			body := fmt.Sprintf("%s sync failed. Open Money to check status.", conn.InstitutionName)
+			body := fmt.Sprintf("%s sync failed. Open CashCache to check status.", conn.InstitutionName)
 			if needsReauth {
 				body = fmt.Sprintf("%s requires re-authentication.", conn.InstitutionName)
 			}
@@ -98,8 +98,8 @@ func (s *Service) NotifyAfterSync(
 					Kind:  "sync_error",
 				},
 				Payload{
-					Title: "Money",
-					Body:  "A bank connection needs attention. Open Money to review.",
+					Title: "CashCache",
+					Body:  "A bank connection needs attention. Open CashCache to review.",
 					URL:   "/connections",
 					Tag:   "sync-err-" + conn.ID,
 					Kind:  "sync_error",
@@ -148,8 +148,8 @@ func (s *Service) NotifyAfterSync(
 						Kind:  "large_transaction",
 					},
 					Payload{
-						Title: "Money — Large Transactions",
-						Body:  "Multiple large transactions were recorded. Open Money to review.",
+						Title: "CashCache — Large Transactions",
+						Body:  "Multiple large transactions were recorded. Open CashCache to review.",
 						URL:   "/transactions",
 						Tag:   "large-txn-batch",
 						Kind:  "large_transaction",
@@ -190,8 +190,8 @@ func (s *Service) NotifyAfterSync(
 							Kind:  "large_transaction",
 						},
 						Payload{
-							Title: "Money — Large Transaction",
-							Body:  "A large transaction was recorded. Open Money to review.",
+							Title: "CashCache — Large Transaction",
+							Body:  "A large transaction was recorded. Open CashCache to review.",
 							URL:   "/transactions",
 							Tag:   "large-txn-" + t.ID,
 							Kind:  "large_transaction",
@@ -227,7 +227,7 @@ func (s *Service) NotifyAfterSync(
 						Kind:  "uncategorized",
 					},
 					Payload{
-						Title: "Money — Review Transactions",
+						Title: "CashCache — Review Transactions",
 						Body:  msg,
 						URL:   "/transactions?category=uncategorized",
 						Tag:   "uncategorized-" + today,
@@ -301,7 +301,7 @@ func (s *Service) RunScheduledChecks(ctx context.Context) {
 								Kind:  "low_balance",
 							},
 							Payload{
-								Title: "Money — Balance Alert",
+								Title: "CashCache — Balance Alert",
 								Body:  "An account is projected to dip below your threshold.",
 								URL:   "/recurring",
 								Tag:   "low-bal-" + ap.AccountID,
@@ -334,7 +334,7 @@ func (s *Service) RunScheduledChecks(ctx context.Context) {
 							Kind:  "upcoming_bill",
 						},
 						Payload{
-							Title: "Money — Upcoming Bill",
+							Title: "CashCache — Upcoming Bill",
 							Body:  "You have an upcoming bill due soon.",
 							URL:   "/recurring",
 							Tag:   "bill-" + ev.RuleID + "-" + ev.DueDate,
@@ -397,7 +397,7 @@ func (s *Service) RunScheduledChecks(ctx context.Context) {
 								Kind:  "duplicate",
 							},
 							Payload{
-								Title: "Money — Review Transactions",
+								Title: "CashCache — Review Transactions",
 								Body:  "A possible duplicate charge was detected.",
 								URL:   "/transactions",
 								Tag:   "dup-" + id1,
@@ -448,7 +448,7 @@ func (s *Service) RunScheduledChecks(ctx context.Context) {
 								Kind:  "price_hike",
 							},
 							Payload{
-								Title: "Money — Bill Change",
+								Title: "CashCache — Bill Change",
 								Body:  "A recurring bill increased above its expected amount.",
 								URL:   "/recurring",
 								Tag:   "hike-" + rl.ID,

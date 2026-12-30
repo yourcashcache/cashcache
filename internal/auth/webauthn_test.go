@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"money/internal/domain"
+	"cashcache/internal/domain"
 )
 
 func testCBORHead(major byte, n uint64) []byte {
@@ -141,8 +141,8 @@ func buildTestAssertion(t *testing.T, rpID, challenge, origin string, priv *ecds
 
 func TestWebAuthnRegistrationAndAssertion(t *testing.T) {
 	svc := NewService(nil, true, "")
-	rpID := "money.example.com"
-	origin := "https://money.example.com"
+	rpID := "cashcache.example.com"
+	origin := "https://cashcache.example.com"
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -246,37 +246,37 @@ func TestWebAuthnRegistrationAndAssertion(t *testing.T) {
 
 func TestResolveWebAuthnOrigin(t *testing.T) {
 	req := httptest.NewRequest("POST", "http://internal/api/v1/auth/passkey/register/begin", nil)
-	req.Host = "money.example.com"
-	req.Header.Set("Origin", "https://money.example.com")
+	req.Host = "cashcache.example.com"
+	req.Header.Set("Origin", "https://cashcache.example.com")
 	req.Header.Set("X-Forwarded-Proto", "https")
 
 	rpID, origin, err := ResolveWebAuthnOrigin(req)
 	if err != nil {
 		t.Fatalf("ResolveWebAuthnOrigin: %v", err)
 	}
-	if rpID != "money.example.com" || origin != "https://money.example.com" {
+	if rpID != "cashcache.example.com" || origin != "https://cashcache.example.com" {
 		t.Fatalf("unexpected rpID=%q origin=%q", rpID, origin)
 	}
 
-	evil := httptest.NewRequest("POST", "http://money.example.com/api/v1/auth/passkey/login/begin", nil)
-	evil.Host = "money.example.com"
+	evil := httptest.NewRequest("POST", "http://cashcache.example.com/api/v1/auth/passkey/login/begin", nil)
+	evil.Host = "cashcache.example.com"
 	evil.Header.Set("Origin", "https://evil.example")
 	if _, _, err := ResolveWebAuthnOrigin(evil); err == nil {
 		t.Fatal("expected mismatched origin host to fail")
 	}
 
 	// Cross-port origin must be rejected.
-	portMismatch := httptest.NewRequest("POST", "https://money.example.com/api/v1/auth/passkey/login/begin", nil)
-	portMismatch.Host = "money.example.com"
-	portMismatch.Header.Set("Origin", "https://money.example.com:9999")
+	portMismatch := httptest.NewRequest("POST", "https://cashcache.example.com/api/v1/auth/passkey/login/begin", nil)
+	portMismatch.Host = "cashcache.example.com"
+	portMismatch.Header.Set("Origin", "https://cashcache.example.com:9999")
 	if _, _, err := ResolveWebAuthnOrigin(portMismatch); err == nil {
 		t.Fatal("expected cross-port origin to fail")
 	}
 
 	// Non-loopback HTTP origin must be rejected even outside production mode.
-	httpNonLocal := httptest.NewRequest("POST", "http://money.example.com/api/v1/auth/passkey/login/begin", nil)
-	httpNonLocal.Host = "money.example.com"
-	httpNonLocal.Header.Set("Origin", "http://money.example.com")
+	httpNonLocal := httptest.NewRequest("POST", "http://cashcache.example.com/api/v1/auth/passkey/login/begin", nil)
+	httpNonLocal.Host = "cashcache.example.com"
+	httpNonLocal.Header.Set("Origin", "http://cashcache.example.com")
 	if _, _, err := ResolveWebAuthnOrigin(httpNonLocal); err == nil {
 		t.Fatal("expected non-loopback HTTP origin to fail")
 	}

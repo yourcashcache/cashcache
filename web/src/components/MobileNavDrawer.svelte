@@ -72,7 +72,7 @@
             <Wallet class="h-4 w-4" />
           </div>
           <div>
-            <div class="text-sm font-semibold text-white">Money</div>
+            <div class="text-sm font-semibold text-white">CashCache</div>
             <div class="text-[11px] text-slate-500">Personal Finance</div>
           </div>
         </div>

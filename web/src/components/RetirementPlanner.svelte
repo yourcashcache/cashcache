@@ -1833,29 +1833,36 @@
 
     <!-- What-If Sensitivity Scenarios -->
     {#if plan.sensitivities.length > 0}
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-white">What-If Sensitivity Analysis</h3>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div class="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+        <div>
+          <h3 class="text-sm font-semibold text-white">What-If Sensitivity Analysis</h3>
+          <p class="mt-0.5 text-xs text-slate-400">
+            Impact of single-lever changes on Monte Carlo success rate and median retirement balance.
+          </p>
+        </div>
+        <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {#each plan.sensitivities as sc}
-            <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="truncate text-xs font-semibold text-white">{sc.label}</div>
-                  <div class="truncate text-[11px] text-slate-500">{sc.description}</div>
+            <div class="flex min-w-0 flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <div>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="text-sm font-semibold text-white">{sc.label}</div>
+                  <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums {sc.success_delta_pct > 0 ? 'bg-emerald-500/15 text-emerald-300' : sc.success_delta_pct < 0 ? 'bg-rose-500/15 text-rose-300' : 'bg-slate-800 text-slate-400'}">
+                    {sc.success_delta_pct > 0 ? '+' : ''}{sc.success_delta_pct.toFixed(1)}%
+                  </span>
                 </div>
-                <span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums {sc.success_delta_pct > 0 ? 'bg-emerald-500/15 text-emerald-300' : sc.success_delta_pct < 0 ? 'bg-rose-500/15 text-rose-300' : 'bg-slate-800 text-slate-400'}">
-                  {sc.success_delta_pct > 0 ? '+' : ''}{sc.success_delta_pct.toFixed(1)}%
-                </span>
+                <p class="mt-1 text-xs leading-relaxed text-slate-400">{sc.description}</p>
               </div>
-              <div class="mt-3 flex items-baseline justify-between gap-2 text-xs">
-                <span class="text-slate-400">Success</span>
-                <span class="font-semibold text-white tabular-nums">{sc.success_rate_pct.toFixed(1)}%</span>
-              </div>
-              <div class="mt-1 flex items-baseline justify-between gap-2 text-[11px]">
-                <span class="text-slate-500">Retire Med. Δ</span>
-                <span class="font-medium tabular-nums {sc.retire_balance_delta_real_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-                  {sc.retire_balance_delta_real_cents >= 0 ? '+' : ''}{formatCompactDollars(sc.retire_balance_delta_real_cents / 100)}
-                </span>
+              <div class="mt-3.5 space-y-1.5 border-t border-slate-800/80 pt-3 text-xs">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="text-slate-400">Success Rate</span>
+                  <span class="font-semibold text-white tabular-nums">{sc.success_rate_pct.toFixed(1)}%</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="text-slate-400">Median at Retire Δ</span>
+                  <span class="font-medium tabular-nums {sc.retire_balance_delta_real_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                    {sc.retire_balance_delta_real_cents >= 0 ? '+' : ''}{formatCompactDollars(sc.retire_balance_delta_real_cents / 100)}
+                  </span>
+                </div>
               </div>
             </div>
           {/each}

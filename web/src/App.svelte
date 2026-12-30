@@ -5,6 +5,7 @@
     BarChart3,
     CalendarClock,
     ChevronLeft,
+    ChevronsUpDown,
     CreditCard,
     Eye,
     EyeOff,
@@ -145,6 +146,8 @@
   let backLabel = $derived(navTrail[navIndex - 1] ?? 'Back');
   let offline = $state(false);
   let needRefresh = $state(false);
+  let profileMenuOpen = $state<'mobile' | 'desktop' | null>(null);
+  let userInitial = $derived((user?.username?.trim()?.[0] ?? 'U').toUpperCase());
   let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
 
   let txnInitAcc = $state(initialRoute.account);
@@ -157,6 +160,7 @@
   let rulePrefill = $state('');
 
   function navigate(tab: string, opts?: { replace?: boolean; query?: Record<string, string> }) {
+    profileMenuOpen = null;
     const resolvedTab = tab === 'more' ? 'more-hub' : (TAB_TO_PATH[tab] ? tab : 'dashboard');
     const basePath = TAB_TO_PATH[resolvedTab] ?? '/';
     const qs = new URLSearchParams();
@@ -283,6 +287,7 @@
   }
 
   async function handleLogout() {
+    profileMenuOpen = null;
     try {
       await api.logout();
     } finally {
@@ -381,6 +386,10 @@
     };
     const onKeydown = (e: KeyboardEvent) => {
       if (!user) return;
+      if (e.key === 'Escape' && profileMenuOpen) {
+        profileMenuOpen = null;
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         ui.commandPaletteOpen = !ui.commandPaletteOpen;
@@ -537,54 +546,105 @@
         {/each}
       </nav>
 
-      <div class="mt-4 border-t border-slate-800 pt-3">
-        <div class="mb-2 flex items-center justify-between gap-2 px-1">
-          <div class="min-w-0 truncate text-xs text-slate-400">
-            <strong class="text-slate-200">{user.username}</strong>
-          </div>
-          <div class="flex shrink-0 items-center gap-1">
+      <div class="relative mt-4 border-t border-slate-800 pt-3">
+        {#if profileMenuOpen === 'desktop'}
+          <button
+            type="button"
+            aria-label="Close profile menu"
+            class="fixed inset-0 z-40 cursor-default"
+            onclick={() => (profileMenuOpen = null)}
+          ></button>
+          <div
+            role="menu"
+            aria-label="Profile menu"
+            class="absolute right-0 bottom-full left-0 z-50 mb-2 rounded-2xl border border-slate-800 bg-slate-900 p-1.5 shadow-2xl"
+          >
+            <div class="flex items-center justify-between gap-2 px-2.5 py-2">
+              <div class="min-w-0">
+                <div class="truncate text-xs font-semibold text-white">{user.username}</div>
+                <div class="truncate text-[10px] capitalize text-slate-400">{user.role}</div>
+              </div>
+            </div>
+            <div class="my-1 border-t border-slate-800"></div>
             <button
               type="button"
-              onclick={() => {
-                const masked = ui.togglePrivacyMask();
-                ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
-              }}
-              class="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white {ui.privacyMask ? 'bg-amber-500/15 text-amber-300' : ''}"
-              title={ui.privacyMask ? 'Show Balances (Shift+P)' : 'Hide Balances (Shift+P)'}
-              aria-label="Toggle balance privacy"
+              role="menuitem"
+              onclick={() => navigate('settings')}
+              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
             >
-              {#if ui.privacyMask}
-                <EyeOff class="h-3.5 w-3.5" />
-              {:else}
-                <Eye class="h-3.5 w-3.5" />
-              {/if}
+              <SettingsIcon class="h-3.5 w-3.5 text-slate-400" />
+              Settings
             </button>
             <button
               type="button"
+              role="menuitem"
+              onclick={() => {
+                const masked = ui.togglePrivacyMask();
+                ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+                profileMenuOpen = null;
+              }}
+              class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+            >
+              <span class="flex items-center gap-2">
+                {#if ui.privacyMask}
+                  <EyeOff class="h-3.5 w-3.5 text-amber-300" />
+                  Show Balances
+                {:else}
+                  <Eye class="h-3.5 w-3.5 text-slate-400" />
+                  Hide Balances
+                {/if}
+              </span>
+              <kbd class="rounded border border-slate-700 px-1 text-[10px] text-slate-500">⇧P</kbd>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
               onclick={() => {
                 ui.cycleTheme();
                 ui.toast.info(`Theme: ${ui.themeMode}`);
               }}
-              class="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-              title="Theme: {ui.themeMode} (click to cycle)"
-              aria-label="Toggle theme"
+              class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
             >
-              {#if ui.themeMode === 'system'}
-                <Monitor class="h-3.5 w-3.5" />
-              {:else if ui.resolvedTheme === 'light'}
-                <Sun class="h-3.5 w-3.5" />
-              {:else}
-                <Moon class="h-3.5 w-3.5" />
-              {/if}
+              <span class="flex items-center gap-2">
+                {#if ui.themeMode === 'system'}
+                  <Monitor class="h-3.5 w-3.5 text-slate-400" />
+                {:else if ui.resolvedTheme === 'light'}
+                  <Sun class="h-3.5 w-3.5 text-slate-400" />
+                {:else}
+                  <Moon class="h-3.5 w-3.5 text-slate-400" />
+                {/if}
+                Theme
+              </span>
+              <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
+            </button>
+            <div class="my-1 border-t border-slate-800"></div>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={handleLogout}
+              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+            >
+              <LogOut class="h-3.5 w-3.5" />
+              Sign Out
             </button>
           </div>
-        </div>
+        {/if}
+
         <button
-          onclick={handleLogout}
-          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={profileMenuOpen === 'desktop'}
+          onclick={() => (profileMenuOpen = profileMenuOpen === 'desktop' ? null : 'desktop')}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-800/70"
         >
-          <LogOut class="h-4 w-4" />
-          Sign Out
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/15 text-xs font-semibold text-emerald-300">
+            {userInitial}
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-xs font-semibold text-slate-100">{user.username}</span>
+            <span class="block truncate text-[10px] capitalize text-slate-500">{user.role}</span>
+          </span>
+          <ChevronsUpDown class="h-3.5 w-3.5 shrink-0 text-slate-500" />
         </button>
       </div>
     </aside>
@@ -610,7 +670,7 @@
               <span class="font-semibold text-white">Money</span>
             </div>
           {/if}
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1.5">
             <button
               type="button"
               onclick={() => (ui.commandPaletteOpen = true)}
@@ -636,33 +696,101 @@
             </button>
             <button
               type="button"
-              onclick={() => ui.cycleTheme()}
-              class="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white"
-              aria-label="Cycle theme"
-            >
-              {#if ui.themeMode === 'system'}
-                <Monitor class="h-4 w-4" />
-              {:else if ui.resolvedTheme === 'light'}
-                <Sun class="h-4 w-4" />
-              {:else}
-                <Moon class="h-4 w-4" />
-              {/if}
-            </button>
-            <button
-              type="button"
               onclick={() => (ui.quickAddOpen = true)}
               class="rounded-lg bg-emerald-500 p-1.5 text-slate-950"
               aria-label="Quick add transaction"
             >
               <Plus class="h-4 w-4" />
             </button>
-            <button
-              onclick={handleLogout}
-              class="rounded-lg border border-slate-800 p-1.5 text-slate-400"
-              aria-label="Sign out"
-            >
-              <LogOut class="h-4 w-4" />
-            </button>
+            <div class="relative">
+              <button
+                type="button"
+                aria-label="Open profile menu"
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen === 'mobile'}
+                onclick={() => (profileMenuOpen = profileMenuOpen === 'mobile' ? null : 'mobile')}
+                class="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/15 text-xs font-semibold text-emerald-300 transition active:scale-95"
+              >
+                {userInitial}
+              </button>
+              {#if profileMenuOpen === 'mobile'}
+                <button
+                  type="button"
+                  aria-label="Close profile menu"
+                  class="fixed inset-0 z-40 cursor-default"
+                  onclick={() => (profileMenuOpen = null)}
+                ></button>
+                <div
+                  role="menu"
+                  aria-label="Profile menu"
+                  class="absolute top-full right-0 z-50 mt-2 w-56 rounded-2xl border border-slate-800 bg-slate-900 p-1.5 shadow-2xl"
+                >
+                  <div class="px-2.5 py-2">
+                    <div class="truncate text-xs font-semibold text-white">{user.username}</div>
+                    <div class="truncate text-[10px] capitalize text-slate-400">{user.role}</div>
+                  </div>
+                  <div class="my-1 border-t border-slate-800"></div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onclick={() => navigate('settings')}
+                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                  >
+                    <SettingsIcon class="h-3.5 w-3.5 text-slate-400" />
+                    Settings
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onclick={() => {
+                      const masked = ui.togglePrivacyMask();
+                      ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+                      profileMenuOpen = null;
+                    }}
+                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                  >
+                    {#if ui.privacyMask}
+                      <EyeOff class="h-3.5 w-3.5 text-amber-300" />
+                      Show Balances
+                    {:else}
+                      <Eye class="h-3.5 w-3.5 text-slate-400" />
+                      Hide Balances
+                    {/if}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onclick={() => {
+                      ui.cycleTheme();
+                      ui.toast.info(`Theme: ${ui.themeMode}`);
+                    }}
+                    class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                  >
+                    <span class="flex items-center gap-2">
+                      {#if ui.themeMode === 'system'}
+                        <Monitor class="h-3.5 w-3.5 text-slate-400" />
+                      {:else if ui.resolvedTheme === 'light'}
+                        <Sun class="h-3.5 w-3.5 text-slate-400" />
+                      {:else}
+                        <Moon class="h-3.5 w-3.5 text-slate-400" />
+                      {/if}
+                      Theme
+                    </span>
+                    <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
+                  </button>
+                  <div class="my-1 border-t border-slate-800"></div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onclick={handleLogout}
+                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+                  >
+                    <LogOut class="h-3.5 w-3.5" />
+                    Sign Out
+                  </button>
+                </div>
+              {/if}
+            </div>
           </div>
         </div>
 

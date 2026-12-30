@@ -116,6 +116,9 @@
   let passkeyLabel = $state('');
   let passkeyBusy = $state(false);
   let savingLockPrefs = $state(false);
+  let lockPrefsScope = $state<'device' | 'default'>('device');
+  let saveLockScope = $state<'device' | 'default'>('device');
+  let defaultLockPrefs = $state<AppLockPrefs | null>(null);
   let lockPrefs = $state<AppLockPrefs>({
     enabled: false,
     timeout_minutes: 5,
@@ -130,6 +133,8 @@
       const res = await api.passkeyStatus();
       passkeys = res.passkeys ?? [];
       lockPrefs = { ...res.lock_prefs };
+      lockPrefsScope = res.lock_prefs_scope === 'default' ? 'default' : 'device';
+      defaultLockPrefs = res.default_lock_prefs ?? null;
       onLockPrefsChange?.(lockPrefs, passkeys.length > 0);
     } catch {
       // Non-fatal if unavailable
@@ -183,14 +188,55 @@
     try {
       const saved = await api.updateLockPrefs({
         ...lockPrefs,
-        timeout_minutes: Number(lockPrefs.timeout_minutes)
+        timeout_minutes: Number(lockPrefs.timeout_minutes),
+        scope: saveLockScope
       });
-      lockPrefs = saved;
-      onLockPrefsChange?.(saved, passkeys.length > 0);
-      notice = 'App lock settings saved.';
-      ui.toast.success('App lock settings saved');
+      const nextPrefs: AppLockPrefs = {
+        enabled: saved.enabled,
+        timeout_minutes: saved.timeout_minutes,
+        require_on_launch: saved.require_on_launch,
+        privacy_blur_on_background: saved.privacy_blur_on_background
+      };
+      lockPrefs = nextPrefs;
+      lockPrefsScope = saved.scope === 'default' ? 'default' : 'device';
+      if (lockPrefsScope === 'default') {
+        defaultLockPrefs = { ...nextPrefs };
+      }
+      onLockPrefsChange?.(nextPrefs, passkeys.length > 0);
+      const scopeMsg =
+        lockPrefsScope === 'device' ? 'for this device' : 'as account default';
+      notice = `App lock settings saved ${scopeMsg}.`;
+      ui.toast.success(`App lock settings saved ${scopeMsg}`);
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed saving app lock settings';
+    } finally {
+      savingLockPrefs = false;
+    }
+  }
+
+  async function handleResetLockPrefsToDefault() {
+    savingLockPrefs = true;
+    error = '';
+    notice = '';
+    try {
+      const saved = await api.updateLockPrefs({
+        ...lockPrefs,
+        reset_to_default: true
+      });
+      const nextPrefs: AppLockPrefs = {
+        enabled: saved.enabled,
+        timeout_minutes: saved.timeout_minutes,
+        require_on_launch: saved.require_on_launch,
+        privacy_blur_on_background: saved.privacy_blur_on_background
+      };
+      lockPrefs = nextPrefs;
+      lockPrefsScope = 'default';
+      defaultLockPrefs = saved.default_lock_prefs ?? { ...nextPrefs };
+      onLockPrefsChange?.(nextPrefs, passkeys.length > 0);
+      notice = 'Reset this device to your account default app lock settings.';
+      ui.toast.success('Reset to account default');
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed resetting device app lock settings';
     } finally {
       savingLockPrefs = false;
     }
@@ -949,6 +995,9 @@
         Face ID / Touch ID &amp; App Lock
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+          {lockPrefsScope === 'device' ? 'This device' : 'Account default'}
+        </span>
         <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {lockPrefs.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
           {lockPrefs.enabled ? 'App Lock Active' : 'Off'}
         </span>
@@ -1080,13 +1129,42 @@
         </label>
       </div>
 
-      <div class="flex justify-end">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-medium text-slate-400">Apply to:</span>
+          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]" role="group" aria-label="App lock save scope">
+            <button
+              type="button"
+              onclick={() => (saveLockScope = 'device')}
+              class="rounded-md px-2.5 py-1 font-medium transition {saveLockScope === 'device' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+            >
+              This device only
+            </button>
+            <button
+              type="button"
+              onclick={() => (saveLockScope = 'default')}
+              class="rounded-md px-2.5 py-1 font-medium transition {saveLockScope === 'default' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+            >
+              Account default
+            </button>
+          </div>
+          {#if lockPrefsScope === 'device' && defaultLockPrefs !== null}
+            <button
+              type="button"
+              onclick={handleResetLockPrefsToDefault}
+              disabled={savingLockPrefs}
+              class="text-[11px] font-medium text-slate-400 hover:text-emerald-300 disabled:opacity-50"
+            >
+              Reset to default
+            </button>
+          {/if}
+        </div>
         <button
           type="submit"
           disabled={savingLockPrefs}
           class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
         >
-          {savingLockPrefs ? 'Saving...' : 'Save App Lock Settings'}
+          {savingLockPrefs ? 'Saving...' : saveLockScope === 'device' ? 'Save for This Device' : 'Save Account Default'}
         </button>
       </div>
     </form>

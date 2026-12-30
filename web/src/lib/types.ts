@@ -51,6 +51,8 @@ export interface AppLockPrefs {
 export interface PasskeyStatusResponse {
   passkeys: PasskeyInfo[];
   lock_prefs: AppLockPrefs;
+  default_lock_prefs?: AppLockPrefs;
+  lock_prefs_scope?: 'device' | 'default';
   has_passkeys: boolean;
 }
 

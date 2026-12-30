@@ -2505,6 +2505,66 @@ func TestWebAuthnPasskeyAndAppLockAPI(t *testing.T) {
 		t.Fatalf("lock-prefs status=%d prefs=%+v", resp.StatusCode, savedPrefs)
 	}
 
+	// Verify independent per-device lock-prefs across phone vs desktop sessions
+	deskJar, _ := cookiejar.New(nil)
+	deskClient := &http.Client{Transport: ts.Client().Transport, Jar: deskJar}
+	resp = doReq(t, deskClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "adam",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("desktop login status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, deskClient, http.MethodPut, ts.URL+"/api/v1/auth/lock-prefs", map[string]any{
+		"enabled":                    false,
+		"timeout_minutes":            15,
+		"require_on_launch":          false,
+		"privacy_blur_on_background": false,
+		"scope":                      "device",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("desktop lock-prefs PUT status=%d", resp.StatusCode)
+	}
+
+	// Phone session still has enabled=true, privacy_blur_on_background=true, scope=device
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/auth/passkey/status", nil)
+	var phoneStatus struct {
+		LockPrefs auth.AppLockPrefs `json:"lock_prefs"`
+		Scope     string            `json:"lock_prefs_scope"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&phoneStatus)
+	resp.Body.Close()
+	if !phoneStatus.LockPrefs.Enabled || !phoneStatus.LockPrefs.PrivacyBlurOnBackground || phoneStatus.Scope != "device" {
+		t.Fatalf("unexpected phone lock status: %+v", phoneStatus)
+	}
+
+	// Desktop session has enabled=false, privacy_blur_on_background=false, scope=device
+	resp = doReq(t, deskClient, http.MethodGet, ts.URL+"/api/v1/auth/passkey/status", nil)
+	var deskStatus struct {
+		LockPrefs auth.AppLockPrefs `json:"lock_prefs"`
+		Scope     string            `json:"lock_prefs_scope"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&deskStatus)
+	resp.Body.Close()
+	if deskStatus.LockPrefs.Enabled || deskStatus.LockPrefs.PrivacyBlurOnBackground || deskStatus.Scope != "device" {
+		t.Fatalf("unexpected desktop lock status: %+v", deskStatus)
+	}
+
+	// Resetting desktop back to default restores scope=default
+	resp = doReq(t, deskClient, http.MethodPut, ts.URL+"/api/v1/auth/lock-prefs", map[string]any{
+		"reset_to_default": true,
+	})
+	var resetOut struct {
+		Scope string `json:"scope"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&resetOut)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resetOut.Scope != "default" {
+		t.Fatalf("expected reset scope=default, code=%d out=%+v", resp.StatusCode, resetOut)
+	}
+
 	signAssertion := func(challenge, rpID string) map[string]any {
 		cdRaw, _ := json.Marshal(map[string]any{
 			"type":      "webauthn.get",

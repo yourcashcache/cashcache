@@ -225,8 +225,8 @@ export const api = {
     }),
 
   passkeyStatus: () => request<PasskeyStatusResponse>('/auth/passkey/status'),
-  updateLockPrefs: (prefs: AppLockPrefs) =>
-    request<AppLockPrefs>('/auth/lock-prefs', {
+  updateLockPrefs: (prefs: AppLockPrefs & { scope?: 'device' | 'default'; reset_to_default?: boolean }) =>
+    request<AppLockPrefs & { scope?: 'device' | 'default'; default_lock_prefs?: AppLockPrefs }>('/auth/lock-prefs', {
       method: 'PUT',
       body: JSON.stringify(prefs)
     }),

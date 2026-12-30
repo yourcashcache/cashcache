@@ -77,7 +77,7 @@ type Service struct {
 	trustedProxyExplicit   bool
 	webAuthnRPID           string
 	webAuthnAllowedOrigins []string
-	lockPrefsLoader        func(ctx context.Context, userID string) AppLockPrefs
+	lockPrefsLoader        func(ctx context.Context, sess *domain.Session, userID string) AppLockPrefs
 
 	challengeMu        sync.Mutex
 	challenges         map[string]WebAuthnChallenge
@@ -122,8 +122,8 @@ func (s *Service) SetWebAuthnConfig(rpID string, allowedOrigins []string) {
 	s.webAuthnAllowedOrigins = cleaned
 }
 
-// SetLockPrefsLoader wires per-user AppLockPrefs lookup so RequireAuth enforces server-side idle locks.
-func (s *Service) SetLockPrefsLoader(fn func(ctx context.Context, userID string) AppLockPrefs) {
+// SetLockPrefsLoader wires per-session / per-user AppLockPrefs lookup so RequireAuth enforces server-side idle locks.
+func (s *Service) SetLockPrefsLoader(fn func(ctx context.Context, sess *domain.Session, userID string) AppLockPrefs) {
 	s.lockPrefsLoader = fn
 }
 
@@ -399,7 +399,7 @@ func (s *Service) IsSessionIdleLocked(ctx context.Context, sess *domain.Session,
 	if s.lockPrefsLoader == nil {
 		return false
 	}
-	prefs := s.lockPrefsLoader(ctx, userID)
+	prefs := s.lockPrefsLoader(ctx, sess, userID)
 	if !prefs.Enabled || prefs.TimeoutMinutes <= 0 {
 		return false
 	}

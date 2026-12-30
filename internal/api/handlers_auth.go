@@ -153,7 +153,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"passkey_login_available": s.hasAnyPasskeys(r.Context()),
 	}
 	if user != nil {
-		resp["lock_prefs"] = s.loadAppLockPrefs(r.Context(), user.ID)
+		resp["lock_prefs"] = s.loadAppLockPrefs(r.Context(), sess, user.ID)
 		resp["has_passkeys"] = s.userHasPasskeys(r.Context(), user.ID)
 		resp["locked"] = sess != nil && s.auth.IsSessionIdleLocked(r.Context(), sess, user.ID)
 	}
@@ -331,8 +331,11 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
-	if user, err := s.auth.CurrentUser(r); err == nil && user != nil {
+	if sess, user, err := s.auth.CurrentSession(r); err == nil && user != nil {
 		s.auditLog(r, "auth.logout", "user_id", user.ID)
+		if sess != nil && sess.ID != "" {
+			_ = s.store.SetAppSetting(r.Context(), appLockSessionPrefsKey(sess.ID), "")
+		}
 	}
 	s.auth.ClearSession(r.Context(), w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

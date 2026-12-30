@@ -21,6 +21,10 @@ func appLockPrefsKey(userID string) string {
 	return "app_lock_prefs_v1:" + userID
 }
 
+func appLockSessionPrefsKey(sessionID string) string {
+	return "app_lock_session_v1:" + sessionID
+}
+
 // migrateLegacyPasskeys copies any passkeys stored in the legacy app_settings JSON blob
 // into the normalized passkey_credentials table and clears the legacy blob.
 func (s *Server) migrateLegacyPasskeys(ctx context.Context) {
@@ -67,16 +71,28 @@ func (s *Server) userHasPasskeys(ctx context.Context, userID string) bool {
 	return err == nil && len(list) > 0
 }
 
-func (s *Server) loadAppLockPrefs(ctx context.Context, userID string) auth.AppLockPrefs {
-	raw, err := s.store.GetAppSetting(ctx, appLockPrefsKey(userID))
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return auth.DefaultAppLockPrefs()
+func (s *Server) loadAppLockPrefsWithScope(ctx context.Context, sess *domain.Session, userID string) (effective, accountDefault auth.AppLockPrefs, scope string) {
+	accountDefault = auth.DefaultAppLockPrefs()
+	if raw, err := s.store.GetAppSetting(ctx, appLockPrefsKey(userID)); err == nil && strings.TrimSpace(raw) != "" {
+		var parsed auth.AppLockPrefs
+		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
+			accountDefault = auth.NormalizeAppLockPrefs(parsed)
+		}
 	}
-	var prefs auth.AppLockPrefs
-	if err := json.Unmarshal([]byte(raw), &prefs); err != nil {
-		return auth.DefaultAppLockPrefs()
+	if sess != nil && sess.ID != "" {
+		if raw, err := s.store.GetAppSetting(ctx, appLockSessionPrefsKey(sess.ID)); err == nil && strings.TrimSpace(raw) != "" {
+			var parsed auth.AppLockPrefs
+			if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
+				return auth.NormalizeAppLockPrefs(parsed), accountDefault, "device"
+			}
+		}
 	}
-	return auth.NormalizeAppLockPrefs(prefs)
+	return accountDefault, accountDefault, "default"
+}
+
+func (s *Server) loadAppLockPrefs(ctx context.Context, sess *domain.Session, userID string) auth.AppLockPrefs {
+	effective, _, _ := s.loadAppLockPrefsWithScope(ctx, sess, userID)
+	return effective
 }
 
 func (s *Server) saveAppLockPrefs(ctx context.Context, userID string, prefs auth.AppLockPrefs) error {
@@ -86,6 +102,15 @@ func (s *Server) saveAppLockPrefs(ctx context.Context, userID string, prefs auth
 		return err
 	}
 	return s.store.SetAppSetting(ctx, appLockPrefsKey(userID), string(b))
+}
+
+func (s *Server) saveSessionAppLockPrefs(ctx context.Context, sessionID string, prefs auth.AppLockPrefs) error {
+	prefs = auth.NormalizeAppLockPrefs(prefs)
+	b, err := json.Marshal(prefs)
+	if err != nil {
+		return err
+	}
+	return s.store.SetAppSetting(ctx, appLockSessionPrefsKey(sessionID), string(b))
 }
 
 type allowCredentialDescriptor struct {
@@ -119,11 +144,14 @@ func (s *Server) handlePasskeyStatus(w http.ResponseWriter, r *http.Request) {
 	for _, p := range mine {
 		summaries = append(summaries, p.Summary())
 	}
-	prefs := s.loadAppLockPrefs(r.Context(), user.ID)
+	sess, _ := auth.SessionFromContext(r.Context())
+	prefs, defPrefs, scope := s.loadAppLockPrefsWithScope(r.Context(), sess, user.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"passkeys":     summaries,
-		"lock_prefs":   prefs,
-		"has_passkeys": len(summaries) > 0,
+		"passkeys":           summaries,
+		"lock_prefs":         prefs,
+		"default_lock_prefs": defPrefs,
+		"lock_prefs_scope":   scope,
+		"has_passkeys":       len(summaries) > 0,
 	})
 }
 
@@ -133,17 +161,63 @@ func (s *Server) handleUpdateLockPrefs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	var req auth.AppLockPrefs
+	sess, _ := auth.SessionFromContext(r.Context())
+
+	var req struct {
+		auth.AppLockPrefs
+		Scope          string `json:"scope"`
+		ResetToDefault bool   `json:"reset_to_default"`
+	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	req = auth.NormalizeAppLockPrefs(req)
-	if err := s.saveAppLockPrefs(r.Context(), user.ID, req); err != nil {
+
+	if req.ResetToDefault && sess != nil && sess.ID != "" {
+		if err := s.store.SetAppSetting(r.Context(), appLockSessionPrefsKey(sess.ID), ""); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to reset device app lock settings")
+			return
+		}
+		_, defPrefs, _ := s.loadAppLockPrefsWithScope(r.Context(), nil, user.ID)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"enabled":                    defPrefs.Enabled,
+			"timeout_minutes":            defPrefs.TimeoutMinutes,
+			"require_on_launch":          defPrefs.RequireOnLaunch,
+			"privacy_blur_on_background": defPrefs.PrivacyBlurOnBackground,
+			"scope":                      "default",
+			"default_lock_prefs":         defPrefs,
+		})
+		return
+	}
+
+	prefs := auth.NormalizeAppLockPrefs(req.AppLockPrefs)
+	scope := strings.ToLower(strings.TrimSpace(req.Scope))
+	if scope != "default" && scope != "device" {
+		if sess != nil && sess.ID != "" {
+			scope = "device"
+		} else {
+			scope = "default"
+		}
+	}
+
+	var err error
+	if scope == "device" && sess != nil && sess.ID != "" {
+		err = s.saveSessionAppLockPrefs(r.Context(), sess.ID, prefs)
+	} else {
+		scope = "default"
+		err = s.saveAppLockPrefs(r.Context(), user.ID, prefs)
+	}
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save app lock settings")
 		return
 	}
-	writeJSON(w, http.StatusOK, req)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":                    prefs.Enabled,
+		"timeout_minutes":            prefs.TimeoutMinutes,
+		"require_on_launch":          prefs.RequireOnLaunch,
+		"privacy_blur_on_background": prefs.PrivacyBlurOnBackground,
+		"scope":                      scope,
+	})
 }
 
 func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {

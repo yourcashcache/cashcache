@@ -7,7 +7,7 @@
 {#if ui.toasts.length > 0}
   <div
     aria-live="polite"
-    class="pointer-events-none fixed right-3 bottom-20 left-3 z-[70] flex flex-col items-end gap-2 sm:left-auto sm:w-full sm:max-w-sm md:right-5 md:bottom-5"
+    class="pointer-events-none fixed right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] left-3 z-[70] flex flex-col items-end gap-2 sm:left-auto sm:w-full sm:max-w-sm md:right-5 md:bottom-5"
   >
     {#each ui.toasts as t (t.id)}
       <div
@@ -26,7 +26,7 @@
           <Info class="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
         {/if}
 
-        <div class="min-w-0 flex-1 leading-relaxed text-slate-100">{t.message}</div>
+        <div class="min-w-0 flex-1 break-words leading-relaxed text-slate-100">{t.message}</div>
 
         {#if t.actionLabel && t.onAction}
           <button

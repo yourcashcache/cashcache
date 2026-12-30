@@ -1033,8 +1033,16 @@
     </aside>
 
     <!-- Main Content -->
-    <main class="min-w-0 flex-1 overflow-x-clip px-4 pt-0 pb-24 sm:px-6 md:pt-5 lg:px-8 lg:pb-8">
+    <main class="min-w-0 flex-1 overflow-x-clip px-4 pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:px-6 md:pt-5 md:pb-8 lg:px-8">
       <div class="mx-auto max-w-7xl">
+        {#if profileMenuOpen === 'mobile'}
+          <button
+            type="button"
+            aria-label="Close profile menu"
+            class="fixed inset-0 z-20 cursor-default md:hidden"
+            onclick={() => (profileMenuOpen = null)}
+          ></button>
+        {/if}
         <!-- Mobile Sticky Frosted Header -->
         <div class="safe-top-bar sticky top-0 z-30 -mx-4 mb-5 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/85 px-4 pb-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
           {#if mobileBackTarget}
@@ -1048,7 +1056,7 @@
               <span class="truncate max-w-[140px]">{mobileBackTarget.label}</span>
             </button>
           {:else}
-            <div class="flex items-center gap-2">
+            <div class="flex min-h-[36px] items-center gap-2">
               <Wallet class="h-5 w-5 text-emerald-400" />
               <span class="font-semibold text-white">Money</span>
             </div>
@@ -1097,12 +1105,6 @@
                 {userInitial}
               </button>
               {#if profileMenuOpen === 'mobile'}
-                <button
-                  type="button"
-                  aria-label="Close profile menu"
-                  class="fixed inset-0 z-40 cursor-default"
-                  onclick={() => (profileMenuOpen = null)}
-                ></button>
                 <div
                   role="menu"
                   aria-label="Profile menu"
@@ -1499,14 +1501,16 @@
 <ConfirmDialog />
 
 {#if needRefresh}
-  <div class="fixed right-4 bottom-20 z-50 flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl md:bottom-4">
+  <div class="fixed right-3 left-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl sm:left-auto sm:right-4 md:bottom-4">
     <span>A new version of Money is available.</span>
-    <button
-      onclick={() => updateSW?.(true)}
-      class="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400"
-    >
-      Reload
-    </button>
-    <button onclick={() => (needRefresh = false)} class="text-slate-400 hover:text-white">Later</button>
+    <div class="flex items-center gap-2">
+      <button
+        onclick={() => updateSW?.(true)}
+        class="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400"
+      >
+        Reload
+      </button>
+      <button onclick={() => (needRefresh = false)} class="text-slate-400 hover:text-white">Later</button>
+    </div>
   </div>
 {/if}

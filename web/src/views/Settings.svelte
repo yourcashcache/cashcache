@@ -672,7 +672,7 @@
                 <Smartphone class="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span class="truncate text-slate-200">{sub.device_label || 'Registered device'}</span>
                 {#if sub.endpoint === currentEndpoint}
-                  <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">This device</span>
+                  <span class="shrink-0 whitespace-nowrap rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">This device</span>
                 {/if}
                 {#if sub.last_used_at}
                   <span class="hidden text-[11px] text-slate-500 sm:inline">
@@ -684,7 +684,7 @@
                 type="button"
                 onclick={() => handleRemoveSubscription(sub)}
                 aria-label="Remove device"
-                class="rounded p-1 text-slate-500 hover:text-rose-400"
+                class="shrink-0 rounded p-1 text-slate-500 hover:text-rose-400"
               >
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
@@ -698,18 +698,18 @@
       <!-- Master + Privacy Mode -->
       <div class="grid gap-3 md:grid-cols-2">
         <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-          <input type="checkbox" bind:checked={prefs.enabled} class="mt-0.5 h-4 w-4 accent-emerald-500" />
-          <div class="text-xs">
+          <input type="checkbox" bind:checked={prefs.enabled} class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500" />
+          <div class="min-w-0 text-xs">
             <div class="font-semibold text-white">Enable Background Notifications</div>
             <div class="text-slate-400">Master toggle for all push alerts on your subscribed devices.</div>
           </div>
         </label>
 
         <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3">
-          <input type="checkbox" bind:checked={prefs.privacy_mode} class="mt-0.5 h-4 w-4 accent-emerald-500" />
-          <div class="text-xs">
+          <input type="checkbox" bind:checked={prefs.privacy_mode} class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500" />
+          <div class="min-w-0 text-xs">
             <div class="flex items-center gap-1.5 font-semibold text-emerald-200">
-              <EyeOff class="h-3.5 w-3.5" /> Lock-Screen Privacy Mode
+              <EyeOff class="h-3.5 w-3.5 shrink-0" /> Lock-Screen Privacy Mode
             </div>
             <div class="text-slate-400">Hide dollar amounts, merchant names, and account names from push payloads.</div>
           </div>
@@ -719,13 +719,13 @@
       <!-- Configurable Alert Rules -->
       <div class="grid gap-3 md:grid-cols-2">
         <!-- Large Transactions -->
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div class="min-w-0 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
           <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
-            <input type="checkbox" bind:checked={prefs.large_transaction_enabled} class="h-4 w-4 accent-emerald-500" />
+            <input type="checkbox" bind:checked={prefs.large_transaction_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
             Large Transactions
           </label>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="min-w-0">
               <label for="notif-large-amt" class="mb-1 block text-[11px] text-slate-400">Threshold ($)</label>
               <input
                 id="notif-large-amt"
@@ -734,16 +734,16 @@
                 step="1"
                 bind:value={largeTxnDollars}
                 disabled={!prefs.large_transaction_enabled}
-                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
               />
             </div>
-            <div>
+            <div class="min-w-0">
               <label for="notif-large-dir" class="mb-1 block text-[11px] text-slate-400">Direction</label>
               <select
                 id="notif-large-dir"
                 bind:value={prefs.large_transaction_direction}
                 disabled={!prefs.large_transaction_enabled}
-                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
               >
                 <option value="outflows">Outflows only</option>
                 <option value="both">Outflows &amp; deposits</option>
@@ -753,9 +753,9 @@
         </div>
 
         <!-- Low Projected Balance -->
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div class="min-w-0 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
           <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
-            <input type="checkbox" bind:checked={prefs.low_balance_enabled} class="h-4 w-4 accent-emerald-500" />
+            <input type="checkbox" bind:checked={prefs.low_balance_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
             Low Projected Balance
           </label>
           <div class="grid grid-cols-2 gap-2">
@@ -787,9 +787,9 @@
         </div>
 
         <!-- Upcoming Bills -->
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div class="min-w-0 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
           <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
-            <input type="checkbox" bind:checked={prefs.upcoming_bills_enabled} class="h-4 w-4 accent-emerald-500" />
+            <input type="checkbox" bind:checked={prefs.upcoming_bills_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
             Upcoming Bills Due
           </label>
           <div>
@@ -807,9 +807,9 @@
         </div>
 
         <!-- Uncategorized Digest -->
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div class="min-w-0 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
           <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
-            <input type="checkbox" bind:checked={prefs.uncategorized_enabled} class="h-4 w-4 accent-emerald-500" />
+            <input type="checkbox" bind:checked={prefs.uncategorized_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
             New Uncategorized Transactions
           </label>
           <div>
@@ -829,29 +829,29 @@
 
       <!-- Simple toggles + Quiet Hours -->
       <div class="grid gap-3 md:grid-cols-2">
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-xs">
+        <div class="min-w-0 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-xs">
           <div class="font-semibold text-white">Account &amp; Anomaly Alerts</div>
           <label class="flex cursor-pointer items-center gap-2 text-slate-300">
-            <input type="checkbox" bind:checked={prefs.sync_errors_enabled} class="h-4 w-4 accent-emerald-500" />
-            Bank sync errors &amp; re-authentication required
+            <input type="checkbox" bind:checked={prefs.sync_errors_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
+            <span>Bank sync errors &amp; re-authentication required</span>
           </label>
           <label class="flex cursor-pointer items-center gap-2 text-slate-300">
-            <input type="checkbox" bind:checked={prefs.duplicates_enabled} class="h-4 w-4 accent-emerald-500" />
-            Possible duplicate charges
+            <input type="checkbox" bind:checked={prefs.duplicates_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
+            <span>Possible duplicate charges</span>
           </label>
           <label class="flex cursor-pointer items-center gap-2 text-slate-300">
-            <input type="checkbox" bind:checked={prefs.price_hikes_enabled} class="h-4 w-4 accent-emerald-500" />
-            Recurring bill price increases (&gt;10% &amp; &ge;$2)
+            <input type="checkbox" bind:checked={prefs.price_hikes_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
+            <span>Recurring bill price increases (&gt;10% &amp; &ge;$2)</span>
           </label>
         </div>
 
-        <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div class="min-w-0 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
           <div class="flex items-center justify-between gap-2">
-            <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-white">
-              <input type="checkbox" bind:checked={prefs.quiet_hours_enabled} class="h-4 w-4 accent-emerald-500" />
+            <label class="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-white">
+              <input type="checkbox" bind:checked={prefs.quiet_hours_enabled} class="h-4 w-4 shrink-0 accent-emerald-500" />
               Quiet Hours
             </label>
-            <span class="text-[10px] text-slate-500">{prefs.timezone || detectedTimezone}</span>
+            <span class="min-w-0 truncate text-[10px] text-slate-500">{prefs.timezone || detectedTimezone}</span>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
@@ -935,13 +935,13 @@
             maxlength="64"
             bind:value={passkeyLabel}
             placeholder="e.g. iPhone Face ID"
-            class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           />
           <button
             type="button"
             onclick={handleAddPasskey}
             disabled={passkeyBusy}
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+            class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
           >
             <Fingerprint class="h-3.5 w-3.5" />
             {passkeyBusy ? 'Waiting for biometric...' : 'Add Face ID / Touch ID Passkey'}
@@ -982,8 +982,8 @@
     <form onsubmit={handleSaveLockPrefs} class="space-y-4">
       <div class="grid gap-3 md:grid-cols-2">
         <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-          <input type="checkbox" bind:checked={lockPrefs.enabled} class="mt-0.5 h-4 w-4 accent-emerald-500" />
-          <div class="text-xs">
+          <input type="checkbox" bind:checked={lockPrefs.enabled} class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500" />
+          <div class="min-w-0 text-xs">
             <div class="font-semibold text-white">Require unlock after leaving or idle</div>
             <div class="text-slate-400">
               Lock the app with Face ID / Touch ID (or password fallback) after the selected timeout.
@@ -991,13 +991,13 @@
           </div>
         </label>
 
-        <div class="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+        <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
           <label for="lock-timeout" class="mb-1 block text-xs font-semibold text-white">Auto-Lock Timeout</label>
           <select
             id="lock-timeout"
             bind:value={lockPrefs.timeout_minutes}
             disabled={!lockPrefs.enabled}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
           >
             <option value={0}>Immediately when leaving app</option>
             <option value={1}>After 1 minute</option>
@@ -1012,9 +1012,9 @@
             type="checkbox"
             bind:checked={lockPrefs.require_on_launch}
             disabled={!lockPrefs.enabled}
-            class="mt-0.5 h-4 w-4 accent-emerald-500 disabled:opacity-50"
+            class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500 disabled:opacity-50"
           />
-          <div class="text-xs">
+          <div class="min-w-0 text-xs">
             <div class="font-semibold text-white">Lock on app launch</div>
             <div class="text-slate-400">Require unlock whenever Money is opened fresh from the home screen or browser.</div>
           </div>
@@ -1024,9 +1024,9 @@
           <input
             type="checkbox"
             bind:checked={lockPrefs.privacy_blur_on_background}
-            class="mt-0.5 h-4 w-4 accent-emerald-500"
+            class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
           />
-          <div class="text-xs">
+          <div class="min-w-0 text-xs">
             <div class="font-semibold text-emerald-200">Hide balances in app switcher</div>
             <div class="text-slate-400">Cover the screen when backgrounded so iOS/macOS multitasking previews stay private.</div>
           </div>
@@ -1069,12 +1069,12 @@
 
     <!-- TOTP 2FA -->
     <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-      <div class="mb-4 flex items-center justify-between">
-        <div class="flex items-center gap-2 text-sm font-semibold text-white">
-          <ShieldCheck class="h-4 w-4 text-sky-400" />
-          Two-Factor Authentication (TOTP)
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <div class="flex min-w-0 items-center gap-2 text-sm font-semibold text-white">
+          <ShieldCheck class="h-4 w-4 shrink-0 text-sky-400" />
+          <span class="truncate">Two-Factor Authentication (TOTP)</span>
         </div>
-        <span class="rounded-full px-2 py-0.5 text-[11px] font-medium {user.totp_enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+        <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium {user.totp_enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
           {user.totp_enabled ? 'Enabled' : 'Disabled'}
         </span>
       </div>
@@ -1127,16 +1127,16 @@
 
       <div class="mb-4 divide-y divide-slate-800/70 text-sm">
         {#each household as u}
-          <div class="flex items-center justify-between py-2.5">
-            <div class="flex items-center gap-2">
-              <span class="font-medium text-white">{u.username}</span>
-              <span class="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-slate-300">{u.role}</span>
+          <div class="flex items-center justify-between gap-2 py-2.5">
+            <div class="flex min-w-0 flex-1 items-center gap-2">
+              <span class="truncate font-medium text-white">{u.username}</span>
+              <span class="shrink-0 rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-slate-300">{u.role}</span>
               {#if u.totp_enabled}
-                <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">2FA</span>
+                <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">2FA</span>
               {/if}
             </div>
             {#if u.id !== user.id}
-              <button onclick={() => handleDeleteUser(u)} class="rounded p-1 text-slate-500 hover:text-rose-400">
+              <button onclick={() => handleDeleteUser(u)} class="shrink-0 rounded p-1 text-slate-500 hover:text-rose-400">
                 <Trash2 class="h-4 w-4" />
               </button>
             {/if}
@@ -1193,12 +1193,12 @@
       {:else}
         <div class="divide-y divide-slate-800/70 text-xs">
           {#each backups as b}
-            <div class="flex items-center justify-between py-2">
-              <div>
-                <span class="font-mono text-slate-200">{b.name}</span>
-                <span class="ml-2 text-slate-500">{formatBytes(b.size_bytes)}</span>
+            <div class="flex items-center justify-between gap-3 py-2">
+              <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                <span class="break-all font-mono text-slate-200">{b.name}</span>
+                <span class="shrink-0 text-slate-500">{formatBytes(b.size_bytes)}</span>
               </div>
-              <a href="/api/v1/system/backups/{b.name}/download" class="text-emerald-400 hover:underline">Download</a>
+              <a href="/api/v1/system/backups/{b.name}/download" class="shrink-0 text-emerald-400 hover:underline">Download</a>
             </div>
           {/each}
         </div>

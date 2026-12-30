@@ -85,7 +85,7 @@
   });
 </script>
 
-<div class="relative w-full" style="height: {height};">
+<div class="relative min-w-0 w-full overflow-hidden" style="height: {height};">
   {#if !ready}
     <div class="h-full w-full animate-pulse rounded-xl bg-slate-800/40"></div>
   {/if}

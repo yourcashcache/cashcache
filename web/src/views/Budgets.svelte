@@ -278,28 +278,28 @@
   {:else if data}
     <!-- KPI Summary Strip -->
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="col-span-2 min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4 sm:col-span-1">
         <div class="text-xs text-slate-400">Planned Income</div>
-        <div class="mt-1 text-lg font-semibold text-emerald-400 tabular-nums">{formatMoney(data.planned_income_cents)}</div>
-        <div class="text-[11px] text-slate-500">Actual: {formatMoney(data.actual_income_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-emerald-400 tabular-nums sm:text-lg">{formatMoney(data.planned_income_cents)}</div>
+        <div class="truncate text-[11px] text-slate-500">Actual: {formatMoney(data.actual_income_cents)}</div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Budgeted</div>
-        <div class="mt-1 text-lg font-semibold text-white tabular-nums">{formatMoney(data.total_budgeted_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-white tabular-nums sm:text-lg">{formatMoney(data.total_budgeted_cents)}</div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Rollover In</div>
-        <div class="mt-1 text-lg font-semibold tabular-nums {data.total_rollover_in_cents >= 0 ? 'text-sky-300' : 'text-rose-300'}">
+        <div class="mt-1 truncate text-base font-semibold tabular-nums sm:text-lg {data.total_rollover_in_cents >= 0 ? 'text-sky-300' : 'text-rose-300'}">
           {formatMoney(data.total_rollover_in_cents)}
         </div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Spent</div>
-        <div class="mt-1 text-lg font-semibold text-rose-300 tabular-nums">{formatMoney(data.total_spent_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-rose-300 tabular-nums sm:text-lg">{formatMoney(data.total_spent_cents)}</div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Remaining</div>
-        <div class="mt-1 text-lg font-semibold tabular-nums {data.total_available_cents >= 0 ? 'text-emerald-300' : 'text-rose-400'}">
+        <div class="mt-1 truncate text-base font-semibold tabular-nums sm:text-lg {data.total_available_cents >= 0 ? 'text-emerald-300' : 'text-rose-400'}">
           {formatMoney(data.total_available_cents)}
         </div>
       </div>
@@ -308,10 +308,10 @@
     {#if data.uncategorized_spent_cents > 0}
       <button
         onclick={() => onFilterTransactions('uncategorized', month, 'Uncategorized')}
-        class="flex w-full items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-left text-xs text-amber-200 hover:bg-amber-500/15"
+        class="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-left text-xs text-amber-200 hover:bg-amber-500/15"
       >
-        <span>Uncategorized spending this month: <strong>{formatMoney(data.uncategorized_spent_cents)}</strong></span>
-        <span class="underline">Categorize →</span>
+        <span class="min-w-0">Uncategorized spending this month: <strong>{formatMoney(data.uncategorized_spent_cents)}</strong></span>
+        <span class="shrink-0 whitespace-nowrap underline">Categorize →</span>
       </button>
     {/if}
 
@@ -325,10 +325,10 @@
             class="flex w-full flex-wrap items-center justify-between gap-2 px-5 py-3 text-left transition hover:bg-slate-800/30 {collapsedGroups[grp.id] ? 'rounded-2xl' : 'border-b border-slate-800 rounded-t-2xl'}"
             aria-expanded={!collapsedGroups[grp.id]}
           >
-            <h3 class="flex items-center gap-2 text-sm font-semibold text-white">
-              <ChevronDown class="h-4 w-4 text-slate-400 transition-transform duration-150 {collapsedGroups[grp.id] ? '-rotate-90' : ''}" />
-              <span>{grp.name}</span>
-              <span class="text-[11px] font-normal uppercase text-slate-500">{grp.kind}</span>
+            <h3 class="flex min-w-0 items-center gap-2 text-sm font-semibold text-white">
+              <ChevronDown class="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 {collapsedGroups[grp.id] ? '-rotate-90' : ''}" />
+              <span class="truncate">{grp.name}</span>
+              <span class="shrink-0 text-[11px] font-normal uppercase text-slate-500">{grp.kind}</span>
             </h3>
             <div class="text-xs text-slate-400 tabular-nums">
               Budgeted {formatMoney(grp.budgeted_cents)} · {grp.kind === 'income' ? 'Received' : 'Spent'} {formatMoney(grp.spent_cents)} ·
@@ -529,9 +529,9 @@
 {#if rolloverModal}
   <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
     <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Rollover: {rolloverModal.category.name}</h3>
-        <button onclick={() => (rolloverModal = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <h3 class="min-w-0 truncate text-lg font-semibold text-white">Rollover: {rolloverModal.category.name}</h3>
+        <button onclick={() => (rolloverModal = null)} class="shrink-0 text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
       </div>
       <div class="space-y-4 text-sm">
         <label class="flex items-center gap-2 text-slate-200">

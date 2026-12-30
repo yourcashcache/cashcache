@@ -202,19 +202,19 @@
         <div class="divide-y divide-slate-800/80">
           {#each rules as rule}
             <div class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">P{rule.priority}</span>
-                  <span class="font-medium {rule.is_enabled ? 'text-white' : 'text-slate-500 line-through'}">{rule.name}</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">P{rule.priority}</span>
+                  <span class="break-words font-medium {rule.is_enabled ? 'text-white' : 'text-slate-500 line-through'}">{rule.name}</span>
                 </div>
                 <div class="mt-1 text-xs text-slate-400">
                   If
                   {#each rule.conditions.criteria as c}
-                    <code class="mr-1 rounded bg-slate-950 px-1.5 py-0.5 text-slate-300">{c.field} {c.op} "{c.value}"</code>
+                    <code class="mr-1 inline-block max-w-full break-all rounded bg-slate-950 px-1.5 py-0.5 text-slate-300">{c.field} {c.op} "{c.value}"</code>
                   {/each}
                 </div>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex shrink-0 items-center gap-2">
                 <button onclick={() => toggleRule(rule)} class="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300">
                   {rule.is_enabled ? 'Disable' : 'Enable'}
                 </button>
@@ -246,16 +246,16 @@
           bind:value={newTagName}
           aria-label="New tag name"
           placeholder="vacation-2026"
-          class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+          class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
         />
         <input
           type="color"
           bind:value={newTagColor}
           aria-label="Tag color"
           title="Tag color"
-          class="h-8 w-8 rounded border border-slate-700 bg-slate-950"
+          class="h-8 w-8 shrink-0 rounded border border-slate-700 bg-slate-950"
         />
-        <button type="submit" class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Add</button>
+        <button type="submit" class="shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Add</button>
       </form>
 
       {#if tags.length === 0}
@@ -364,12 +364,12 @@
       </p>
       <div class="max-h-64 space-y-1.5 overflow-y-auto text-xs">
         {#each previewResult.matches as m}
-          <div class="flex items-center justify-between rounded bg-slate-950 px-3 py-2">
-            <div>
-              <div class="font-medium text-slate-100">{m.display_name}</div>
+          <div class="flex items-center justify-between gap-3 rounded bg-slate-950 px-3 py-2">
+            <div class="min-w-0 flex-1">
+              <div class="truncate font-medium text-slate-100">{m.display_name}</div>
               <div class="text-slate-500">{m.date}</div>
             </div>
-            <div class="tabular-nums text-slate-200">{formatMoney(m.amount_cents)}</div>
+            <div class="shrink-0 whitespace-nowrap tabular-nums text-slate-200">{formatMoney(m.amount_cents)}</div>
           </div>
         {/each}
       </div>

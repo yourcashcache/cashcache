@@ -266,11 +266,11 @@
         onclick={() => onNavigate('connections')}
         class="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-left text-sm text-amber-200 hover:bg-amber-500/15"
       >
-        <span class="inline-flex items-center gap-2">
-          <AlertTriangle class="h-4 w-4 text-amber-400" />
-          {data.unhealthy_connections} bank connection{data.unhealthy_connections === 1 ? '' : 's'} need attention
+        <span class="inline-flex min-w-0 items-center gap-2">
+          <AlertTriangle class="h-4 w-4 shrink-0 text-amber-400" />
+          <span class="min-w-0">{data.unhealthy_connections} bank connection{data.unhealthy_connections === 1 ? '' : 's'} need attention</span>
         </span>
-        <span class="text-xs font-medium underline">Review →</span>
+        <span class="shrink-0 whitespace-nowrap text-xs font-medium underline">Review →</span>
       </button>
     {/if}
     {#if visibleAlerts.length > 0}
@@ -388,11 +388,11 @@
     <div class="grid gap-6 lg:grid-cols-2">
       <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold text-white">Monthly Cash Flow ({data.month})</h3>
             {#if savingsRatePct !== null && !ui.privacyMask}
               <span
-                class="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums {savingsRatePct >= 0
+                class="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums {savingsRatePct >= 0
                   ? 'bg-emerald-500/15 text-emerald-300'
                   : 'bg-rose-500/15 text-rose-300'}"
               >
@@ -620,21 +620,21 @@
 
           <!-- Tablet / Desktop Table -->
           <div class="hidden overflow-x-auto sm:block">
-            <table class="w-full min-w-[560px] text-left text-sm">
+            <table class="w-full min-w-[520px] text-left text-sm">
               <thead class="border-b border-slate-800 text-xs text-slate-400">
                 <tr>
-                  <th class="pr-4 pb-2 font-medium whitespace-nowrap">Date</th>
-                  <th class="px-4 pb-2 font-medium whitespace-nowrap">Description</th>
-                  <th class="px-4 pb-2 font-medium whitespace-nowrap">Category</th>
-                  <th class="pb-2 pl-4 text-right font-medium whitespace-nowrap">Amount</th>
+                  <th class="pr-3 pb-2 font-medium whitespace-nowrap">Date</th>
+                  <th class="px-3 pb-2 font-medium whitespace-nowrap">Description</th>
+                  <th class="px-3 pb-2 font-medium whitespace-nowrap">Category</th>
+                  <th class="pb-2 pl-3 text-right font-medium whitespace-nowrap">Amount</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/70">
                 {#each data.recent_transactions as txn}
                   <tr class="transition hover:bg-slate-800/40">
-                    <td class="py-2.5 pr-4 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
-                    <td class="px-4 py-2.5">
-                      <div class="max-w-[240px] xl:max-w-[300px]">
+                    <td class="py-2.5 pr-3 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
+                    <td class="px-3 py-2.5">
+                      <div class="max-w-[180px] xl:max-w-[200px] 2xl:max-w-[280px]">
                         <button
                           type="button"
                           onclick={() => openCategorize(txn)}
@@ -646,7 +646,7 @@
                         </button>
                       </div>
                     </td>
-                    <td class="px-4 py-2.5 text-xs whitespace-nowrap">
+                    <td class="px-3 py-2.5 text-xs whitespace-nowrap">
                       <button
                         type="button"
                         onclick={() => openCategorize(txn)}
@@ -654,18 +654,18 @@
                         title="Change category"
                       >
                         {#if txn.category_name}
-                          <span class="rounded-full bg-slate-800 px-2 py-0.5 whitespace-nowrap text-slate-200 hover:bg-slate-700">
+                          <span class="inline-block max-w-[125px] truncate rounded-full bg-slate-800 px-2 py-0.5 align-middle text-slate-200 hover:bg-slate-700">
                             {txn.category_name}
                           </span>
                         {:else}
-                          <span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-300 hover:bg-amber-500/20">
+                          <span class="inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 align-middle text-amber-300 hover:bg-amber-500/20">
                             Uncategorized
                           </span>
                         {/if}
                       </button>
                     </td>
                     <td
-                      class="py-2.5 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
+                      class="py-2.5 pl-3 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
                         ? 'text-emerald-400'
                         : 'text-slate-100'}"
                     >

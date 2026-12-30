@@ -134,7 +134,7 @@
           nodeGap: 14,
           emphasis: { focus: 'adjacency' },
           lineStyle: { color: 'source', curveness: 0.48, opacity: 0.4 },
-          label: { color: ct.tooltipText, fontSize: 11 },
+          label: { color: ct.tooltipText, fontSize: 11, width: 108, overflow: 'truncate' },
           data: (sk?.nodes ?? []).map((n) => ({
             name: n.name,
             itemStyle: { color: n.color || '#64748b', borderColor: 'transparent' }
@@ -378,21 +378,25 @@
         </button>
       </div>
       {#if customMode}
-        <div class="flex flex-wrap items-center gap-1.5">
-          <label for="rep-start" class="text-[11px] font-medium text-slate-400">From</label>
-          <input
-            id="rep-start"
-            type="date"
-            bind:value={customStart}
-            class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
-          />
-          <label for="rep-end" class="text-[11px] font-medium text-slate-400">To</label>
-          <input
-            id="rep-end"
-            type="date"
-            bind:value={customEnd}
-            class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
-          />
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex min-w-0 items-center gap-1.5">
+            <label for="rep-start" class="shrink-0 text-[11px] font-medium text-slate-400">From</label>
+            <input
+              id="rep-start"
+              type="date"
+              bind:value={customStart}
+              class="min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+            />
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5">
+            <label for="rep-end" class="shrink-0 text-[11px] font-medium text-slate-400">To</label>
+            <input
+              id="rep-end"
+              type="date"
+              bind:value={customEnd}
+              class="min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+            />
+          </div>
           <button
             onclick={applyCustomRange}
             disabled={loading}
@@ -587,18 +591,22 @@
         {#if analytics.sankey.links.length === 0}
           <p class="py-12 text-center text-sm text-slate-500">No cash flow data in this range.</p>
         {:else}
-          <EChart option={sankeyOption} height="380px" />
+          <div class="overflow-x-auto">
+            <div class="min-w-[520px]">
+              <EChart option={sankeyOption} height="380px" />
+            </div>
+          </div>
         {/if}
       </div>
 
       <!-- Category Spending Trends -->
-      <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold text-white">Category Spending Trends</h3>
           <select
             bind:value={selectedTrendCat}
             aria-label="Filter category trend"
-            class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 sm:w-auto sm:max-w-xs"
           >
             <option value="all">All Top Categories (Stacked)</option>
             {#each analytics.category_trends as ct}
@@ -796,35 +804,35 @@
         </div>
 
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <div class="rounded-xl bg-slate-950/60 p-3.5">
-            <div class="text-[11px] text-slate-400">Emergency Runway</div>
-            <div class="mt-0.5 text-lg font-semibold tabular-nums {analytics.financial_health.emergency_runway_months >= 6 ? 'text-emerald-400' : 'text-amber-300'}">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3.5">
+            <div class="truncate text-[11px] text-slate-400">Emergency Runway</div>
+            <div class="mt-0.5 truncate text-base font-semibold tabular-nums sm:text-lg {analytics.financial_health.emergency_runway_months >= 6 ? 'text-emerald-400' : 'text-amber-300'}">
               {analytics.financial_health.emergency_runway_months.toFixed(1)} mo
             </div>
-            <div class="text-[10px] text-slate-500 tabular-nums">{formatMoney(analytics.financial_health.liquid_cash_cents)} liquid</div>
+            <div class="truncate text-[10px] text-slate-500 tabular-nums">{formatMoney(analytics.financial_health.liquid_cash_cents)} liquid</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3.5">
-            <div class="text-[11px] text-slate-400">Debt-to-Asset</div>
-            <div class="mt-0.5 text-lg font-semibold text-slate-100 tabular-nums">{analytics.financial_health.debt_to_asset_pct.toFixed(1)}%</div>
-            <div class="text-[10px] text-slate-500 tabular-nums">{formatMoney(analytics.financial_health.total_liabilities_cents)} debt</div>
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3.5">
+            <div class="truncate text-[11px] text-slate-400">Debt-to-Asset</div>
+            <div class="mt-0.5 truncate text-base font-semibold text-slate-100 tabular-nums sm:text-lg">{analytics.financial_health.debt_to_asset_pct.toFixed(1)}%</div>
+            <div class="truncate text-[10px] text-slate-500 tabular-nums">{formatMoney(analytics.financial_health.total_liabilities_cents)} debt</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3.5">
-            <div class="text-[11px] text-slate-400">Housing Ratio</div>
-            <div class="mt-0.5 text-lg font-semibold tabular-nums {analytics.financial_health.housing_ratio_pct <= 30 ? 'text-emerald-400' : 'text-amber-300'}">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3.5">
+            <div class="truncate text-[11px] text-slate-400">Housing Ratio</div>
+            <div class="mt-0.5 truncate text-base font-semibold tabular-nums sm:text-lg {analytics.financial_health.housing_ratio_pct <= 30 ? 'text-emerald-400' : 'text-amber-300'}">
               {analytics.financial_health.housing_ratio_pct.toFixed(1)}%
             </div>
-            <div class="text-[10px] text-slate-500">of gross period income</div>
+            <div class="truncate text-[10px] text-slate-500">of gross period income</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3.5">
-            <div class="text-[11px] text-slate-400">FIRE Target</div>
-            <div class="mt-0.5 text-lg font-semibold text-sky-300 tabular-nums">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3.5">
+            <div class="truncate text-[11px] text-slate-400">FIRE Target</div>
+            <div class="mt-0.5 truncate text-base font-semibold text-sky-300 tabular-nums sm:text-lg">
               {customFireCalc ? formatMoney(customFireCalc.target) : '—'}
             </div>
-            <div class="text-[10px] text-slate-500 tabular-nums">{customFireCalc ? `${customFireCalc.pct}% reached` : 'Based on avg spend'}</div>
+            <div class="truncate text-[10px] text-slate-500 tabular-nums">{customFireCalc ? `${customFireCalc.pct}% reached` : 'Based on avg spend'}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3.5">
-            <div class="text-[11px] text-slate-400">Est. Years to FIRE</div>
-            <div class="mt-0.5 text-lg font-semibold text-emerald-400 tabular-nums">
+          <div class="col-span-2 min-w-0 rounded-xl bg-slate-950/60 p-3.5 lg:col-span-1">
+            <div class="truncate text-[11px] text-slate-400">Est. Years to FIRE</div>
+            <div class="mt-0.5 truncate text-base font-semibold text-emerald-400 tabular-nums sm:text-lg">
               {#if customFireCalc?.years === 0}
                 Reached!
               {:else if customFireCalc?.years != null}
@@ -833,7 +841,7 @@
                 —
               {/if}
             </div>
-            <div class="text-[10px] text-slate-500">Real return {fireReturnPct}%</div>
+            <div class="truncate text-[10px] text-slate-500">Real return {fireReturnPct}%</div>
           </div>
         </div>
         {#if customFireCalc && customFireCalc.target > 0}
@@ -850,7 +858,11 @@
           {#if analytics.daily_spending.length === 0}
             <p class="py-12 text-center text-xs text-slate-500">No posted expenses in this range.</p>
           {:else}
-            <EChart option={heatmapOption} height="220px" />
+            <div class="overflow-x-auto">
+              <div class="min-w-[560px]">
+                <EChart option={heatmapOption} height="220px" />
+              </div>
+            </div>
           {/if}
         </div>
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">

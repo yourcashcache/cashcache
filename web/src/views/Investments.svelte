@@ -646,27 +646,27 @@
       <!-- Concentration & Risk Diagnostics -->
       <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
         <h3 class="mb-3 text-sm font-semibold text-white">Concentration &amp; Risk Diagnostics</h3>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <div class="rounded-xl bg-slate-950/60 p-3">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Top Holding</div>
             <div class="mt-0.5 text-base font-semibold text-white tabular-nums">{data.analytics.concentration.top_holding_pct.toFixed(1)}%</div>
             <div class="truncate text-[10px] text-slate-500">{data.analytics.concentration.top_holding_label || '—'}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Top 3 Weight</div>
             <div class="mt-0.5 text-base font-semibold text-white tabular-nums">{data.analytics.concentration.top3_weight_pct.toFixed(1)}%</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Top 5 Weight</div>
             <div class="mt-0.5 text-base font-semibold text-white tabular-nums">{data.analytics.concentration.top5_weight_pct.toFixed(1)}%</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Single-Stock</div>
             <div class="mt-0.5 text-base font-semibold tabular-nums {data.analytics.concentration.single_stock_weight_pct >= 10 ? 'text-amber-300' : 'text-emerald-400'}">
               {data.analytics.concentration.single_stock_weight_pct.toFixed(1)}%
             </div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Cash Drag</div>
             <div class="mt-0.5 text-base font-semibold text-sky-300 tabular-nums">{data.analytics.concentration.cash_drag_pct.toFixed(1)}%</div>
             <div class="truncate text-[10px] text-slate-500 tabular-nums">{formatMoney(data.analytics.concentration.cash_drag_cents)}</div>
@@ -687,30 +687,30 @@
       <!-- 12-Month Portfolio Flows -->
       <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
         <h3 class="mb-3 text-sm font-semibold text-white">Trailing 12M Cash Flows &amp; Equity Grants</h3>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div class="rounded-xl bg-slate-950/60 p-3">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Buys</div>
-            <div class="mt-0.5 text-sm font-semibold text-emerald-400 tabular-nums">{formatMoney(data.analytics.trailing_12m_buys_cents)}</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-emerald-400 tabular-nums">{formatMoney(data.analytics.trailing_12m_buys_cents)}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Sells</div>
-            <div class="mt-0.5 text-sm font-semibold text-rose-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_sells_cents)}</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-rose-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_sells_cents)}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Net Flows</div>
-            <div class="mt-0.5 text-sm font-semibold text-white tabular-nums">{formatMoney(data.analytics.trailing_12m_net_flows_cents)}</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-white tabular-nums">{formatMoney(data.analytics.trailing_12m_net_flows_cents)}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Cap Gain Dist.</div>
-            <div class="mt-0.5 text-sm font-semibold text-sky-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_cap_gains_dist_cents)}</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-sky-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_cap_gains_dist_cents)}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">Fees</div>
-            <div class="mt-0.5 text-sm font-semibold text-slate-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_fees_cents)}</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-slate-300 tabular-nums">{formatMoney(data.analytics.trailing_12m_fees_cents)}</div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 p-3">
+          <div class="min-w-0 rounded-xl bg-slate-950/60 p-3">
             <div class="text-[11px] text-slate-400">RSU Vested</div>
-            <div class="mt-0.5 text-sm font-semibold text-indigo-300 tabular-nums">{formatShares(data.analytics.trailing_12m_rsu_shares_micros)} sh</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-indigo-300 tabular-nums">{formatShares(data.analytics.trailing_12m_rsu_shares_micros)} sh</div>
           </div>
         </div>
       </div>
@@ -943,19 +943,19 @@
       {/if}
 
       <!-- Holdings Table with Cost Basis Source & Override -->
-      <div class="rounded-2xl border border-slate-800 bg-slate-900/80">
+      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80">
         <div class="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3">
           <div class="flex items-center gap-2">
             <h3 class="text-sm font-semibold text-white">Holdings</h3>
             <span class="text-xs text-slate-500">{filteredHoldings.length} position{filteredHoldings.length === 1 ? '' : 's'}</span>
           </div>
           {#if data.holdings.length > 0}
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
               {#if holdingAccounts.length > 1}
                 <select
                   bind:value={holdingAccountFilter}
                   aria-label="Filter holdings by account"
-                  class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                  class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 sm:w-auto sm:max-w-[220px]"
                 >
                   <option value="">All Accounts</option>
                   {#each holdingAccounts as ha}
@@ -966,7 +966,7 @@
               <select
                 bind:value={holdingSort}
                 aria-label="Sort holdings"
-                class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 sm:w-auto"
               >
                 <option value="value_desc">Sort: Value ↓</option>
                 <option value="weight_desc">Sort: Weight ↓</option>
@@ -1299,7 +1299,7 @@
           class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
         />
       </div>
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         {#if cbHolding.cost_basis_source === 'manual_override'}
           <button
             type="button"
@@ -1338,7 +1338,7 @@
       <form onsubmit={handleAddHolding} class="space-y-3">
         <div>
           <label for="h-acc" class="mb-1 block text-xs text-slate-300">Account</label>
-          <select id="h-acc" required bind:value={hAccID} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+          <select id="h-acc" required bind:value={hAccID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
             {#each (invAccounts.length > 0 ? invAccounts : accounts) as a}
               <option value={a.id}>{a.name}</option>
             {/each}
@@ -1354,10 +1354,10 @@
             <input id="h-name" required bind:value={hName} placeholder="Vanguard Total Stock Market" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="h-class" class="mb-1 block text-xs text-slate-300">Asset Class</label>
-            <select id="h-class" bind:value={hAssetClass} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="h-class" bind:value={hAssetClass} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="us_equity">US Equity</option>
               <option value="intl_equity">Intl Equity</option>
               <option value="fixed_income">Fixed Income</option>
@@ -1365,9 +1365,9 @@
               <option value="alternatives">Alternatives</option>
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="h-type" class="mb-1 block text-xs text-slate-300">Type</label>
-            <select id="h-type" bind:value={hSecType} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="h-type" bind:value={hSecType} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="etf">ETF</option>
               <option value="mutual_fund">Mutual Fund</option>
               <option value="equity">Stock</option>
@@ -1377,18 +1377,18 @@
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
-          <div>
+        <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+          <div class="min-w-0">
             <label for="h-sh" class="mb-1 block text-xs text-slate-300">Shares</label>
-            <input id="h-sh" required bind:value={hShares} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <input id="h-sh" required bind:value={hShares} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="h-mv" class="mb-1 block text-xs text-slate-300">Market Value ($)</label>
-            <input id="h-mv" required bind:value={hValue} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <input id="h-mv" required bind:value={hValue} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="h-cb" class="mb-1 block text-xs text-slate-300">Cost Basis ($)</label>
-            <input id="h-cb" bind:value={hCost} placeholder="Optional" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <input id="h-cb" bind:value={hCost} placeholder="Optional" class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
@@ -1402,7 +1402,7 @@
 
 {#if showAddTxn}
   <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+    <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
       <div class="mb-4 flex items-center justify-between">
         <h3 class="text-lg font-semibold text-white">Log Investment Activity</h3>
         <button onclick={() => (showAddTxn = false)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
@@ -1410,20 +1410,20 @@
       <form onsubmit={handleAddTxn} class="space-y-3">
         <div>
           <label for="it-acc" class="mb-1 block text-xs text-slate-300">Account</label>
-          <select id="it-acc" required bind:value={tAccID} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+          <select id="it-acc" required bind:value={tAccID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
             {#each (invAccounts.length > 0 ? invAccounts : accounts) as a}
               <option value={a.id}>{a.name}</option>
             {/each}
           </select>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="it-date" class="mb-1 block text-xs text-slate-300">Date</label>
-            <input id="it-date" type="date" required bind:value={tDate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+            <input id="it-date" type="date" required bind:value={tDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="it-sub" class="mb-1 block text-xs text-slate-300">Type</label>
-            <select id="it-sub" bind:value={tSubtype} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="it-sub" bind:value={tSubtype} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="dividend">Dividend</option>
               <option value="interest">Interest</option>
               <option value="buy">Buy</option>

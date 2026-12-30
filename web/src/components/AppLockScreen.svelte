@@ -55,7 +55,7 @@
   }
 </script>
 
-<div class="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950 px-4 py-12">
+<div class="fixed inset-0 z-[100] flex items-center justify-center overflow-x-hidden overflow-y-auto bg-slate-950 px-4 py-12">
   <div class="pointer-events-none absolute -top-24 left-1/2 h-80 w-[34rem] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-3xl"></div>
 
   <div class="relative w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/95 p-7 text-center shadow-2xl">
@@ -64,11 +64,11 @@
     </div>
 
     <h1 class="text-xl font-semibold tracking-tight text-white">Money is Locked</h1>
-    <div class="mt-2 inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-950/70 px-3 py-1">
-      <span class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-semibold text-emerald-300">
+    <div class="mt-2 inline-flex max-w-full items-center gap-2 rounded-full border border-slate-800 bg-slate-950/70 px-3 py-1">
+      <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-semibold text-emerald-300">
         {userInitial}
       </span>
-      <span class="text-xs font-medium text-slate-300">{user.username}</span>
+      <span class="truncate text-xs font-medium text-slate-300">{user.username}</span>
     </div>
 
     {#if error}

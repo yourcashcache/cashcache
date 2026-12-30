@@ -438,8 +438,8 @@
                   </div>
                 </div>
 
-                <div class="flex shrink-0 items-center gap-2 sm:gap-2.5">
-                  <div class="text-right">
+                <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end sm:gap-2.5">
+                  <div class="text-left sm:text-right">
                     <div class="text-base font-semibold text-white tabular-nums">
                       {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
                     </div>
@@ -449,6 +449,7 @@
                       </div>
                     {/if}
                   </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
                   {#if acc.property_address && rentcastConfigured}
                     <button
                       onclick={() => handleRefreshValuation(acc)}
@@ -482,6 +483,7 @@
                   >
                     <Trash2 class="h-4 w-4" />
                   </button>
+                  </div>
                 </div>
               </div>
             {/each}
@@ -513,13 +515,13 @@
             class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="acc-type" class="mb-1 block text-xs text-slate-300">Type</label>
             <select
               id="acc-type"
               bind:value={addType}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               <option value="depository">Cash / Banking</option>
               <option value="credit">Credit Card</option>
@@ -529,38 +531,38 @@
               <option value="liability">Other Liability</option>
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="acc-subtype" class="mb-1 block text-xs text-slate-300">Subtype</label>
             <input
               id="acc-subtype"
               bind:value={addSubtype}
               placeholder="checking, real_estate, 401k..."
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="acc-inst-name" class="mb-1 block text-xs text-slate-300">Institution (optional)</label>
             <input
               id="acc-inst-name"
               bind:value={addInstName}
               placeholder="Ally Bank"
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="acc-inst-dom" class="mb-1 block text-xs text-slate-300">Icon Domain (optional)</label>
             <input
               id="acc-inst-dom"
               bind:value={addInstDomain}
               placeholder="ally.com"
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
-          <div>
+          <div class="min-w-0">
             <label for="acc-bal" class="mb-1 block text-xs text-slate-300">
               {addOwnershipNum < 100 ? 'Full (100%) Value ($)' : 'Current Balance ($)'}
             </label>
@@ -568,10 +570,10 @@
               id="acc-bal"
               required
               bind:value={addBalance}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
             />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="acc-own" class="mb-1 block text-xs text-slate-300">Ownership (%)</label>
             <input
               id="acc-own"
@@ -581,7 +583,7 @@
               step="0.01"
               required
               bind:value={addOwnership}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
             />
           </div>
         </div>
@@ -645,7 +647,7 @@
             />
           </div>
         {/if}
-        <div class="flex gap-5 text-xs text-slate-300">
+        <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
           <label class="flex items-center gap-2">
             <input type="checkbox" bind:checked={addIncNW} /> Include in Net Worth
           </label>
@@ -751,13 +753,13 @@
             class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="edit-type" class="mb-1 block text-xs text-slate-300">Type</label>
             <select
               id="edit-type"
               bind:value={editType}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               <option value="depository">Cash / Banking</option>
               <option value="credit">Credit Card</option>
@@ -767,33 +769,33 @@
               <option value="liability">Other Liability</option>
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="edit-sub" class="mb-1 block text-xs text-slate-300">Subtype</label>
             <input
               id="edit-sub"
               bind:value={editSubtype}
               placeholder="credit_card, checking, mortgage..."
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="edit-inst-name" class="mb-1 block text-xs text-slate-300">Institution (optional)</label>
             <input
               id="edit-inst-name"
               bind:value={editInstName}
               placeholder="Ally Bank"
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="edit-inst-dom" class="mb-1 block text-xs text-slate-300">Icon Domain (optional)</label>
             <input
               id="edit-inst-dom"
               bind:value={editInstDomain}
               placeholder="ally.com"
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
         </div>
@@ -877,7 +879,7 @@
             {/if}
           </div>
         {/if}
-        <div class="flex gap-5 text-xs text-slate-300">
+        <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
           <label class="flex items-center gap-2">
             <input type="checkbox" bind:checked={editIncNW} /> Include in Net Worth
           </label>

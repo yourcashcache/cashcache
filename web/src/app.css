@@ -7,6 +7,11 @@
     max-width: 100%;
   }
 
+  select {
+    max-width: 100%;
+    min-width: 0;
+  }
+
   html.dark {
     color-scheme: dark;
   }
@@ -103,6 +108,7 @@
 }
 
 .modal-scrim > div {
+  min-width: 0;
   max-height: 88dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -126,7 +132,11 @@ html.light .pace-marker {
   }
 
   .modal-scrim.items-end > div {
+    max-width: 100%;
+    overflow-x: hidden;
     border-radius: 1.5rem 1.5rem 0 0;
+    border-left-width: 0;
+    border-right-width: 0;
     border-bottom-width: 0;
     padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
   }

@@ -150,8 +150,8 @@
           />
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
-          <div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="qa-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
             <input
               id="qa-amt"
@@ -160,17 +160,17 @@
               inputmode="decimal"
               placeholder="0.00"
               bind:value={amount}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-emerald-500"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-emerald-500"
             />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="qa-date" class="mb-1 block text-xs text-slate-300">Date</label>
             <input
               id="qa-date"
               required
               type="date"
               bind:value={date}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
         </div>
@@ -181,7 +181,7 @@
             id="qa-account"
             required
             bind:value={accountID}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           >
             {#if accounts.length === 0}
               <option value="">No accounts yet</option>
@@ -197,7 +197,7 @@
           <select
             id="qa-category"
             bind:value={categoryID}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           >
             <option value="">Uncategorized</option>
             {#each allCategories as item}

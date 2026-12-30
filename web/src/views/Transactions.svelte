@@ -836,7 +836,7 @@
         bind:value={sortBy}
         onchange={() => loadTxns(false)}
         aria-label="Sort transactions"
-        class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-200"
+        class="min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-200"
       >
         <option value="date_desc">Sort: Newest</option>
         <option value="date_asc">Sort: Oldest</option>
@@ -876,13 +876,13 @@
 
     {#if showFilters}
       <div class="grid grid-cols-1 items-end gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-account" class="mb-1 block text-[11px] font-medium text-slate-400">Account</label>
           <select
             id="txn-f-account"
             bind:value={filterAccount}
             onchange={() => loadTxns(false)}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
             <option value="">All Accounts</option>
             {#each accounts as acc}
@@ -890,13 +890,13 @@
             {/each}
           </select>
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-category" class="mb-1 block text-[11px] font-medium text-slate-400">Category</label>
           <select
             id="txn-f-category"
             bind:value={filterCategory}
             onchange={() => loadTxns(false)}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
             <option value="">All Categories</option>
             <option value="uncategorized">Uncategorized</option>
@@ -905,13 +905,13 @@
             {/each}
           </select>
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-tag" class="mb-1 block text-[11px] font-medium text-slate-400">Tag</label>
           <select
             id="txn-f-tag"
             bind:value={filterTag}
             onchange={() => loadTxns(false)}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
             <option value="">All Tags</option>
             {#each tags as tg}
@@ -919,13 +919,13 @@
             {/each}
           </select>
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-type" class="mb-1 block text-[11px] font-medium text-slate-400">Type</label>
           <select
             id="txn-f-type"
             bind:value={filterType}
             onchange={() => loadTxns(false)}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
             <option value="">All Types</option>
             <option value="expense">Expenses</option>
@@ -933,27 +933,27 @@
             <option value="transfer">Transfers</option>
           </select>
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-start" class="mb-1 block text-[11px] font-medium text-slate-400">Start Date</label>
           <input
             id="txn-f-start"
             type="date"
             bind:value={filterStart}
             onchange={() => loadTxns(false)}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           />
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-end" class="mb-1 block text-[11px] font-medium text-slate-400">End Date</label>
           <input
             id="txn-f-end"
             type="date"
             bind:value={filterEnd}
             onchange={() => loadTxns(false)}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           />
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-min" class="mb-1 block text-[11px] font-medium text-slate-400">Min Amount ($)</label>
           <input
             id="txn-f-min"
@@ -963,10 +963,10 @@
             bind:value={filterMinAmt}
             onchange={() => loadTxns(false)}
             placeholder="0"
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
           />
         </div>
-        <div>
+        <div class="min-w-0">
           <label for="txn-f-max" class="mb-1 block text-[11px] font-medium text-slate-400">Max Amount ($)</label>
           <div class="flex gap-2">
             <input
@@ -977,7 +977,7 @@
               bind:value={filterMaxAmt}
               onchange={() => loadTxns(false)}
               placeholder="Any"
-              class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
+              class="min-w-0 max-w-full flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
             />
             {#if activeFilterCount > 0}
               <button
@@ -996,7 +996,7 @@
 
   {#if lastCatAction}
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs text-sky-200">
-      <span>
+      <span class="min-w-0 break-words">
         Updated <strong>{lastCatAction.txn.display_name}</strong> → <strong>{lastCatAction.categoryName}</strong>
       </span>
       <div class="flex flex-wrap items-center gap-2">
@@ -1019,7 +1019,7 @@
       <select
         bind:value={bulkCategoryID}
         aria-label="Bulk set category"
-        class="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+        class="min-w-0 max-w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 sm:max-w-[220px]"
       >
         <option value="">Set Category...</option>
         {#each allCategories as item}
@@ -1032,7 +1032,7 @@
       <select
         bind:value={bulkTagID}
         aria-label="Bulk add tag"
-        class="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+        class="min-w-0 max-w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 sm:max-w-[220px]"
       >
         <option value="">Add Tag...</option>
         {#each tags as tg}
@@ -1066,7 +1066,7 @@
       <div>
         {#if isDateSorted}
           {#each groupedTransactions as group (group.date)}
-            <div class="sticky top-[calc(3.25rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur">
+            <div class="sticky top-[calc(3.5625rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur first:rounded-t-2xl md:top-0">
               <span class="text-slate-300">{group.heading} <span class="font-normal text-slate-500">· {group.date}</span></span>
               <span class="tabular-nums {group.netCents >= 0 ? 'text-emerald-400' : 'text-slate-400'}">
                 {group.netCents > 0 ? '+' : ''}{formatMoney(group.netCents)}
@@ -1228,29 +1228,29 @@
       {:else}
       <!-- Laptop / Desktop Table -->
       <div class="overflow-x-auto">
-        <table class="w-full min-w-[860px] text-left text-sm">
+        <table class="w-full min-w-[680px] text-left text-sm xl:min-w-[820px]">
           <thead class="border-b border-slate-800 text-xs text-slate-400">
             <tr>
-              <th class="w-10 py-3 pr-2 pl-5">
+              <th class="w-9 py-3 pr-1.5 pl-4">
                 <input type="checkbox" checked={allSelected} onchange={toggleSelectAll} aria-label="Select all transactions" />
               </th>
-              <th class="px-4 py-3 font-medium whitespace-nowrap">Date</th>
-              <th class="px-4 py-3 font-medium whitespace-nowrap">Description</th>
-              <th class="hidden px-4 py-3 font-medium whitespace-nowrap xl:table-cell">Account</th>
-              <th class="px-4 py-3 font-medium whitespace-nowrap">Category</th>
-              <th class="px-4 py-3 text-right font-medium whitespace-nowrap">Amount</th>
-              <th class="py-3 pr-5 pl-3"></th>
+              <th class="px-2.5 py-3 font-medium whitespace-nowrap xl:px-3">Date</th>
+              <th class="px-2.5 py-3 font-medium whitespace-nowrap xl:px-3">Description</th>
+              <th class="hidden px-2.5 py-3 font-medium whitespace-nowrap xl:table-cell xl:px-3">Account</th>
+              <th class="px-2.5 py-3 font-medium whitespace-nowrap xl:px-3">Category</th>
+              <th class="px-2.5 py-3 text-right font-medium whitespace-nowrap xl:px-3">Amount</th>
+              <th class="py-3 pr-4 pl-2"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
             {#each transactions as txn (txn.id)}
               <tr class="txn-table-row hover:bg-slate-800/30 {selectedIDs.includes(txn.id) ? 'bg-emerald-500/5' : ''}">
-                <td class="w-10 py-2.5 pr-2 pl-5">
+                <td class="w-9 py-2.5 pr-1.5 pl-4">
                   <input type="checkbox" checked={selectedIDs.includes(txn.id)} onchange={() => toggleSelect(txn.id)} aria-label="Select {txn.display_name}" />
                 </td>
-                <td class="px-4 py-2.5 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
-                <td class="px-4 py-2.5">
-                  <div class="max-w-[240px] xl:max-w-[320px]">
+                <td class="px-2.5 py-2.5 whitespace-nowrap text-xs text-slate-400 xl:px-3">{txn.date}</td>
+                <td class="px-2.5 py-2.5 xl:px-3">
+                  <div class="max-w-[200px] 2xl:max-w-[300px]">
                     <div class="truncate font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
                     <div class="mt-0.5 truncate text-xs text-slate-500 xl:hidden">{txn.account_name}</div>
                     <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -1270,8 +1270,8 @@
                     </div>
                   </div>
                 </td>
-                <td class="hidden px-4 py-2.5 text-xs text-slate-400 xl:table-cell" title={txn.account_name}>
-                  <div class="flex max-w-[180px] items-center gap-1.5">
+                <td class="hidden px-2.5 py-2.5 text-xs text-slate-400 xl:table-cell xl:px-3" title={txn.account_name}>
+                  <div class="flex max-w-[130px] items-center gap-1.5 2xl:max-w-[180px]">
                     <InstitutionIcon
                       iconUrl={accountByID.get(txn.account_id)?.icon_url}
                       institutionName={accountByID.get(txn.account_id)?.institution_name}
@@ -1285,11 +1285,11 @@
                     <span class="truncate">{txn.account_name}</span>
                   </div>
                 </td>
-                <td class="px-4 py-2.5 whitespace-nowrap">
+                <td class="px-2.5 py-2.5 whitespace-nowrap xl:px-3">
                   <button
                     type="button"
                     onclick={() => openCategorize(txn)}
-                    class="inline-flex max-w-[180px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition hover:opacity-90 {txn.category_id
+                    class="inline-flex max-w-[135px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition hover:opacity-90 2xl:max-w-[175px] {txn.category_id
                       ? 'border-slate-700/80 bg-slate-800/70 text-slate-200 hover:bg-slate-800'
                       : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'}"
                     title="Change category"
@@ -1302,13 +1302,13 @@
                   </button>
                 </td>
                 <td
-                  class="px-4 py-2.5 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
+                  class="px-2.5 py-2.5 text-right font-medium whitespace-nowrap tabular-nums xl:px-3 {txn.amount_cents >= 0
                     ? 'text-emerald-400'
                     : 'text-slate-100'}"
                 >
                   {formatMoney(txn.amount_cents, txn.currency)}
                 </td>
-                <td class="py-2.5 pr-5 pl-3 text-right whitespace-nowrap">
+                <td class="py-2.5 pr-4 pl-2 text-right whitespace-nowrap">
                   <button
                     onclick={() => openEdit(txn)}
                     class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
@@ -1379,28 +1379,28 @@
         </button>
       </div>
       <form onsubmit={handleCreate} class="space-y-4">
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="txn-acc" class="mb-1 block text-xs text-slate-300">Account</label>
             <select
               id="txn-acc"
               required
               bind:value={addAccountID}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               {#each accounts as acc}
                 <option value={acc.id}>{acc.name}</option>
               {/each}
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="txn-date" class="mb-1 block text-xs text-slate-300">Date</label>
             <input
               id="txn-date"
               type="date"
               required
               bind:value={addDate}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
         </div>
@@ -1414,22 +1414,22 @@
             class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="txn-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
             <input
               id="txn-amt"
               required
               bind:value={addAmount}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
             />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="txn-type" class="mb-1 block text-xs text-slate-300">Type</label>
             <select
               id="txn-type"
               bind:value={addType}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               <option value="expense">Expense</option>
               <option value="income">Income</option>
@@ -1443,7 +1443,7 @@
           <select
             id="txn-cat"
             bind:value={addCategoryID}
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           >
             <option value="">Uncategorized</option>
             {#each allCategories as item}
@@ -1552,21 +1552,21 @@
         </button>
       </div>
       <form onsubmit={handleCSVImport} class="space-y-4">
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="csv-acc" class="mb-1 block text-xs text-slate-300">Target Account</label>
             <select
               id="csv-acc"
               required
               bind:value={csvAccountID}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               {#each accounts as acc}
                 <option value={acc.id}>{acc.name}</option>
               {/each}
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="csv-file" class="mb-1 block text-xs text-slate-300">CSV File</label>
             <input
               id="csv-file"
@@ -1574,7 +1574,7 @@
               accept=".csv,text/csv"
               required
               onchange={onCSVSelect}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300"
             />
           </div>
         </div>
@@ -1588,18 +1588,18 @@
           </div>
         {/if}
 
-        <div class="grid grid-cols-3 gap-3">
-          <div>
+        <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+          <div class="min-w-0">
             <label for="csv-date" class="mb-1 block text-xs text-slate-300">Date Col #</label>
-            <input id="csv-date" type="number" min="0" bind:value={csvDateCol} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
+            <input id="csv-date" type="number" min="0" bind:value={csvDateCol} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="csv-desc" class="mb-1 block text-xs text-slate-300">Description Col #</label>
-            <input id="csv-desc" type="number" min="0" bind:value={csvDescCol} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
+            <input id="csv-desc" type="number" min="0" bind:value={csvDescCol} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="csv-mode" class="mb-1 block text-xs text-slate-300">Amount Mode</label>
-            <select id="csv-mode" bind:value={csvMode} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-white">
+            <select id="csv-mode" bind:value={csvMode} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-white">
               <option value="single">Single Column</option>
               <option value="split">Debit / Credit</option>
             </select>
@@ -1613,18 +1613,18 @@
           </div>
         {:else}
           <div class="grid grid-cols-2 gap-3">
-            <div>
+            <div class="min-w-0">
               <label for="csv-deb" class="mb-1 block text-xs text-slate-300">Debit Col #</label>
-              <input id="csv-deb" type="number" min="0" bind:value={csvDebitCol} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
+              <input id="csv-deb" type="number" min="0" bind:value={csvDebitCol} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
             </div>
-            <div>
+            <div class="min-w-0">
               <label for="csv-cred" class="mb-1 block text-xs text-slate-300">Credit Col #</label>
-              <input id="csv-cred" type="number" min="0" bind:value={csvCreditCol} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
+              <input id="csv-cred" type="number" min="0" bind:value={csvCreditCol} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" />
             </div>
           </div>
         {/if}
 
-        <div class="flex gap-5 text-xs text-slate-300">
+        <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
           <label class="flex items-center gap-2">
             <input type="checkbox" bind:checked={csvHasHeader} /> First row is header
           </label>
@@ -1655,12 +1655,12 @@
 {#if splitTxn}
   <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
     <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-      <div class="mb-3 flex items-center justify-between">
-        <div>
+      <div class="mb-3 flex items-start justify-between gap-2">
+        <div class="min-w-0 flex-1">
           <h3 class="text-lg font-semibold text-white">Split Transaction</h3>
-          <p class="text-xs text-slate-400">{splitTxn.display_name} · Total: {formatMoney(splitTxn.amount_cents)}</p>
+          <p class="truncate text-xs text-slate-400">{splitTxn.display_name} · Total: {formatMoney(splitTxn.amount_cents)}</p>
         </div>
-        <button onclick={() => (splitTxn = null)} class="text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
+        <button onclick={() => (splitTxn = null)} class="shrink-0 text-slate-400 hover:text-white"><X class="h-5 w-5" /></button>
       </div>
 
       {#if splitError}
@@ -1668,25 +1668,27 @@
       {/if}
 
       <form onsubmit={saveSplits} class="space-y-3">
-        <div class="grid grid-cols-12 gap-2 px-0.5 text-[11px] font-medium text-slate-400">
+        <div class="hidden grid-cols-12 gap-2 px-0.5 text-[11px] font-medium text-slate-400 sm:grid">
           <span class="col-span-5">Category</span>
           <span class="col-span-3">Amount ($)</span>
           <span class="col-span-3">Note</span>
           <span class="col-span-1"></span>
         </div>
         {#each splitRows as row, idx}
-          <div class="grid grid-cols-12 gap-2">
-            <select bind:value={row.category_id} aria-label="Split row {idx + 1} category" class="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white">
+          <div class="grid grid-cols-1 gap-2 rounded-lg border border-slate-800/70 p-2 sm:grid-cols-12 sm:border-0 sm:p-0">
+            <select bind:value={row.category_id} aria-label="Split row {idx + 1} category" class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white sm:col-span-5">
               <option value="">Uncategorized</option>
               {#each allCategories as item}
                 <option value={item.cat.id}>{item.group}: {item.cat.name}</option>
               {/each}
             </select>
-            <input bind:value={row.amount} aria-label="Split row {idx + 1} amount" placeholder="0.00" class="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white tabular-nums" />
-            <input bind:value={row.notes} aria-label="Split row {idx + 1} note" placeholder="Note" class="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white" />
-            <button type="button" aria-label="Remove split row {idx + 1}" onclick={() => (splitRows = splitRows.filter((_, i) => i !== idx))} class="col-span-1 flex items-center justify-center text-slate-500 hover:text-rose-400">
-              <X class="h-4 w-4" />
-            </button>
+            <div class="grid grid-cols-12 gap-2 sm:col-span-7 sm:grid-cols-7">
+              <input bind:value={row.amount} aria-label="Split row {idx + 1} amount" placeholder="0.00" class="col-span-5 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white tabular-nums sm:col-span-3" />
+              <input bind:value={row.notes} aria-label="Split row {idx + 1} note" placeholder="Note" class="col-span-6 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white sm:col-span-3" />
+              <button type="button" aria-label="Remove split row {idx + 1}" onclick={() => (splitRows = splitRows.filter((_, i) => i !== idx))} class="col-span-1 flex items-center justify-center text-slate-500 hover:text-rose-400">
+                <X class="h-4 w-4" />
+              </button>
+            </div>
           </div>
         {/each}
 
@@ -1752,18 +1754,18 @@
           <label for="ed-desc" class="mb-1 block text-xs text-slate-300">Display Name</label>
           <input id="ed-desc" required bind:value={editDesc} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
         </div>
-        <div class="grid grid-cols-3 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <div class="min-w-0">
             <label for="ed-date" class="mb-1 block text-xs text-slate-300">Date</label>
-            <input id="ed-date" type="date" required bind:value={editDate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white" />
+            <input id="ed-date" type="date" required bind:value={editDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="ed-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-            <input id="ed-amt" required bind:value={editAmount} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white tabular-nums" />
+            <input id="ed-amt" required bind:value={editAmount} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white tabular-nums" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="ed-type" class="mb-1 block text-xs text-slate-300">Type</label>
-            <select id="ed-type" bind:value={editType} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-white">
+            <select id="ed-type" bind:value={editType} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-white">
               <option value="expense">Expense</option>
               <option value="income">Income</option>
               <option value="transfer">Transfer</option>

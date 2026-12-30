@@ -332,13 +332,13 @@
   {/if}
 
   {#if projections && projections.net_worth_series.length > 0}
-    <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-semibold text-white">90-Day Projected Balance Curve</h3>
         <select
           bind:value={chartAccountID}
           aria-label="Filter projection chart by account"
-          class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+          class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 sm:w-auto sm:max-w-xs"
         >
           <option value="__net_worth__">Total Net Worth</option>
           {#each projections.accounts as a}
@@ -355,12 +355,12 @@
       {#each projections.accounts as acc}
         <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <div class="flex items-start justify-between gap-2">
-            <div>
-              <div class="font-semibold text-white">{acc.account_name}</div>
+            <div class="min-w-0 flex-1">
+              <div class="truncate font-semibold text-white" title={acc.account_name}>{acc.account_name}</div>
               <div class="text-xs capitalize text-slate-500">{acc.account_type}</div>
             </div>
             {#if acc.lowest_balance_cents < 0}
-              <span class="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+              <span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300">
                 <AlertTriangle class="h-3 w-3" /> Low alert
               </span>
             {/if}
@@ -578,31 +578,31 @@
           <input id="rec-name" required bind:value={name} placeholder="Rent, Paycheck, Auto-Save..." class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
         </div>
         <div class="grid grid-cols-2 gap-3">
-          <div>
+          <div class="min-w-0">
             <label for="rec-type" class="mb-1 block text-xs text-slate-300">Type</label>
-            <select id="rec-type" bind:value={type} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="rec-type" bind:value={type} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="expense">Expense</option>
               <option value="income">Income</option>
               <option value="transfer">Transfer</option>
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="rec-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-            <input id="rec-amt" required bind:value={amount} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <input id="rec-amt" required bind:value={amount} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="rec-acc" class="mb-1 block text-xs text-slate-300">Account</label>
-            <select id="rec-acc" required bind:value={accountID} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="rec-acc" required bind:value={accountID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               {#each accounts as acc}
                 <option value={acc.id}>{acc.name}</option>
               {/each}
             </select>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="rec-freq" class="mb-1 block text-xs text-slate-300">Frequency</label>
-            <select id="rec-freq" bind:value={frequency} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="rec-freq" bind:value={frequency} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>
               <option value="biweekly">Biweekly</option>
@@ -616,7 +616,7 @@
         {#if type === 'transfer'}
           <div>
             <label for="rec-dest" class="mb-1 block text-xs text-slate-300">Transfer Destination Account</label>
-            <select id="rec-dest" bind:value={transferAccountID} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="rec-dest" bind:value={transferAccountID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="">None</option>
               {#each accounts as acc}
                 <option value={acc.id}>{acc.name}</option>
@@ -624,14 +624,14 @@
             </select>
           </div>
         {/if}
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="rec-start" class="mb-1 block text-xs text-slate-300">Start / First Due Date</label>
-            <input id="rec-start" type="date" required bind:value={startDate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+            <input id="rec-start" type="date" required bind:value={startDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="rec-cat" class="mb-1 block text-xs text-slate-300">Category</label>
-            <select id="rec-cat" bind:value={categoryID} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="rec-cat" bind:value={categoryID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="">None</option>
               {#each allCategories as c}
                 <option value={c.id}>{c.name}</option>

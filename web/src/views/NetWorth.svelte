@@ -201,28 +201,28 @@
     <div class="h-64 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"></div>
   {:else if data}
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="col-span-2 min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4 sm:col-span-1">
         <div class="text-xs text-slate-400">Net Worth</div>
-        <div class="mt-1 text-xl font-semibold text-white tabular-nums">{formatMoney(data.current_net_worth_cents)}</div>
-        <div class="mt-0.5 text-[11px] tabular-nums {data.change_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+        <div class="mt-1 truncate text-lg font-semibold text-white tabular-nums sm:text-xl">{formatMoney(data.current_net_worth_cents)}</div>
+        <div class="mt-0.5 truncate text-[11px] tabular-nums {data.change_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
           {data.change_cents >= 0 ? '+' : ''}{formatMoney(data.change_cents)} ({data.change_pct >= 0 ? '+' : ''}{data.change_pct}%) · {data.range}
         </div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Cash</div>
-        <div class="mt-1 text-lg font-semibold text-sky-300 tabular-nums">{formatMoney(data.cash_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-sky-300 tabular-nums sm:text-lg">{formatMoney(data.cash_cents)}</div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Investments</div>
-        <div class="mt-1 text-lg font-semibold text-emerald-400 tabular-nums">{formatMoney(data.investments_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-emerald-400 tabular-nums sm:text-lg">{formatMoney(data.investments_cents)}</div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Other Assets</div>
-        <div class="mt-1 text-lg font-semibold text-indigo-300 tabular-nums">{formatMoney(data.other_assets_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-indigo-300 tabular-nums sm:text-lg">{formatMoney(data.other_assets_cents)}</div>
       </div>
-      <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div class="text-xs text-slate-400">Liabilities</div>
-        <div class="mt-1 text-lg font-semibold text-rose-400 tabular-nums">{formatMoney(data.liabilities_cents)}</div>
+        <div class="mt-1 truncate text-base font-semibold text-rose-400 tabular-nums sm:text-lg">{formatMoney(data.liabilities_cents)}</div>
       </div>
     </div>
 
@@ -255,7 +255,7 @@
         <div class="grid gap-3 md:grid-cols-2">
           {#each homeEquityPairs as pair}
             <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <div class="flex items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex min-w-0 items-center gap-2.5">
                   <InstitutionIcon
                     iconUrl={pair.asset.icon_url}
@@ -290,17 +290,17 @@
               </div>
 
               <div class="mt-3 grid grid-cols-3 gap-2 text-xs">
-                <div>
-                  <div class="text-slate-500">Your Value</div>
-                  <div class="font-semibold text-slate-200 tabular-nums">{formatMoney(pair.assetEff, pair.asset.currency)}</div>
+                <div class="min-w-0">
+                  <div class="truncate text-slate-500">Your Value</div>
+                  <div class="truncate font-semibold text-slate-200 tabular-nums">{formatMoney(pair.assetEff, pair.asset.currency)}</div>
                 </div>
-                <div>
-                  <div class="text-slate-500">Your Mortgage</div>
-                  <div class="font-semibold text-rose-300 tabular-nums">{formatMoney(pair.loanEff, pair.loan.currency)}</div>
+                <div class="min-w-0">
+                  <div class="truncate text-slate-500">Your Mortgage</div>
+                  <div class="truncate font-semibold text-rose-300 tabular-nums">{formatMoney(pair.loanEff, pair.loan.currency)}</div>
                 </div>
-                <div>
-                  <div class="text-slate-500">Net Equity</div>
-                  <div class="font-semibold {pair.equity >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums">
+                <div class="min-w-0">
+                  <div class="truncate text-slate-500">Net Equity</div>
+                  <div class="truncate font-semibold {pair.equity >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums">
                     {formatMoney(pair.equity, pair.asset.currency)}
                   </div>
                 </div>
@@ -323,7 +323,56 @@
       {#if data.accounts.length === 0}
         <p class="py-4 text-sm text-slate-500">No accounts are currently included in net worth.</p>
       {:else}
-        <div class="overflow-x-auto">
+        <!-- Mobile Stacked Accounts -->
+        <div class="divide-y divide-slate-800/70 sm:hidden">
+          {#each data.accounts as acc}
+            <div class="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div class="flex min-w-0 flex-1 items-center gap-2.5">
+                <InstitutionIcon
+                  iconUrl={acc.icon_url}
+                  institutionName={acc.institution_name}
+                  accountName={acc.name}
+                  provider={acc.provider}
+                  accountType={acc.type}
+                  accountSubtype={acc.subtype}
+                  brandColor={acc.brand_color}
+                  size="sm"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="truncate text-sm font-medium text-slate-100" title={acc.name}>{acc.name}</span>
+                    {#if (acc.ownership_pct ?? 100) < 100}
+                      <span class="shrink-0 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                        {acc.ownership_pct}%
+                      </span>
+                    {/if}
+                  </div>
+                  <div class="text-xs text-slate-500">{formatAccountType(acc.type)}</div>
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <div class="text-right">
+                  <div class="text-sm font-medium whitespace-nowrap text-white tabular-nums">
+                    {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
+                  </div>
+                  {#if (acc.ownership_pct ?? 100) < 100}
+                    <div class="text-[10px] text-slate-500 tabular-nums">
+                      of {formatMoney(acc.current_balance_cents, acc.currency)}
+                    </div>
+                  {/if}
+                </div>
+                <button
+                  onclick={() => openValuation(acc)}
+                  class="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  <RefreshCw class="h-3 w-3" /> Update
+                </button>
+              </div>
+            </div>
+          {/each}
+        </div>
+
+        <div class="hidden overflow-x-auto sm:block">
           <table class="w-full min-w-[620px] text-left text-sm">
             <thead class="border-b border-slate-800 text-xs text-slate-400">
               <tr>

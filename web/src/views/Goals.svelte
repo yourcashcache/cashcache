@@ -492,10 +492,10 @@
         <Home class="h-4 w-4 text-indigo-400" />
         Linked Real Estate &amp; Home Equity
       </h3>
-      <div class="grid gap-3 md:grid-cols-2">
+      <div class="grid gap-3 lg:grid-cols-2">
         {#each homeEquityPairs as pair}
           <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="truncate text-sm font-semibold text-white">{pair.asset.name}</div>
                 <div class="truncate text-[11px] text-slate-500">
@@ -517,18 +517,18 @@
                 style="width: {pair.equityPct}%"
               ></div>
             </div>
-            <div class="mt-2.5 grid grid-cols-3 gap-2 text-xs">
-              <div>
-                <div class="text-slate-500">Your Value</div>
-                <div class="font-semibold text-slate-200 tabular-nums">{formatMoney(pair.assetEff)}</div>
+            <div class="mt-2.5 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+              <div class="min-w-0">
+                <div class="truncate text-slate-500">Your Value</div>
+                <div class="truncate font-semibold text-slate-200 tabular-nums">{formatMoney(pair.assetEff)}</div>
               </div>
-              <div>
-                <div class="text-slate-500">Your Mortgage</div>
-                <div class="font-semibold text-rose-300 tabular-nums">{formatMoney(pair.loanEff)}</div>
+              <div class="min-w-0">
+                <div class="truncate text-slate-500">Your Mortgage</div>
+                <div class="truncate font-semibold text-rose-300 tabular-nums">{formatMoney(pair.loanEff)}</div>
               </div>
-              <div>
-                <div class="text-slate-500">Net Equity</div>
-                <div class="font-semibold {pair.equity >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums">{formatMoney(pair.equity)}</div>
+              <div class="min-w-0">
+                <div class="truncate text-slate-500">Net Equity</div>
+                <div class="truncate font-semibold {pair.equity >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums">{formatMoney(pair.equity)}</div>
               </div>
             </div>
             {#if pair.ownershipMismatch}
@@ -543,23 +543,23 @@
   {/if}
 
   <!-- Mortgage & Market Evaluator -->
-  <div class="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+  <div class="min-w-0 space-y-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
     <div class="flex flex-wrap items-start justify-between gap-3">
-      <div>
+      <div class="min-w-0">
         <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight text-white">
-          <Calculator class="h-4 w-4 text-sky-400" />
+          <Calculator class="h-4 w-4 shrink-0 text-sky-400" />
           Mortgage &amp; Market Evaluator
         </h3>
         <p class="mt-0.5 text-xs text-slate-400">
           Compare your current loan against live Freddie Mac PMMS rates, refinance breakeven, LTV/PMI, and extra-payment vs. investing math.
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
         {#if loanAccounts.length > 0}
           <select
             value={selectedLoanID}
             onchange={(e) => selectLoan((e.currentTarget as HTMLSelectElement).value)}
-            class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:w-auto sm:max-w-[240px]"
             aria-label="Select mortgage account"
           >
             {#each loanAccounts as ln}
@@ -665,7 +665,7 @@
 
     <!-- Inputs Grid -->
     <div class="space-y-3">
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-4">
         <div>
           <label for="sim-bal" class="mb-1 block text-xs text-slate-400">Loan Balance (100% $)</label>
           <input id="sim-bal" type="number" min="0" bind:value={simBalance} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
@@ -727,7 +727,7 @@
       </div>
 
       {#if showAdvanced}
-        <div class="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5 sm:grid-cols-3 lg:grid-cols-6">
+        <div class="grid grid-cols-2 items-end gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5 sm:grid-cols-3 lg:grid-cols-6">
           <div>
             <label for="sim-cc-pct" class="mb-1 block text-[11px] text-slate-400">Closing Cost (%)</label>
             <input id="sim-cc-pct" type="number" step="0.1" min="0" max="15" bind:value={simClosingPct} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
@@ -783,7 +783,7 @@
             <p class="mt-1 text-xs leading-relaxed opacity-90">{evaluation.verdict_summary}</p>
           </div>
           {#if evaluation.property_value_cents > 0}
-            <div class="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+            <div class="flex max-w-full flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
               <span class="rounded-full bg-slate-950/35 px-2.5 py-1">
                 {evaluation.ltv_pct.toFixed(1)}% LTV
               </span>
@@ -804,7 +804,7 @@
       <!-- Scenario Comparison Cards -->
       <div class="grid gap-3 lg:grid-cols-3">
         <!-- Current Loan -->
-        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
           <div class="flex items-center justify-between gap-2">
             <div class="text-sm font-semibold text-white">Current Mortgage</div>
             <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">Baseline</span>
@@ -813,34 +813,34 @@
             {evaluation.current_rate_pct.toFixed(2)}%
           </div>
           <div class="mt-3 space-y-1.5 text-xs">
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-400">Monthly P&amp;I</span>
-              <span class="font-medium text-slate-100 tabular-nums">{formatMoney(evaluation.current_monthly_pi_cents)}</span>
+              <span class="shrink-0 text-right font-medium text-slate-100 tabular-nums">{formatMoney(evaluation.current_monthly_pi_cents)}</span>
             </div>
             {#if evaluation.current_monthly_pmi_cents > 0}
-              <div class="flex justify-between">
+              <div class="flex justify-between gap-2">
                 <span class="text-slate-400">Monthly PMI</span>
-                <span class="font-medium text-amber-300 tabular-nums">{formatMoney(evaluation.current_monthly_pmi_cents)}</span>
+                <span class="shrink-0 text-right font-medium text-amber-300 tabular-nums">{formatMoney(evaluation.current_monthly_pmi_cents)}</span>
               </div>
             {/if}
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-400">Remaining Term</span>
-              <span class="font-medium text-slate-200">{formatMonths(evaluation.current_remaining_months)}</span>
+              <span class="shrink-0 text-right font-medium text-slate-200">{formatMonths(evaluation.current_remaining_months)}</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-400">Remaining Interest</span>
-              <span class="font-medium text-slate-200 tabular-nums">{formatMoney(evaluation.current_total_interest_cents)}</span>
+              <span class="shrink-0 text-right font-medium text-slate-200 tabular-nums">{formatMoney(evaluation.current_total_interest_cents)}</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-400">Bal. in {evaluation.stay_years} yr</span>
-              <span class="font-medium text-slate-300 tabular-nums">{formatMoney(evaluation.current_ending_balance_at_stay_cents)}</span>
+              <span class="shrink-0 text-right font-medium text-slate-300 tabular-nums">{formatMoney(evaluation.current_ending_balance_at_stay_cents)}</span>
             </div>
           </div>
         </div>
 
         <!-- 30Y & 15Y Refi Scenarios -->
         {#each refiCards(evaluation) as sc}
-          <div class="rounded-xl border p-4 {evaluation.recommended_option === sc.label && evaluation.verdict === 'refinance' ? 'border-emerald-500/45 bg-emerald-500/[0.06]' : 'border-slate-800 bg-slate-950/60'}">
+          <div class="min-w-0 rounded-xl border p-4 {evaluation.recommended_option === sc.label && evaluation.verdict === 'refinance' ? 'border-emerald-500/45 bg-emerald-500/[0.06]' : 'border-slate-800 bg-slate-950/60'}">
             <div class="flex items-center justify-between gap-2">
               <div class="text-sm font-semibold text-white">{sc.label}</div>
               <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums {sc.rate_spread_pct > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
@@ -857,36 +857,36 @@
               </span>
             </div>
             <div class="mt-3 space-y-1.5 text-xs">
-              <div class="flex justify-between">
+              <div class="flex justify-between gap-2">
                 <span class="text-slate-400">New Monthly P&amp;I</span>
-                <span class="font-medium text-slate-100 tabular-nums">{formatMoney(sc.new_monthly_pi_cents)}</span>
+                <span class="shrink-0 text-right font-medium text-slate-100 tabular-nums">{formatMoney(sc.new_monthly_pi_cents)}</span>
               </div>
-              <div class="flex justify-between">
+              <div class="flex justify-between gap-2">
                 <span class="text-slate-400">Est. Closing Costs</span>
-                <span class="font-medium text-slate-200 tabular-nums">
+                <span class="shrink-0 text-right font-medium text-slate-200 tabular-nums">
                   {formatMoney(sc.closing_costs_cents)}
                   {#if userSharePct < 100}
                     <span class="text-[10px] text-indigo-300"> ({formatMoney(Math.round(sc.closing_costs_cents * (userSharePct / 100)))})</span>
                   {/if}
                 </span>
               </div>
-              <div class="flex justify-between">
+              <div class="flex justify-between gap-2">
                 <span class="text-slate-400">Interest Breakeven</span>
-                <span class="font-medium text-slate-200">{sc.interest_breakeven_months > 0 ? formatMonths(sc.interest_breakeven_months) : 'Never'}</span>
+                <span class="shrink-0 text-right font-medium text-slate-200">{sc.interest_breakeven_months > 0 ? formatMonths(sc.interest_breakeven_months) : 'Never'}</span>
               </div>
-              <div class="flex justify-between">
+              <div class="flex justify-between gap-2">
                 <span class="text-slate-400">Cash-Flow Breakeven</span>
-                <span class="font-medium text-slate-300">{sc.cash_flow_breakeven_months > 0 ? formatMonths(sc.cash_flow_breakeven_months) : '—'}</span>
+                <span class="shrink-0 text-right font-medium text-slate-300">{sc.cash_flow_breakeven_months > 0 ? formatMonths(sc.cash_flow_breakeven_months) : '—'}</span>
               </div>
-              <div class="flex justify-between border-t border-slate-800 pt-1.5">
+              <div class="flex justify-between gap-2 border-t border-slate-800 pt-1.5">
                 <span class="text-slate-300">Net {evaluation.stay_years}-Yr Savings</span>
-                <span class="font-semibold tabular-nums {sc.stay_horizon_net_savings_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                <span class="shrink-0 text-right font-semibold tabular-nums {sc.stay_horizon_net_savings_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                   {sc.stay_horizon_net_savings_cents >= 0 ? '+' : ''}{formatMoney(sc.stay_horizon_net_savings_cents)}
                 </span>
               </div>
-              <div class="flex justify-between">
+              <div class="flex justify-between gap-2">
                 <span class="text-slate-400">Lifetime Interest Δ</span>
-                <span class="font-medium tabular-nums {sc.lifetime_interest_delta_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                <span class="shrink-0 text-right font-medium tabular-nums {sc.lifetime_interest_delta_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                   {sc.lifetime_interest_delta_cents >= 0 ? '+' : ''}{formatMoney(sc.lifetime_interest_delta_cents)}
                 </span>
               </div>
@@ -939,19 +939,19 @@
         </div>
 
         <div class="mt-3 grid gap-3 sm:grid-cols-2">
-          <div class="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 text-xs">
-            <div class="flex justify-between">
+          <div class="min-w-0 rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 text-xs">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-400">Paydown ({evaluation.payoff_vs_invest.effective_mortgage_apr_pct.toFixed(2)}% eff. APR)</span>
-              <span class="font-semibold text-emerald-400 tabular-nums">{formatMoney(evaluation.payoff_vs_invest.extra_principal_interest_saved_horizon_cents)}</span>
+              <span class="shrink-0 text-right font-semibold text-emerald-400 tabular-nums">{formatMoney(evaluation.payoff_vs_invest.extra_principal_interest_saved_horizon_cents)}</span>
             </div>
             <div class="mt-1 text-[11px] text-slate-500">
               Interest avoided over {formatMonths(evaluation.payoff_vs_invest.horizon_months)} (guaranteed, after-tax).
             </div>
           </div>
-          <div class="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 text-xs">
-            <div class="flex justify-between">
+          <div class="min-w-0 rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 text-xs">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-400">Invest ({evaluation.payoff_vs_invest.expected_invest_return_pct.toFixed(2)}% est. return)</span>
-              <span class="font-semibold text-sky-300 tabular-nums">{formatMoney(evaluation.payoff_vs_invest.invest_projected_gain_horizon_cents)}</span>
+              <span class="shrink-0 text-right font-semibold text-sky-300 tabular-nums">{formatMoney(evaluation.payoff_vs_invest.invest_projected_gain_horizon_cents)}</span>
             </div>
             <div class="mt-1 text-[11px] text-slate-500">
               Projected investment gain over {formatMonths(evaluation.payoff_vs_invest.horizon_months)} (pre-tax, market risk).
@@ -985,14 +985,14 @@
             <input id="g-curr" disabled={Boolean(gAccountID)} bind:value={gCurrent} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums disabled:opacity-50" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="min-w-0">
             <label for="g-date" class="mb-1 block text-xs text-slate-300">Target Date (optional)</label>
-            <input id="g-date" type="date" bind:value={gDate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+            <input id="g-date" type="date" bind:value={gDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="g-acc" class="mb-1 block text-xs text-slate-300">Link Account (optional)</label>
-            <select id="g-acc" bind:value={gAccountID} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select id="g-acc" bind:value={gAccountID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
               <option value="">Manual progress</option>
               {#each accounts as acc}
                 <option value={acc.id}>{acc.name}</option>

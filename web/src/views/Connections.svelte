@@ -403,7 +403,7 @@
   {/if}
 
   {#if error}
-    <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
+    <div class="break-words rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
   {/if}
   {#if notice}
     <div class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">{notice}</div>
@@ -432,7 +432,7 @@
   {:else}
     <div class="space-y-4">
       {#each connections as conn}
-        <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+        <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
               <InstitutionIcon
@@ -470,7 +470,7 @@
                 {conn.account_count} accounts · Last synced: {formatTime(conn.last_synced_at)}
               </div>
               {#if conn.last_error}
-                <div class="mt-1 text-xs text-rose-300">{conn.last_error}</div>
+                <div class="mt-1 break-words text-xs text-rose-300">{conn.last_error}</div>
               {/if}
               </div>
             </div>
@@ -562,13 +562,13 @@
                 <div class="space-y-1.5 text-xs">
                   {#each runsByConn[conn.id] as run}
                     <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-3 py-2">
-                      <div>
+                      <div class="min-w-0 max-w-full">
                         <span class="font-medium uppercase {run.status === 'success' ? 'text-emerald-400' : run.status === 'error' ? 'text-rose-400' : 'text-sky-400'}">
                           {run.status}
                         </span>
                         <span class="ml-2 text-slate-500">{formatTime(run.started_at)}</span>
                         {#if run.error_message}
-                          <div class="mt-0.5 text-rose-300">{run.error_message}</div>
+                          <div class="mt-0.5 break-words text-rose-300">{run.error_message}</div>
                         {/if}
                       </div>
                       <div class="text-slate-300 tabular-nums">
@@ -645,7 +645,7 @@
   <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
     <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
       <div class="mb-3 flex items-start justify-between gap-3">
-        <div>
+        <div class="min-w-0 break-words">
           <h3 class="text-lg font-semibold text-white">Pause Sync: {pauseConn.institution_name}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
             {pauseConn.account_count} linked account{pauseConn.account_count === 1 ? '' : 's'} ·
@@ -656,7 +656,7 @@
           type="button"
           onclick={closePauseModal}
           disabled={pauseBusy}
-          class="text-slate-400 hover:text-white disabled:opacity-50"
+          class="shrink-0 text-slate-400 hover:text-white disabled:opacity-50"
           aria-label="Close pause modal"
         >
           <X class="h-5 w-5" />
@@ -710,7 +710,7 @@
         </label>
       </div>
 
-      <div class="mt-5 flex justify-end gap-2">
+      <div class="mt-5 flex flex-wrap justify-end gap-2">
         <button
           type="button"
           onclick={closePauseModal}
@@ -744,7 +744,7 @@
   <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
     <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
       <div class="mb-3 flex items-start justify-between gap-3">
-        <div>
+        <div class="min-w-0 break-words">
           <h3 class="text-lg font-semibold text-white">Clear Data: {clearDataConn.institution_name}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
             {clearDataConn.account_count} linked account{clearDataConn.account_count === 1 ? '' : 's'}
@@ -754,7 +754,7 @@
           type="button"
           onclick={closeClearDataModal}
           disabled={clearDataBusy}
-          class="text-slate-400 hover:text-white disabled:opacity-50"
+          class="shrink-0 text-slate-400 hover:text-white disabled:opacity-50"
           aria-label="Close clear data modal"
         >
           <X class="h-5 w-5" />
@@ -765,7 +765,7 @@
         investment activity, and recurring rules. Your encrypted credentials will remain saved so you can resume
         and re-sync anytime.
       </p>
-      <div class="mt-5 flex justify-end gap-2">
+      <div class="mt-5 flex flex-wrap justify-end gap-2">
         <button
           type="button"
           onclick={closeClearDataModal}
@@ -791,7 +791,7 @@
   <div class="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center sm:p-4">
     <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
       <div class="mb-3 flex items-start justify-between gap-3">
-        <div>
+        <div class="min-w-0 break-words">
           <h3 class="text-lg font-semibold text-white">Disconnect {disconnectConn.institution_name}</h3>
           <p class="mt-0.5 text-xs text-slate-400">
             {disconnectConn.account_count} linked account{disconnectConn.account_count === 1 ? '' : 's'} ·
@@ -802,7 +802,7 @@
           type="button"
           onclick={closeDisconnectModal}
           disabled={disconnectBusy}
-          class="text-slate-400 hover:text-white disabled:opacity-50"
+          class="shrink-0 text-slate-400 hover:text-white disabled:opacity-50"
           aria-label="Close disconnect modal"
         >
           <X class="h-5 w-5" />
@@ -871,7 +871,7 @@
         </label>
       {/if}
 
-      <div class="mt-5 flex justify-end gap-2">
+      <div class="mt-5 flex flex-wrap justify-end gap-2">
         <button
           type="button"
           onclick={closeDisconnectModal}

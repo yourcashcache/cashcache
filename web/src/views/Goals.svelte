@@ -30,9 +30,13 @@
   import { ui } from '../lib/ui.svelte';
 
   let {
-    initialTab = 'goals'
+    initialTab = 'goals',
+    initialFocus = '',
+    focusSeq = 0
   }: {
     initialTab?: 'goals' | 'retirement';
+    initialFocus?: string;
+    focusSeq?: number;
   } = $props();
 
   let activeSubTab = $state<'goals' | 'retirement'>('goals');
@@ -467,6 +471,8 @@
 
   {#if activeSubTab === 'retirement'}
     <RetirementPlanner
+      {initialFocus}
+      {focusSeq}
       onOpenMortgageEvaluator={(loanID) => {
         setSubTab('goals');
         if (loanID) void selectLoan(loanID);

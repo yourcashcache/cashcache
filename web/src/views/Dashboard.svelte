@@ -30,12 +30,16 @@
     onNavigate,
     onFilterAccount,
     onFilterUncategorized,
-    onOpenRetirement
+    onOpenRetirement,
+    onOpenInvestments,
+    onOpenAccounts
   }: {
     onNavigate: (tab: string) => void;
     onFilterAccount?: (accountID: string, accountName?: string) => void;
     onFilterUncategorized?: () => void;
-    onOpenRetirement?: () => void;
+    onOpenRetirement?: (focus?: string) => void;
+    onOpenInvestments?: (opts: Record<string, string>) => void;
+    onOpenAccounts?: (opts: Record<string, string>) => void;
   } = $props();
 
   let data = $state<DashboardSummary | null>(null);
@@ -91,16 +95,39 @@
         void openTaxProfileModal();
         break;
       case 'investments_holdings':
+        if (onOpenInvestments) {
+          onOpenInvestments({
+            tab: 'holdings',
+            filter: item.id === 'unclassified_holdings' ? 'unclassified' : 'missing_basis'
+          });
+        } else {
+          onNavigate('investments');
+        }
+        break;
       case 'investments_targets':
+        if (onOpenInvestments) {
+          onOpenInvestments({ tab: 'overview', action: 'targets' });
+        } else {
+          onNavigate('investments');
+        }
+        break;
       case 'investments_fees':
-        onNavigate('investments');
+        if (onOpenInvestments) {
+          onOpenInvestments({ tab: 'analytics', action: 'fees' });
+        } else {
+          onNavigate('investments');
+        }
         break;
       case 'accounts':
-        onNavigate('accounts');
+        if (onOpenAccounts) {
+          onOpenAccounts({ action: 'mortgage_terms' });
+        } else {
+          onNavigate('accounts');
+        }
         break;
       case 'goals_retirement':
         if (onOpenRetirement) {
-          onOpenRetirement();
+          onOpenRetirement(item.id === 'missing_birth_date' ? 'dob' : undefined);
         } else {
           onNavigate('goals');
         }
@@ -389,28 +416,51 @@
         </div>
         <div class="space-y-2">
           {#each visibleMissingInfo as item (item.id)}
-            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs">
+            <div
+              role="button"
+              tabindex="0"
+              onclick={() => handleMissingAction(item)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleMissingAction(item);
+                }
+              }}
+              class="flex cursor-pointer flex-col gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs transition hover:border-amber-500/40 hover:bg-slate-900/80 sm:flex-row sm:items-center sm:justify-between"
+            >
               <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
-                    {item.severity}
-                  </span>
-                  <span class="font-semibold text-slate-100">{item.title}</span>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
+                      {item.severity}
+                    </span>
+                    <span class="font-semibold text-slate-100">{item.title}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      dismissMissingItem(item.id);
+                    }}
+                    class="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:hidden"
+                    aria-label="Dismiss {item.title}"
+                  >
+                    <X class="h-3.5 w-3.5" />
+                  </button>
                 </div>
                 <div class="mt-0.5 text-[11px] text-slate-400">{item.impacts}</div>
               </div>
               <div class="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onclick={() => handleMissingAction(item)}
-                  class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
-                >
+                <span class="inline-flex w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 sm:w-auto sm:py-1">
                   {item.action_label}
-                </button>
+                </span>
                 <button
                   type="button"
-                  onclick={() => dismissMissingItem(item.id)}
-                  class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    dismissMissingItem(item.id);
+                  }}
+                  class="hidden rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:inline-flex"
                   aria-label="Dismiss {item.title}"
                 >
                   <X class="h-3.5 w-3.5" />

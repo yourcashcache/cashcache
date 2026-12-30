@@ -188,6 +188,22 @@
     if (p === '') p = '/';
     const tab = p.startsWith('/connect/plaid') ? 'connections' : (PATH_TO_TAB[p] ?? 'dashboard');
     const qs = new URLSearchParams(loc.search);
+    const rawInvTab = qs.get('tab') ?? '';
+    const invTab = (
+      tab === 'investments' && ['overview', 'analytics', 'holdings', 'income'].includes(rawInvTab)
+        ? rawInvTab
+        : 'overview'
+    ) as 'overview' | 'analytics' | 'holdings' | 'income';
+    const rawInvFilter = qs.get('filter') ?? '';
+    const invFilter = (
+      tab === 'investments' && ['all', 'missing_basis', 'unclassified'].includes(rawInvFilter)
+        ? rawInvFilter
+        : 'all'
+    ) as 'all' | 'missing_basis' | 'unclassified';
+    const rawInvAction = qs.get('action') ?? '';
+    const invAction = (
+      tab === 'investments' && ['targets', 'fees'].includes(rawInvAction) ? rawInvAction : ''
+    ) as '' | 'targets' | 'fees';
     return {
       tab,
       account: tab === 'transactions' ? (qs.get('account') ?? '') : '',
@@ -197,7 +213,12 @@
       end: tab === 'transactions' ? (qs.get('end') ?? '') : '',
       search: tab === 'transactions' ? (qs.get('search') ?? '') : '',
       tag: tab === 'transactions' ? (qs.get('tag') ?? '') : '',
-      goalsTab: (tab === 'goals' && qs.get('tab') === 'retirement' ? 'retirement' : 'goals') as 'goals' | 'retirement'
+      goalsTab: (tab === 'goals' && qs.get('tab') === 'retirement' ? 'retirement' : 'goals') as 'goals' | 'retirement',
+      goalsFocus: tab === 'goals' ? (qs.get('focus') ?? '') : '',
+      invTab,
+      invFilter,
+      invAction,
+      accAction: tab === 'accounts' ? (qs.get('action') ?? '') : ''
     };
   }
 
@@ -290,6 +311,7 @@
   let offline = $state(false);
   let needRefresh = $state(false);
   let profileMenuOpen = $state<'mobile' | 'desktop' | null>(null);
+  let mainScrollEl = $state<HTMLElement | null>(null);
   let userInitial = $derived((user?.username?.trim()?.[0] ?? 'U').toUpperCase());
   let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
 
@@ -302,6 +324,14 @@
   let txnInitTag = $state(initialRoute.tag);
   let txnRouteKey = $state(0);
   let goalsInitTab = $state<'goals' | 'retirement'>(initialRoute.goalsTab);
+  let goalsInitFocus = $state(initialRoute.goalsFocus);
+  let goalsRouteKey = $state(0);
+  let invInitTab = $state<'overview' | 'analytics' | 'holdings' | 'income'>(initialRoute.invTab);
+  let invInitFilter = $state<'all' | 'missing_basis' | 'unclassified'>(initialRoute.invFilter);
+  let invInitAction = $state<'' | 'targets' | 'fees'>(initialRoute.invAction);
+  let invRouteKey = $state(0);
+  let accInitAction = $state(initialRoute.accAction);
+  let accRouteKey = $state(0);
   let rulePrefill = $state('');
 
   type BreadcrumbItem = { label: string; action?: () => void };
@@ -386,9 +416,15 @@
     const nextURL = `${basePath}${search}`;
     const nextDrill = opts?.drill ?? null;
 
+    const prevTab = activeTab;
     activeTab = resolvedTab;
     drillContext = nextDrill;
     document.title = TAB_TITLES[resolvedTab] ?? 'Money';
+
+    if (resolvedTab !== prevTab) {
+      if (mainScrollEl) mainScrollEl.scrollTop = 0;
+      window.scrollTo({ top: 0 });
+    }
 
     if (resolvedTab === 'transactions') {
       txnInitAcc = opts?.query?.account ?? '';
@@ -402,6 +438,21 @@
     }
     if (resolvedTab === 'goals') {
       goalsInitTab = opts?.query?.tab === 'retirement' ? 'retirement' : 'goals';
+      goalsInitFocus = opts?.query?.focus ?? '';
+      goalsRouteKey++;
+    }
+    if (resolvedTab === 'investments') {
+      const qt = opts?.query?.tab ?? '';
+      invInitTab = (['overview', 'analytics', 'holdings', 'income'].includes(qt) ? qt : 'overview') as typeof invInitTab;
+      const qf = opts?.query?.filter ?? '';
+      invInitFilter = (['all', 'missing_basis', 'unclassified'].includes(qf) ? qf : 'all') as typeof invInitFilter;
+      const qa = opts?.query?.action ?? '';
+      invInitAction = (['targets', 'fees'].includes(qa) ? qa : '') as typeof invInitAction;
+      invRouteKey++;
+    }
+    if (resolvedTab === 'accounts') {
+      accInitAction = opts?.query?.action ?? '';
+      accRouteKey++;
     }
 
     const currentURL = `${window.location.pathname}${window.location.search}`;
@@ -741,6 +792,18 @@
       }
       if (next.tab === 'goals') {
         goalsInitTab = next.goalsTab;
+        goalsInitFocus = next.goalsFocus;
+        goalsRouteKey++;
+      }
+      if (next.tab === 'investments') {
+        invInitTab = next.invTab;
+        invInitFilter = next.invFilter;
+        invInitAction = next.invAction;
+        invRouteKey++;
+      }
+      if (next.tab === 'accounts') {
+        accInitAction = next.accAction;
+        accRouteKey++;
       }
     };
     const onSWMessage = (event: MessageEvent) => {
@@ -879,7 +942,7 @@
 </script>
 
 {#if offline}
-  <div class="sticky top-0 z-50 flex items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
+  <div class="safe-top fixed inset-x-0 top-0 z-[60] flex items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
     <WifiOff class="h-3.5 w-3.5" />
     Offline — financial data requires connectivity
   </div>
@@ -922,7 +985,7 @@
 {:else if isLocked}
   <AppLockScreen {user} {hasPasskeys} onUnlocked={handleUnlocked} onLogout={handleLogout} />
 {:else}
-  <div class="flex min-h-screen bg-slate-950 text-slate-100">
+  <div class="fixed inset-0 flex flex-col overflow-hidden bg-slate-950 text-slate-100 md:static md:inset-auto md:min-h-screen md:flex-row md:overflow-visible">
     <!-- Desktop Sidebar -->
     <aside class="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70 p-3.5 md:flex xl:w-60">
       <div class="mb-4 flex items-center gap-2.5 px-2">
@@ -1104,163 +1167,168 @@
       </div>
     </aside>
 
-    <!-- Main Content -->
-    <main class="min-w-0 flex-1 overflow-x-clip px-4 pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:px-6 md:pt-5 md:pb-8 lg:px-8">
-      <div class="mx-auto max-w-7xl">
-        {#if profileMenuOpen === 'mobile'}
+    {#if profileMenuOpen === 'mobile'}
+      <button
+        type="button"
+        aria-label="Close profile menu"
+        class="fixed inset-0 z-30 cursor-default md:hidden"
+        onclick={() => (profileMenuOpen = null)}
+      ></button>
+    {/if}
+
+    <!-- Mobile Fixed Top Header (flex-column sibling so iOS WebKit never detaches header/footer) -->
+    <header class="safe-top-bar relative z-40 flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/90 px-4 pb-2.5 backdrop-blur-md sm:px-6 md:hidden">
+      {#if mobileBackTarget}
+        <button
+          type="button"
+          onclick={mobileBackTarget.action}
+          class="-ml-1.5 inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-sm font-medium text-emerald-400 active:bg-slate-800/70"
+          aria-label="Go back to {mobileBackTarget.label}"
+        >
+          <ChevronLeft class="h-5 w-5 shrink-0" />
+          <span class="truncate max-w-[140px]">{mobileBackTarget.label}</span>
+        </button>
+      {:else}
+        <div class="flex min-h-[36px] items-center gap-2">
+          <Wallet class="h-5 w-5 text-emerald-400" />
+          <span class="font-semibold text-white">Money</span>
+        </div>
+      {/if}
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          onclick={() => (ui.commandPaletteOpen = true)}
+          class="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white"
+          aria-label="Search"
+        >
+          <Search class="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            const masked = ui.togglePrivacyMask();
+            ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+          }}
+          class="rounded-lg border border-slate-800 p-1.5 {ui.privacyMask ? 'text-amber-300' : 'text-slate-400'}"
+          aria-label="Toggle privacy mask"
+        >
+          {#if ui.privacyMask}
+            <EyeOff class="h-4 w-4" />
+          {:else}
+            <Eye class="h-4 w-4" />
+          {/if}
+        </button>
+        <button
+          type="button"
+          onclick={() => (ui.quickAddOpen = true)}
+          class="rounded-lg bg-emerald-500 p-1.5 text-slate-950"
+          aria-label="Quick add transaction"
+        >
+          <Plus class="h-4 w-4" />
+        </button>
+        <div class="relative">
           <button
             type="button"
-            aria-label="Close profile menu"
-            class="fixed inset-0 z-20 cursor-default md:hidden"
-            onclick={() => (profileMenuOpen = null)}
-          ></button>
-        {/if}
-        <!-- Mobile Sticky Frosted Header -->
-        <div class="safe-top-bar sticky top-0 z-30 -mx-4 mb-5 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/85 px-4 pb-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
-          {#if mobileBackTarget}
-            <button
-              type="button"
-              onclick={mobileBackTarget.action}
-              class="-ml-1.5 inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-sm font-medium text-emerald-400 active:bg-slate-800/70"
-              aria-label="Go back to {mobileBackTarget.label}"
+            aria-label="Open profile menu"
+            aria-haspopup="menu"
+            aria-expanded={profileMenuOpen === 'mobile'}
+            onclick={() => (profileMenuOpen = profileMenuOpen === 'mobile' ? null : 'mobile')}
+            class="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/15 text-xs font-semibold text-emerald-300 transition active:scale-95"
+          >
+            {userInitial}
+          </button>
+          {#if profileMenuOpen === 'mobile'}
+            <div
+              role="menu"
+              aria-label="Profile menu"
+              class="absolute top-full right-0 z-50 mt-2 w-56 rounded-2xl border border-slate-800 bg-slate-900 p-1.5 shadow-2xl"
             >
-              <ChevronLeft class="h-5 w-5 shrink-0" />
-              <span class="truncate max-w-[140px]">{mobileBackTarget.label}</span>
-            </button>
-          {:else}
-            <div class="flex min-h-[36px] items-center gap-2">
-              <Wallet class="h-5 w-5 text-emerald-400" />
-              <span class="font-semibold text-white">Money</span>
-            </div>
-          {/if}
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              onclick={() => (ui.commandPaletteOpen = true)}
-              class="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white"
-              aria-label="Search"
-            >
-              <Search class="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onclick={() => {
-                const masked = ui.togglePrivacyMask();
-                ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
-              }}
-              class="rounded-lg border border-slate-800 p-1.5 {ui.privacyMask ? 'text-amber-300' : 'text-slate-400'}"
-              aria-label="Toggle privacy mask"
-            >
-              {#if ui.privacyMask}
-                <EyeOff class="h-4 w-4" />
-              {:else}
-                <Eye class="h-4 w-4" />
-              {/if}
-            </button>
-            <button
-              type="button"
-              onclick={() => (ui.quickAddOpen = true)}
-              class="rounded-lg bg-emerald-500 p-1.5 text-slate-950"
-              aria-label="Quick add transaction"
-            >
-              <Plus class="h-4 w-4" />
-            </button>
-            <div class="relative">
+              <div class="px-2.5 py-2">
+                <div class="truncate text-xs font-semibold text-white">{user.username}</div>
+                <div class="truncate text-[10px] capitalize text-slate-400">{user.role}</div>
+              </div>
+              <div class="my-1 border-t border-slate-800"></div>
               <button
                 type="button"
-                aria-label="Open profile menu"
-                aria-haspopup="menu"
-                aria-expanded={profileMenuOpen === 'mobile'}
-                onclick={() => (profileMenuOpen = profileMenuOpen === 'mobile' ? null : 'mobile')}
-                class="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/15 text-xs font-semibold text-emerald-300 transition active:scale-95"
+                role="menuitem"
+                onclick={() => navigate('settings')}
+                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
               >
-                {userInitial}
+                <SettingsIcon class="h-3.5 w-3.5 text-slate-400" />
+                Settings
               </button>
-              {#if profileMenuOpen === 'mobile'}
-                <div
-                  role="menu"
-                  aria-label="Profile menu"
-                  class="absolute top-full right-0 z-50 mt-2 w-56 rounded-2xl border border-slate-800 bg-slate-900 p-1.5 shadow-2xl"
-                >
-                  <div class="px-2.5 py-2">
-                    <div class="truncate text-xs font-semibold text-white">{user.username}</div>
-                    <div class="truncate text-[10px] capitalize text-slate-400">{user.role}</div>
-                  </div>
-                  <div class="my-1 border-t border-slate-800"></div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onclick={() => navigate('settings')}
-                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-                  >
-                    <SettingsIcon class="h-3.5 w-3.5 text-slate-400" />
-                    Settings
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onclick={() => {
-                      const masked = ui.togglePrivacyMask();
-                      ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
-                      profileMenuOpen = null;
-                    }}
-                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-                  >
-                    {#if ui.privacyMask}
-                      <EyeOff class="h-3.5 w-3.5 text-amber-300" />
-                      Show Balances
-                    {:else}
-                      <Eye class="h-3.5 w-3.5 text-slate-400" />
-                      Hide Balances
-                    {/if}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onclick={() => {
-                      ui.cycleTheme();
-                      ui.toast.info(`Theme: ${ui.themeMode}`);
-                    }}
-                    class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-                  >
-                    <span class="flex items-center gap-2">
-                      {#if ui.themeMode === 'system'}
-                        <Monitor class="h-3.5 w-3.5 text-slate-400" />
-                      {:else if ui.resolvedTheme === 'light'}
-                        <Sun class="h-3.5 w-3.5 text-slate-400" />
-                      {:else}
-                        <Moon class="h-3.5 w-3.5 text-slate-400" />
-                      {/if}
-                      Theme
-                    </span>
-                    <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
-                  </button>
-                  <div class="my-1 border-t border-slate-800"></div>
-                  {#if lockPrefs.enabled}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onclick={() => lockApp()}
-                      class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
-                    >
-                      <Lock class="h-3.5 w-3.5" />
-                      Lock Now
-                    </button>
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  const masked = ui.togglePrivacyMask();
+                  ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
+                  profileMenuOpen = null;
+                }}
+                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+              >
+                {#if ui.privacyMask}
+                  <EyeOff class="h-3.5 w-3.5 text-amber-300" />
+                  Show Balances
+                {:else}
+                  <Eye class="h-3.5 w-3.5 text-slate-400" />
+                  Hide Balances
+                {/if}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  ui.cycleTheme();
+                  ui.toast.info(`Theme: ${ui.themeMode}`);
+                }}
+                class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+              >
+                <span class="flex items-center gap-2">
+                  {#if ui.themeMode === 'system'}
+                    <Monitor class="h-3.5 w-3.5 text-slate-400" />
+                  {:else if ui.resolvedTheme === 'light'}
+                    <Sun class="h-3.5 w-3.5 text-slate-400" />
+                  {:else}
+                    <Moon class="h-3.5 w-3.5 text-slate-400" />
                   {/if}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onclick={handleLogout}
-                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
-                  >
-                    <LogOut class="h-3.5 w-3.5" />
-                    Sign Out
-                  </button>
-                </div>
+                  Theme
+                </span>
+                <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
+              </button>
+              <div class="my-1 border-t border-slate-800"></div>
+              {#if lockPrefs.enabled}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onclick={() => lockApp()}
+                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
+                >
+                  <Lock class="h-3.5 w-3.5" />
+                  Lock Now
+                </button>
               {/if}
+              <button
+                type="button"
+                role="menuitem"
+                onclick={handleLogout}
+                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+              >
+                <LogOut class="h-3.5 w-3.5" />
+                Sign Out
+              </button>
             </div>
-          </div>
+          {/if}
         </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main
+      bind:this={mainScrollEl}
+      class="mobile-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-clip overscroll-y-contain px-4 pt-4 pb-6 sm:px-6 md:overflow-visible md:pt-5 md:pb-8 lg:px-8"
+    >
+      <div class="mx-auto max-w-7xl">
 
         {#if desktopBreadcrumbs.length > 0}
           <nav aria-label="Breadcrumb" class="mb-3 hidden items-center gap-1.5 text-xs text-slate-400 md:flex">
@@ -1302,10 +1370,33 @@
                 drill: { parentTab: 'dashboard', filterLabel: 'Uncategorized', clearable: true }
               });
             }}
-            onOpenRetirement={() => {
+            onOpenRetirement={(focus) => {
               navigate('goals', {
-                query: { tab: 'retirement' },
+                query: focus ? { tab: 'retirement', focus } : { tab: 'retirement' },
                 drill: { parentTab: 'dashboard', filterLabel: 'Retirement & Tax', clearable: false }
+              });
+            }}
+            onOpenInvestments={(opts) => {
+              navigate('investments', {
+                query: opts,
+                drill: {
+                  parentTab: 'dashboard',
+                  filterLabel:
+                    opts.filter === 'missing_basis'
+                      ? 'Missing Cost Basis'
+                      : opts.action === 'targets'
+                        ? 'Target Allocation'
+                        : opts.action === 'fees'
+                          ? 'Fee Drag'
+                          : 'Investments',
+                  clearable: false
+                }
+              });
+            }}
+            onOpenAccounts={(opts) => {
+              navigate('accounts', {
+                query: opts,
+                drill: { parentTab: 'dashboard', filterLabel: 'Loan Terms', clearable: false }
               });
             }}
           />
@@ -1365,13 +1456,20 @@
           {/if}
         {:else if activeTab === 'investments'}
           {#if loadedViews.investments}
-            <loadedViews.investments />
+            <loadedViews.investments
+              initialSubTab={invInitTab}
+              initialIssueFilter={invInitFilter}
+              initialAction={invInitAction}
+              actionSeq={invRouteKey}
+            />
           {:else}
             <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
           {/if}
         {:else if activeTab === 'accounts'}
           {#if loadedViews.accounts}
             <loadedViews.accounts
+              initialAction={accInitAction}
+              actionSeq={accRouteKey}
               onFilterAccount={(accID, accName) => {
                 navigate('transactions', {
                   query: { account: accID },
@@ -1384,7 +1482,11 @@
           {/if}
         {:else if activeTab === 'goals'}
           {#if loadedViews.goals}
-            <loadedViews.goals initialTab={goalsInitTab} />
+            <loadedViews.goals
+              initialTab={goalsInitTab}
+              initialFocus={goalsInitFocus}
+              focusSeq={goalsRouteKey}
+            />
           {:else}
             <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
           {/if}
@@ -1542,8 +1644,8 @@
       </div>
     </main>
 
-    <!-- Mobile Fixed Bottom Navigation -->
-    <nav class="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur md:hidden">
+    <!-- Mobile Fixed Bottom Navigation (shrink-0 flex footer so iOS WebKit never detaches it) -->
+    <nav class="safe-bottom relative z-30 shrink-0 border-t border-slate-800 bg-slate-900/95 backdrop-blur md:hidden">
       <div class="grid grid-cols-5">
         {#each mobileNavItems as item}
           <button

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import {
     AlertTriangle,
@@ -42,10 +42,16 @@
   import { ui } from '../lib/ui.svelte';
 
   let {
-    onOpenMortgageEvaluator
+    onOpenMortgageEvaluator,
+    initialFocus = '',
+    focusSeq = 0
   }: {
     onOpenMortgageEvaluator?: (loanAccountID?: string) => void;
+    initialFocus?: string;
+    focusSeq?: number;
   } = $props();
+
+  let handledFocusSeq = $state(-1);
 
   let loading = $state(true);
   let loadError = $state('');
@@ -1081,6 +1087,18 @@
 
   onDestroy(() => {
     if (evalTimer) clearTimeout(evalTimer);
+  });
+
+  $effect(() => {
+    const seq = focusSeq;
+    const target = initialFocus;
+    if (!initialized || target !== 'dob' || handledFocusSeq === seq) return;
+    handledFocusSeq = seq;
+    void tick().then(() => {
+      const el = document.getElementById('ret-dob');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+    });
   });
 
   onMount(loadPlan);

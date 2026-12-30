@@ -1066,7 +1066,7 @@
       <div>
         {#if isDateSorted}
           {#each groupedTransactions as group (group.date)}
-            <div class="sticky top-[calc(3.5625rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur first:rounded-t-2xl md:top-0">
+            <div class="sticky top-0 z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur first:rounded-t-2xl">
               <span class="text-slate-300">{group.heading} <span class="font-normal text-slate-500">· {group.date}</span></span>
               <span class="tabular-nums {group.netCents >= 0 ? 'text-emerald-400' : 'text-slate-400'}">
                 {group.netCents > 0 ? '+' : ''}{formatMoney(group.netCents)}

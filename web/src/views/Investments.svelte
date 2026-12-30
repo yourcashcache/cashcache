@@ -14,6 +14,19 @@
   import type { Account, AllocationSlice, HoldingView, MissingInfoItem, PortfolioSummary, TaxProfileResponse } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
+  let {
+    initialSubTab,
+    initialIssueFilter,
+    initialAction = '',
+    actionSeq = 0
+  }: {
+    initialSubTab?: 'overview' | 'analytics' | 'holdings' | 'income';
+    initialIssueFilter?: 'all' | 'missing_basis' | 'unclassified';
+    initialAction?: '' | 'targets' | 'fees';
+    actionSeq?: number;
+  } = $props();
+
+  let handledActionSeq = $state(-1);
   let accounts = $state<Account[]>([]);
   let data = $state<PortfolioSummary | null>(null);
   let loading = $state(true);
@@ -62,10 +75,15 @@
       case 'investments_holdings':
         holdingIssueFilter = item.id === 'unclassified_holdings' ? 'unclassified' : 'missing_basis';
         subTab = 'holdings';
+        await tick();
+        document.getElementById('holdings-list-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         break;
       case 'investments_targets':
         subTab = 'overview';
         showTargetEditor = true;
+        await tick();
+        document.getElementById('target-allocation-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('tgt-us_equity')?.focus();
         break;
       case 'investments_fees':
         subTab = 'analytics';
@@ -76,6 +94,38 @@
         break;
     }
   }
+
+  $effect(() => {
+    const seq = actionSeq;
+    const tTab = initialSubTab;
+    const tFilter = initialIssueFilter;
+    const tAction = initialAction;
+    if (!data || handledActionSeq === seq) return;
+    if (!tTab && (!tFilter || tFilter === 'all') && !tAction) {
+      handledActionSeq = seq;
+      return;
+    }
+    handledActionSeq = seq;
+    if (tTab) subTab = tTab;
+    if (tFilter) holdingIssueFilter = tFilter;
+    if (tAction === 'targets') {
+      subTab = 'overview';
+      showTargetEditor = true;
+      void tick().then(() => {
+        document.getElementById('target-allocation-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('tgt-us_equity')?.focus();
+      });
+    } else if (tAction === 'fees') {
+      subTab = 'analytics';
+      void tick().then(() => {
+        document.getElementById('fee-drag-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    } else if (tTab === 'holdings' && tFilter && tFilter !== 'all') {
+      void tick().then(() => {
+        document.getElementById('holdings-list-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  });
 
   // Cost-basis override modal
   let cbHolding = $state<HoldingView | null>(null);
@@ -596,29 +646,52 @@
         </div>
         <div class="space-y-2">
           {#each visibleMissingInfo as item (item.id)}
-            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs">
+            <div
+              role="button"
+              tabindex="0"
+              onclick={() => handleMissingAction(item)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  void handleMissingAction(item);
+                }
+              }}
+              class="flex cursor-pointer flex-col gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs transition hover:border-amber-500/40 hover:bg-slate-900/80 sm:flex-row sm:items-center sm:justify-between"
+            >
               <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
-                    {item.severity}
-                  </span>
-                  <span class="font-semibold text-slate-100">{item.title}</span>
-                  <span class="hidden text-[11px] text-slate-500 md:inline">· {item.impacts}</span>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
+                      {item.severity}
+                    </span>
+                    <span class="font-semibold text-slate-100">{item.title}</span>
+                    <span class="hidden text-[11px] text-slate-500 md:inline">· {item.impacts}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      dismissMissingItem(item.id);
+                    }}
+                    class="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:hidden"
+                    aria-label="Dismiss {item.title}"
+                  >
+                    <X class="h-3.5 w-3.5" />
+                  </button>
                 </div>
                 <div class="mt-0.5 text-[11px] text-slate-400 md:hidden">{item.impacts}</div>
               </div>
               <div class="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onclick={() => handleMissingAction(item)}
-                  class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
-                >
+                <span class="inline-flex w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 sm:w-auto sm:py-1">
                   {item.action_label}
-                </button>
+                </span>
                 <button
                   type="button"
-                  onclick={() => dismissMissingItem(item.id)}
-                  class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    dismissMissingItem(item.id);
+                  }}
+                  class="hidden rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300 sm:inline-flex"
                   aria-label="Dismiss {item.title}"
                 >
                   <X class="h-3.5 w-3.5" />
@@ -677,7 +750,7 @@
       {/if}
 
       <!-- Target Allocation & Rebalancing Drift -->
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div id="target-allocation-section" class="min-w-0 scroll-mt-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-semibold text-white">Target Allocation &amp; Rebalancing</h3>
@@ -882,7 +955,7 @@
       {/if}
 
       <!-- Holdings Table with Cost Basis Source & Override -->
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80">
+      <div id="holdings-list-section" class="min-w-0 scroll-mt-4 rounded-2xl border border-slate-800 bg-slate-900/80">
         <div class="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3">
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold text-white">Holdings</h3>

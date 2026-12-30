@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -7,7 +7,17 @@
   import type { Account, MortgageProfile } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
-  let { onFilterAccount }: { onFilterAccount?: (accountID: string, accountName?: string) => void } = $props();
+  let {
+    onFilterAccount,
+    initialAction = '',
+    actionSeq = 0
+  }: {
+    onFilterAccount?: (accountID: string, accountName?: string) => void;
+    initialAction?: string;
+    actionSeq?: number;
+  } = $props();
+
+  let handledActionSeq = $state(-1);
 
   let accounts = $state<Account[]>([]);
   let mortgageProfiles = $state<Record<string, MortgageProfile>>({});
@@ -123,6 +133,32 @@
       loading = false;
     }
   }
+
+  $effect(() => {
+    const seq = actionSeq;
+    const action = initialAction;
+    if (loading || accounts.length === 0 || action !== 'mortgage_terms' || handledActionSeq === seq) return;
+    handledActionSeq = seq;
+    const linkedLoanIDs = new Set(
+      accounts
+        .filter((a) => a.type === 'asset' && a.linked_liability_account_id)
+        .map((a) => a.linked_liability_account_id!)
+    );
+    const loans = accounts.filter((a) => {
+      if (a.type !== 'loan' && a.type !== 'liability') return false;
+      if (a.current_balance_cents === 0) return false;
+      return linkedLoanIDs.has(a.id) || (a.subtype ?? '').toLowerCase().includes('mortgage');
+    });
+    const target = loans.find((a) => !mortgageProfiles[a.id]) ?? loans[0];
+    if (!target) return;
+    openEdit(target);
+    void tick().then(() => {
+      const sec = document.getElementById('edit-loan-terms-section');
+      sec?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const firstInput = sec?.querySelector('input') as HTMLInputElement | null;
+      firstInput?.focus();
+    });
+  });
 
   async function handleCreate(e: Event) {
     e.preventDefault();
@@ -996,7 +1032,7 @@
           </div>
         {/if}
         {#if editType === 'loan' || editType === 'liability'}
-          <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          <div id="edit-loan-terms-section" class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Mortgage / Loan Terms</div>
             <div class="grid grid-cols-2 gap-2.5">
               <div>

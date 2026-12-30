@@ -35,6 +35,14 @@
   let erBusy = $state(false);
   let erErr = $state('');
 
+  // Show all unknown-ER funds first so "Add Expense Ratios" always reveals them immediately.
+  let sortedFeeHoldings = $derived.by(() => {
+    const all = [...(analytics.fee_analysis?.holdings ?? [])];
+    const unknowns = all.filter((h) => h.unknown_er);
+    const knowns = all.filter((h) => !h.unknown_er).slice(0, 12);
+    return [...unknowns, ...knowns];
+  });
+
   function formatShares(micros: number): string {
     return (micros / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 4 });
   }
@@ -525,7 +533,7 @@
       {/if}
 
       <div class="max-h-64 space-y-1.5 overflow-y-auto pr-1 text-xs">
-        {#each analytics.fee_analysis.holdings.slice(0, 12) as fi}
+        {#each sortedFeeHoldings as fi}
           <div class="rounded-lg border px-3 py-2 {fi.high_fee_flag || fi.unknown_er ? 'border-amber-500/35 bg-amber-500/5' : 'border-slate-800 bg-slate-950/50'}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0 flex-1">

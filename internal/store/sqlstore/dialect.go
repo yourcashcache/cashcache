@@ -38,6 +38,9 @@ func New(dialect Dialect, writeDB, readDB *sql.DB) *Store {
 func (s *Store) Engine() string { return string(s.dialect) }
 
 func (s *Store) Close() error {
+	if s.dialect == DialectSQLite {
+		_, _ = s.writeDB.Exec("PRAGMA optimize")
+	}
 	errRead := s.readDB.Close()
 	if s.writeDB == s.readDB {
 		return errRead

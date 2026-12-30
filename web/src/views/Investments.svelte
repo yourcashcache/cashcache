@@ -4,7 +4,7 @@
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
   import type { Account, AllocationSlice, HoldingView, PortfolioSummary } from '../lib/types';
@@ -252,7 +252,15 @@
   }
 
   async function load(nextRange = historyRange) {
-    loading = true;
+    const cachedAccs = getCachedApi<{ accounts: Account[] }>('/accounts');
+    const cachedPort = getCachedApi<PortfolioSummary>(`/investments/portfolio?range=${encodeURIComponent(nextRange)}`);
+    if (cachedAccs) accounts = cachedAccs.accounts;
+    if (cachedPort) {
+      data = cachedPort;
+      loading = false;
+    } else {
+      loading = true;
+    }
     error = '';
     try {
       const [accRes, portRes] = await Promise.all([api.listAccounts(), api.getPortfolio(nextRange)]);

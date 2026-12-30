@@ -60,6 +60,21 @@ func (s *Server) hasAnyPasskeys(ctx context.Context) bool {
 	return err == nil && len(list) > 0
 }
 
+func (s *Server) userHasPasskeys(ctx context.Context, userID string) bool {
+	s.passkeyMu.Lock()
+	defer s.passkeyMu.Unlock()
+	list, err := s.loadAllPasskeysLocked(ctx)
+	if err != nil {
+		return false
+	}
+	for _, p := range list {
+		if p.UserID == userID {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) deleteUserPasskeys(ctx context.Context, userID string) {
 	s.passkeyMu.Lock()
 	defer s.passkeyMu.Unlock()

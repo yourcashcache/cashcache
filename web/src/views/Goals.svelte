@@ -16,7 +16,7 @@
     X
   } from 'lucide-svelte';
   import Sparkline from '../components/Sparkline.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney } from '../lib/format';
   import type {
     Account,
@@ -227,7 +227,15 @@
   }
 
   async function load() {
-    loading = true;
+    const cachedGoals = getCachedApi<{ goals: Goal[] }>('/goals');
+    const cachedAccs = getCachedApi<{ accounts: Account[] }>('/accounts');
+    if (cachedGoals && cachedAccs) {
+      goals = cachedGoals.goals;
+      accounts = cachedAccs.accounts;
+      loading = false;
+    } else {
+      loading = true;
+    }
     error = '';
     try {
       const [gRes, aRes] = await Promise.all([api.listGoals(), api.listAccounts()]);

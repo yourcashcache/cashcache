@@ -66,6 +66,9 @@ func (s *Store) MonthlyCategorySpendUpTo(ctx context.Context, minMonth, maxMonth
 		result[month][catID] += cents
 	}
 
+	minDate := minMonth + "-01"
+	maxDate := maxMonth + "-31"
+
 	// 1. Non-split transactions
 	rows, err := s.queryRead(ctx, `
 		SELECT substr(t.date, 1, 7) AS month,
@@ -73,15 +76,15 @@ func (s *Store) MonthlyCategorySpendUpTo(ctx context.Context, minMonth, maxMonth
 		       SUM(CASE WHEN t.type = 'income' THEN t.amount_cents ELSE -t.amount_cents END) AS net_cents
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
-		WHERE substr(t.date, 1, 7) >= ?
-		  AND substr(t.date, 1, 7) <= ?
+		WHERE t.date >= ?
+		  AND t.date <= ?
 		  AND t.status != 'removed'
 		  AND t.is_excluded_from_budget = ?
 		  AND a.include_in_budget = ?
 		  AND t.type IN ('expense', 'income')
 		  AND t.category_id IS NOT NULL
 		  AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-		GROUP BY month, t.category_id`, minMonth, maxMonth, s.boolArg(false), s.boolArg(true))
+		GROUP BY month, t.category_id`, minDate, maxDate, s.boolArg(false), s.boolArg(true))
 	if err != nil {
 		return nil, 0, fmt.Errorf("query non-split monthly spend: %w", err)
 	}
@@ -104,14 +107,14 @@ func (s *Store) MonthlyCategorySpendUpTo(ctx context.Context, minMonth, maxMonth
 		FROM transaction_splits s
 		JOIN transactions t ON t.id = s.transaction_id
 		JOIN accounts a ON a.id = t.account_id
-		WHERE substr(t.date, 1, 7) >= ?
-		  AND substr(t.date, 1, 7) <= ?
+		WHERE t.date >= ?
+		  AND t.date <= ?
 		  AND t.status != 'removed'
 		  AND t.is_excluded_from_budget = ?
 		  AND a.include_in_budget = ?
 		  AND t.type IN ('expense', 'income')
 		  AND s.category_id IS NOT NULL
-		GROUP BY month, s.category_id`, minMonth, maxMonth, s.boolArg(false), s.boolArg(true))
+		GROUP BY month, s.category_id`, minDate, maxDate, s.boolArg(false), s.boolArg(true))
 	if err != nil {
 		return nil, 0, fmt.Errorf("query split monthly spend: %w", err)
 	}
@@ -128,18 +131,21 @@ func (s *Store) MonthlyCategorySpendUpTo(ctx context.Context, minMonth, maxMonth
 
 	// 3. Uncategorized expense spending in targetMonth
 	var uncat int64
+	targetStart := maxMonth + "-01"
+	targetEnd := maxMonth + "-31"
 	err = s.queryRowRead(ctx, `
 		SELECT COALESCE(SUM(-t.amount_cents), 0)
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
-		WHERE substr(t.date, 1, 7) = ?
+		WHERE t.date >= ?
+		  AND t.date <= ?
 		  AND t.status != 'removed'
 		  AND t.is_excluded_from_budget = ?
 		  AND a.include_in_budget = ?
 		  AND t.type = 'expense'
 		  AND t.category_id IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)`,
-		maxMonth, s.boolArg(false), s.boolArg(true),
+		targetStart, targetEnd, s.boolArg(false), s.boolArg(true),
 	).Scan(&uncat)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query uncategorized spend: %w", err)

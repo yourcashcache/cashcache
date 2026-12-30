@@ -3,7 +3,7 @@
   import { Download } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
-  import { api } from '../lib/api';
+  import { api, buildReportsQuery, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
   import { formatCompactDollars, formatMoney } from '../lib/format';
   import type { CashFlowReport, ReportsAnalytics } from '../lib/types';
@@ -306,13 +306,20 @@
   }
 
   async function load() {
-    loading = true;
+    const opts = customMode ? { start_date: customStart, end_date: customEnd } : months;
+    const cached = getCachedApi<ReportsAnalytics>(`/reports/analytics?${buildReportsQuery(opts)}`);
+    if (cached) {
+      analytics = cached;
+      if (cached.cash_flow) data = cached.cash_flow;
+      loading = false;
+    } else {
+      loading = true;
+    }
     error = '';
     try {
-      const opts = customMode ? { start_date: customStart, end_date: customEnd } : months;
-      const [repRes, anRes] = await Promise.all([api.cashFlowReport(opts), api.reportsAnalytics(opts)]);
-      data = repRes;
+      const anRes = await api.reportsAnalytics(opts);
       analytics = anRes;
+      data = anRes.cash_flow ?? (await api.cashFlowReport(opts));
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load reports';
     } finally {

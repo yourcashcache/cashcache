@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatAccountType, formatMoney, todayISO } from '../lib/format';
   import type { Account } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -89,7 +89,14 @@
   });
 
   async function load() {
-    loading = true;
+    const cached = getCachedApi<{ accounts: Account[]; rentcast_configured?: boolean }>('/accounts');
+    if (cached) {
+      accounts = cached.accounts;
+      rentcastConfigured = Boolean(cached.rentcast_configured);
+      loading = false;
+    } else {
+      loading = true;
+    }
     error = '';
     try {
       const res = await api.listAccounts();

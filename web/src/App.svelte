@@ -35,22 +35,87 @@
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import QuickAddModal from './components/QuickAddModal.svelte';
   import ToastStack from './components/ToastStack.svelte';
-  import { api } from './lib/api';
+  import { api, invalidateApiCache } from './lib/api';
   import type { AppLockPrefs, User } from './lib/types';
   import { ui } from './lib/ui.svelte';
-  import Accounts from './views/Accounts.svelte';
-  import Budgets from './views/Budgets.svelte';
-  import Connections from './views/Connections.svelte';
   import Dashboard from './views/Dashboard.svelte';
-  import Goals from './views/Goals.svelte';
-  import Investments from './views/Investments.svelte';
-  import NetWorth from './views/NetWorth.svelte';
-  import Recurring from './views/Recurring.svelte';
-  import Reports from './views/Reports.svelte';
-  import Rules from './views/Rules.svelte';
-  import Settings from './views/Settings.svelte';
   import SetupOrLogin from './views/SetupOrLogin.svelte';
-  import Transactions from './views/Transactions.svelte';
+  import type AccountsComp from './views/Accounts.svelte';
+  import type BudgetsComp from './views/Budgets.svelte';
+  import type ConnectionsComp from './views/Connections.svelte';
+  import type GoalsComp from './views/Goals.svelte';
+  import type InvestmentsComp from './views/Investments.svelte';
+  import type NetWorthComp from './views/NetWorth.svelte';
+  import type RecurringComp from './views/Recurring.svelte';
+  import type ReportsComp from './views/Reports.svelte';
+  import type RulesComp from './views/Rules.svelte';
+  import type SettingsComp from './views/Settings.svelte';
+  import type TransactionsComp from './views/Transactions.svelte';
+
+  type LoadedViews = {
+    accounts?: typeof AccountsComp;
+    budgets?: typeof BudgetsComp;
+    connections?: typeof ConnectionsComp;
+    goals?: typeof GoalsComp;
+    investments?: typeof InvestmentsComp;
+    networth?: typeof NetWorthComp;
+    recurring?: typeof RecurringComp;
+    reports?: typeof ReportsComp;
+    rules?: typeof RulesComp;
+    settings?: typeof SettingsComp;
+    transactions?: typeof TransactionsComp;
+  };
+
+  let loadedViews = $state<LoadedViews>({});
+  const pendingViewLoads = new Map<string, Promise<void>>();
+
+  function preloadView(tab: string) {
+    if (tab === 'dashboard' || tab === 'more-hub') return;
+    if (loadedViews[tab as keyof LoadedViews] || pendingViewLoads.has(tab)) return;
+    const loader = (async () => {
+      switch (tab) {
+        case 'accounts':
+          loadedViews.accounts = (await import('./views/Accounts.svelte')).default;
+          break;
+        case 'budgets':
+          loadedViews.budgets = (await import('./views/Budgets.svelte')).default;
+          break;
+        case 'connections':
+          loadedViews.connections = (await import('./views/Connections.svelte')).default;
+          break;
+        case 'goals':
+          loadedViews.goals = (await import('./views/Goals.svelte')).default;
+          break;
+        case 'investments':
+          loadedViews.investments = (await import('./views/Investments.svelte')).default;
+          break;
+        case 'networth':
+          loadedViews.networth = (await import('./views/NetWorth.svelte')).default;
+          break;
+        case 'recurring':
+          loadedViews.recurring = (await import('./views/Recurring.svelte')).default;
+          break;
+        case 'reports':
+          loadedViews.reports = (await import('./views/Reports.svelte')).default;
+          break;
+        case 'rules':
+          loadedViews.rules = (await import('./views/Rules.svelte')).default;
+          break;
+        case 'settings':
+          loadedViews.settings = (await import('./views/Settings.svelte')).default;
+          break;
+        case 'transactions':
+          loadedViews.transactions = (await import('./views/Transactions.svelte')).default;
+          break;
+      }
+    })();
+    pendingViewLoads.set(tab, loader);
+    void loader.finally(() => pendingViewLoads.delete(tab));
+  }
+
+  $effect(() => {
+    preloadView(activeTab);
+  });
 
   const TAB_TO_PATH: Record<string, string> = {
     dashboard: '/',
@@ -484,7 +549,25 @@
         authError = '';
         loadingAuth = false;
         if (user) {
-          void loadLockSettings(user, false);
+          if (status.lock_prefs) {
+            let cachedUserId = '';
+            try {
+              cachedUserId = localStorage.getItem(LOCK_USER_KEY) ?? '';
+              localStorage.setItem(LOCK_USER_KEY, user.id);
+            } catch {
+              // ignore storage errors
+            }
+            hasPasskeys = Boolean(status.has_passkeys);
+            persistLockPrefs(status.lock_prefs);
+            if (hasPasskeys) passkeyLoginAvailable = true;
+            if (!status.lock_prefs.enabled) {
+              handleUnlocked();
+            } else if (cachedUserId !== user.id && shouldLockOnLoad(status.lock_prefs)) {
+              lockApp();
+            }
+          } else {
+            void loadLockSettings(user, false);
+          }
           if (activeTab !== 'dashboard') {
             void refreshBadges();
           }
@@ -518,6 +601,7 @@
     try {
       await api.logout();
     } finally {
+      invalidateApiCache();
       user = null;
       initialized = true;
     }
@@ -812,6 +896,8 @@
               {#each group.items as item}
                 <button
                   onclick={() => navigate(item.id)}
+                  onmouseenter={() => preloadView(item.id)}
+                  onfocus={() => preloadView(item.id)}
                   class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition {activeTab === item.id
                     ? 'bg-emerald-500/15 text-emerald-300'
                     : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'}"
@@ -1144,98 +1230,138 @@
             }}
           />
         {:else if activeTab === 'budgets'}
-          <Budgets
-            onFilterTransactions={(catID, month, catName) => {
-              navigate('transactions', {
-                query: { category: catID, month },
-                drill: {
-                  parentTab: 'budgets',
-                  filterLabel: catName ? `${catName} · ${month}` : month,
-                  clearable: true
-                }
-              });
-            }}
-          />
-        {:else if activeTab === 'networth'}
-          <NetWorth />
-        {:else if activeTab === 'reports'}
-          <Reports
-            onFilterCategory={(catID, startDate, endDate, catName) => {
-              navigate('transactions', {
-                query: { category: catID, start: startDate, end: endDate },
-                drill: { parentTab: 'reports', filterLabel: catName || 'Category', clearable: true }
-              });
-            }}
-            onFilterMerchant={(merchant, startDate, endDate) => {
-              navigate('transactions', {
-                query: { search: merchant, start: startDate, end: endDate },
-                drill: { parentTab: 'reports', filterLabel: merchant, clearable: true }
-              });
-            }}
-            onFilterTag={(tagID, startDate, endDate, tagName) => {
-              navigate('transactions', {
-                query: { tag: tagID, start: startDate, end: endDate },
-                drill: { parentTab: 'reports', filterLabel: tagName ? `#${tagName}` : 'Tag', clearable: true }
-              });
-            }}
-          />
-        {:else if activeTab === 'investments'}
-          <Investments />
-        {:else if activeTab === 'accounts'}
-          <Accounts
-            onFilterAccount={(accID, accName) => {
-              navigate('transactions', {
-                query: { account: accID },
-                drill: { parentTab: 'accounts', filterLabel: accName || 'Account', clearable: true }
-              });
-            }}
-          />
-        {:else if activeTab === 'goals'}
-          <Goals />
-        {:else if activeTab === 'transactions'}
-          {#key txnRouteKey}
-            <Transactions
-              initialAccountID={txnInitAcc}
-              initialCategoryID={txnInitCat}
-              initialMonth={txnInitMonth}
-              initialStartDate={txnInitStart}
-              initialEndDate={txnInitEnd}
-              initialSearch={txnInitSearch}
-              initialTagID={txnInitTag}
-              onClearInitialFilters={() => {
-                txnInitAcc = '';
-                txnInitCat = '';
-                txnInitMonth = '';
-                txnInitStart = '';
-                txnInitEnd = '';
-                txnInitSearch = '';
-                txnInitTag = '';
-                drillContext = null;
-              }}
-              onCreateRuleFromTxn={(pattern) => {
-                rulePrefill = pattern;
-                navigate('rules', {
+          {#if loadedViews.budgets}
+            <loadedViews.budgets
+              onFilterTransactions={(catID, month, catName) => {
+                navigate('transactions', {
+                  query: { category: catID, month },
                   drill: {
-                    parentTab: 'transactions',
-                    filterLabel: pattern ? `"${pattern}"` : 'New Rule',
-                    clearable: false
+                    parentTab: 'budgets',
+                    filterLabel: catName ? `${catName} · ${month}` : month,
+                    clearable: true
                   }
                 });
               }}
             />
-          {/key}
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
+        {:else if activeTab === 'networth'}
+          {#if loadedViews.networth}
+            <loadedViews.networth />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
+        {:else if activeTab === 'reports'}
+          {#if loadedViews.reports}
+            <loadedViews.reports
+              onFilterCategory={(catID, startDate, endDate, catName) => {
+                navigate('transactions', {
+                  query: { category: catID, start: startDate, end: endDate },
+                  drill: { parentTab: 'reports', filterLabel: catName || 'Category', clearable: true }
+                });
+              }}
+              onFilterMerchant={(merchant, startDate, endDate) => {
+                navigate('transactions', {
+                  query: { search: merchant, start: startDate, end: endDate },
+                  drill: { parentTab: 'reports', filterLabel: merchant, clearable: true }
+                });
+              }}
+              onFilterTag={(tagID, startDate, endDate, tagName) => {
+                navigate('transactions', {
+                  query: { tag: tagID, start: startDate, end: endDate },
+                  drill: { parentTab: 'reports', filterLabel: tagName ? `#${tagName}` : 'Tag', clearable: true }
+                });
+              }}
+            />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
+        {:else if activeTab === 'investments'}
+          {#if loadedViews.investments}
+            <loadedViews.investments />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
+        {:else if activeTab === 'accounts'}
+          {#if loadedViews.accounts}
+            <loadedViews.accounts
+              onFilterAccount={(accID, accName) => {
+                navigate('transactions', {
+                  query: { account: accID },
+                  drill: { parentTab: 'accounts', filterLabel: accName || 'Account', clearable: true }
+                });
+              }}
+            />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
+        {:else if activeTab === 'goals'}
+          {#if loadedViews.goals}
+            <loadedViews.goals />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
+        {:else if activeTab === 'transactions'}
+          {#if loadedViews.transactions}
+            {#key txnRouteKey}
+              <loadedViews.transactions
+                initialAccountID={txnInitAcc}
+                initialCategoryID={txnInitCat}
+                initialMonth={txnInitMonth}
+                initialStartDate={txnInitStart}
+                initialEndDate={txnInitEnd}
+                initialSearch={txnInitSearch}
+                initialTagID={txnInitTag}
+                onClearInitialFilters={() => {
+                  txnInitAcc = '';
+                  txnInitCat = '';
+                  txnInitMonth = '';
+                  txnInitStart = '';
+                  txnInitEnd = '';
+                  txnInitSearch = '';
+                  txnInitTag = '';
+                  drillContext = null;
+                }}
+                onCreateRuleFromTxn={(pattern) => {
+                  rulePrefill = pattern;
+                  navigate('rules', {
+                    drill: {
+                      parentTab: 'transactions',
+                      filterLabel: pattern ? `"${pattern}"` : 'New Rule',
+                      clearable: false
+                    }
+                  });
+                }}
+              />
+            {/key}
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
         {:else if activeTab === 'recurring'}
-          <Recurring />
+          {#if loadedViews.recurring}
+            <loadedViews.recurring />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
         {:else if activeTab === 'connections'}
-          <Connections onNavigate={(t) => navigate(t)} />
+          {#if loadedViews.connections}
+            <loadedViews.connections onNavigate={(t) => navigate(t)} />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
         {:else if activeTab === 'rules'}
-          <Rules
-            prefillPattern={rulePrefill}
-            onClearPrefill={() => {
-              rulePrefill = '';
-              drillContext = null;
-            }}
-          />
+          {#if loadedViews.rules}
+            <loadedViews.rules
+              prefillPattern={rulePrefill}
+              onClearPrefill={() => {
+                rulePrefill = '';
+                drillContext = null;
+              }}
+            />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
         {:else if activeTab === 'more-hub'}
           <div class="space-y-4">
             <h2 class="text-2xl font-semibold text-white">More</h2>
@@ -1304,24 +1430,28 @@
             </div>
           </div>
         {:else if activeTab === 'settings'}
-          <Settings
-            {user}
-            onUserUpdate={(u) => (user = u)}
-            onLockPrefsChange={(nextPrefs, nextHasPasskeys) => {
-              persistLockPrefs(nextPrefs);
-              hasPasskeys = nextHasPasskeys;
-              if (nextHasPasskeys) passkeyLoginAvailable = true;
-              if (!nextPrefs.enabled) {
-                isLocked = false;
-                try {
-                  localStorage.setItem(LOCK_FLAG_KEY, '0');
-                } catch {
-                  // ignore
+          {#if loadedViews.settings}
+            <loadedViews.settings
+              {user}
+              onUserUpdate={(u) => (user = u)}
+              onLockPrefsChange={(nextPrefs, nextHasPasskeys) => {
+                persistLockPrefs(nextPrefs);
+                hasPasskeys = nextHasPasskeys;
+                if (nextHasPasskeys) passkeyLoginAvailable = true;
+                if (!nextPrefs.enabled) {
+                  isLocked = false;
+                  try {
+                    localStorage.setItem(LOCK_FLAG_KEY, '0');
+                  } catch {
+                    // ignore
+                  }
                 }
-              }
-            }}
-            onTestLock={() => lockApp()}
-          />
+              }}
+              onTestLock={() => lockApp()}
+            />
+          {:else}
+            <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
+          {/if}
         {/if}
       </div>
     </main>
@@ -1332,6 +1462,7 @@
         {#each mobileNavItems as item}
           <button
             onclick={() => navigate(item.id)}
+            onpointerdown={() => preloadView(item.id)}
             class="relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition active:scale-95 {activeTab === item.id
               ? 'text-emerald-400'
               : 'text-slate-400'}"

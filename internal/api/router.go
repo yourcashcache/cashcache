@@ -87,6 +87,7 @@ func (s *Server) buildRouter() http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(s.requestLogger)
+	r.Use(middleware.Compress(5))
 
 	r.Route("/api/v1", func(api chi.Router) {
 		// Public healthcheck (used by distroless /money -healthcheck)

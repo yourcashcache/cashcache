@@ -11,7 +11,7 @@
   } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Sparkline from '../components/Sparkline.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { formatMoney, formatMoneyParts } from '../lib/format';
   import type {
     CategoryGroup,
@@ -93,9 +93,21 @@
   );
 
   async function load() {
-    loading = true;
-    error = '';
     const curMonth = new Date().toISOString().slice(0, 7);
+    const cachedDash = getCachedApi<DashboardSummary>('/dashboard');
+    const cachedCats = getCachedApi<{ groups: CategoryGroup[] }>('/categories');
+    const cachedNW = getCachedApi<NetWorthHistory>('/net-worth?range=1M');
+    const cachedBud = getCachedApi<MonthlyBudgetSummary>(`/budgets?month=${encodeURIComponent(curMonth)}`);
+    if (cachedDash) {
+      data = cachedDash;
+      loading = false;
+    } else {
+      loading = true;
+    }
+    if (cachedCats) groups = cachedCats.groups;
+    if (cachedNW) nwHistory = cachedNW;
+    if (cachedBud) budgetData = cachedBud;
+    error = '';
     const [dashRes, catRes, nwRes, budRes] = await Promise.allSettled([
       api.dashboard(),
       api.listCategories(),

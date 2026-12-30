@@ -28,6 +28,8 @@ export interface AuthStatus {
   user: User | null;
   trusted_header_mode: boolean;
   passkey_login_available?: boolean;
+  lock_prefs?: AppLockPrefs;
+  has_passkeys?: boolean;
 }
 
 export interface PasskeyInfo {
@@ -790,6 +792,7 @@ export interface ReportsAnalytics {
   weekday_averages: WeekdaySpendPoint[];
   outliers: SpendOutlier[];
   tag_rollup: TagRollupRow[];
+  cash_flow?: CashFlowReport;
 }
 
 export interface NotificationPrefs {

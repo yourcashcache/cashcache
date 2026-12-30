@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"money/internal/categorizer"
@@ -15,12 +16,70 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	today := domain.TodayISO()
 	month := today[:7]
+	startTime, _ := time.Parse("2006-01-02", today)
+	end30 := startTime.AddDate(0, 0, 30).Format("2006-01-02")
+	since35 := startTime.AddDate(0, 0, -35).Format("2006-01-02")
 
-	accounts, err := s.store.ListAccounts(ctx)
-	if err != nil {
+	var (
+		accounts       []domain.Account
+		accErr         error
+		income         int64
+		expense        int64
+		cfErr          error
+		uncatCount     int
+		uncatErr       error
+		unhealthyConns int
+		rules          []domain.RecurringRule
+		occs           []domain.RecurringOccurrence
+		alertTxns      []domain.Transaction
+		alertErr       error
+	)
+
+	var wg sync.WaitGroup
+	wg.Add(7)
+	go func() {
+		defer wg.Done()
+		accounts, accErr = s.store.ListAccounts(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		income, expense, cfErr = s.store.MonthlyCashFlow(ctx, month)
+	}()
+	go func() {
+		defer wg.Done()
+		uncatCount, uncatErr = s.store.CountUncategorizedTransactions(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		unhealthyConns, _ = s.store.CountUnhealthyConnections(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		rules, _ = s.store.ListRecurringRules(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		occs, _ = s.store.ListRecurringOccurrences(ctx, today, end30)
+	}()
+	go func() {
+		defer wg.Done()
+		alertTxns, _, alertErr = s.store.ListTransactions(ctx, domain.TransactionFilter{StartDate: since35, Limit: 200})
+	}()
+	wg.Wait()
+
+	if accErr != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load accounts")
 		return
 	}
+	if cfErr != nil {
+		writeError(w, http.StatusInternalServerError, "failed to compute cash flow")
+		return
+	}
+	if uncatErr != nil {
+		writeError(w, http.StatusInternalServerError, "failed to count uncategorized transactions")
+		return
+	}
+
 	var assets, liabilities int64
 	for _, a := range accounts {
 		if !a.IncludeInNetWorth {
@@ -37,35 +96,24 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	income, expense, err := s.store.MonthlyCashFlow(ctx, month)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to compute cash flow")
-		return
-	}
-	uncatCount, err := s.store.CountUncategorizedTransactions(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to count uncategorized transactions")
-		return
-	}
-	unhealthyConns, _ := s.store.CountUnhealthyConnections(ctx)
-	recent, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{Limit: 10})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load recent transactions")
-		return
+	var recent []domain.Transaction
+	if alertErr == nil && len(alertTxns) >= 10 {
+		recent = alertTxns[:10]
+	} else {
+		var recErr error
+		recent, _, recErr = s.store.ListTransactions(ctx, domain.TransactionFilter{Limit: 10})
+		if recErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load recent transactions")
+			return
+		}
 	}
 
-	startTime, _ := time.Parse("2006-01-02", today)
-	end30 := startTime.AddDate(0, 0, 30).Format("2006-01-02")
-	since35 := startTime.AddDate(0, 0, -35).Format("2006-01-02")
-	rules, _ := s.store.ListRecurringRules(ctx)
-	occs, _ := s.store.ListRecurringOccurrences(ctx, today, end30)
 	proj := recurring.ProjectBalances(accounts, rules, occs, today, 30)
 	upcoming := proj.UpcomingEvents
 	if len(upcoming) > 5 {
 		upcoming = upcoming[:5]
 	}
 
-	alertTxns, _, _ := s.store.ListTransactions(ctx, domain.TransactionFilter{StartDate: since35, Limit: 200})
 	alerts := computeDashboardAlerts(proj, alertTxns, rules, startTime)
 
 	writeJSON(w, http.StatusOK, domain.DashboardSummary{

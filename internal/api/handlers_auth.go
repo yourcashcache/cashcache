@@ -62,13 +62,18 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"initialized":             count > 0,
 		"authenticated":           user != nil,
 		"user":                    user,
 		"trusted_header_mode":     s.auth.TrustedHeader() != "",
 		"passkey_login_available": s.hasAnyPasskeys(r.Context()),
-	})
+	}
+	if user != nil {
+		resp["lock_prefs"] = s.loadAppLockPrefs(r.Context(), user.ID)
+		resp["has_passkeys"] = s.userHasPasskeys(r.Context(), user.ID)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +239,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
+	s.auth.InvalidateUserSessions(user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -294,6 +300,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed saving TOTP secret")
 		return
 	}
+	s.auth.InvalidateUserSessions(user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": true})
 }
 
@@ -336,6 +343,7 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed disabling TOTP")
 		return
 	}
+	s.auth.InvalidateUserSessions(user.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": false})
 }
 
@@ -441,6 +449,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to delete user")
 		return
 	}
+	s.auth.InvalidateUserSessions(targetID)
 	s.deleteUserPasskeys(r.Context(), targetID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

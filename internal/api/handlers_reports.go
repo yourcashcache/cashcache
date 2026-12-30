@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"money/internal/budget"
@@ -111,11 +112,6 @@ func (s *Server) handleCashFlowReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errCode, errMsg)
 		return
 	}
-	months := rng.months
-	periodStart := rng.periodStart
-	endDate := rng.endDate
-	monthOrder := rng.monthOrder
-
 	ctx := r.Context()
 
 	catColorByID := make(map[string]string)
@@ -129,11 +125,19 @@ func (s *Server) handleCashFlowReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	txns, err := s.loadPostedTxnsInRange(ctx, periodStart, endDate)
+	txns, err := s.loadPostedTxnsInRange(ctx, rng.periodStart, rng.endDate)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load transactions for report")
 		return
 	}
+	writeJSON(w, http.StatusOK, computeCashFlowReport(rng, txns, catColorByID, catNameByID))
+}
+
+func computeCashFlowReport(rng reportRange, txns []domain.Transaction, catColorByID, catNameByID map[string]string) domain.CashFlowReport {
+	months := rng.months
+	periodStart := rng.periodStart
+	endDate := rng.endDate
+	monthOrder := rng.monthOrder
 
 	monthlyMap := make(map[string]*domain.MonthlyCashFlowPoint, len(monthOrder))
 	for _, m := range monthOrder {
@@ -297,7 +301,7 @@ func (s *Server) handleCashFlowReport(w http.ResponseWriter, r *http.Request) {
 		avgSavings = math.Round((float64(totalNet)/float64(totalIncome))*1000) / 10
 	}
 
-	writeJSON(w, http.StatusOK, domain.CashFlowReport{
+	return domain.CashFlowReport{
 		Months:             months,
 		PeriodStart:        periodStart,
 		PeriodEnd:          endDate,
@@ -308,7 +312,7 @@ func (s *Server) handleCashFlowReport(w http.ResponseWriter, r *http.Request) {
 		MonthlySeries:      series,
 		SpendingByCategory: catList,
 		TopMerchants:       merchList,
-	})
+	}
 }
 
 func (s *Server) handleReportsAnalytics(w http.ResponseWriter, r *http.Request) {
@@ -318,25 +322,6 @@ func (s *Server) handleReportsAnalytics(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ctx := r.Context()
-
-	catColorByID := make(map[string]string)
-	catNameByID := make(map[string]string)
-	catGroupByID := make(map[string]string)
-	if groups, err := s.store.ListGroupsWithCategories(ctx); err == nil {
-		for _, g := range groups {
-			for _, c := range g.Categories {
-				catColorByID[c.ID] = c.Color
-				catNameByID[c.ID] = c.Name
-				catGroupByID[c.ID] = g.Name
-			}
-		}
-	}
-
-	txns, err := s.loadPostedTxnsInRange(ctx, rng.periodStart, rng.endDate)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load transactions for analytics")
-		return
-	}
 
 	// Preceding equal-length window for period-over-period comparison.
 	stDate, _ := time.Parse("2006-01-02", rng.periodStart)
@@ -349,11 +334,62 @@ func (s *Server) handleReportsAnalytics(w http.ResponseWriter, r *http.Request) 
 	prevStart := prevEnd.AddDate(0, 0, -(spanDays - 1))
 	prevStartISO := prevStart.Format("2006-01-02")
 	prevEndISO := prevEnd.Format("2006-01-02")
-	prevTxns, _ := s.loadPostedTxnsInRange(ctx, prevStartISO, prevEndISO)
 
-	rules, _ := s.store.ListRecurringRules(ctx)
-	accounts, _ := s.store.ListAccounts(ctx)
-	holdings, _ := s.store.ListLatestHoldings(ctx)
+	var (
+		groups   []domain.CategoryGroup
+		txns     []domain.Transaction
+		txnErr   error
+		prevTxns []domain.Transaction
+		rules    []domain.RecurringRule
+		accounts []domain.Account
+		holdings []domain.HoldingView
+	)
+
+	var wg sync.WaitGroup
+	wg.Add(6)
+	go func() {
+		defer wg.Done()
+		groups, _ = s.store.ListGroupsWithCategories(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		txns, txnErr = s.loadPostedTxnsInRange(ctx, rng.periodStart, rng.endDate)
+	}()
+	go func() {
+		defer wg.Done()
+		prevTxns, _ = s.loadPostedTxnsInRange(ctx, prevStartISO, prevEndISO)
+	}()
+	go func() {
+		defer wg.Done()
+		rules, _ = s.store.ListRecurringRules(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		accounts, _ = s.store.ListAccounts(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		holdings, _ = s.store.ListLatestHoldings(ctx)
+	}()
+	wg.Wait()
+
+	if txnErr != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load transactions for analytics")
+		return
+	}
+
+	catColorByID := make(map[string]string)
+	catNameByID := make(map[string]string)
+	catGroupByID := make(map[string]string)
+	for _, g := range groups {
+		for _, c := range g.Categories {
+			catColorByID[c.ID] = c.Color
+			catNameByID[c.ID] = c.Name
+			catGroupByID[c.ID] = g.Name
+		}
+	}
+
+	cashFlow := computeCashFlowReport(rng, txns, catColorByID, catNameByID)
 
 	// Helpers to resolve category info.
 	resolveCat := func(cid, cname, ccolor *string) (string, string, string, string) {
@@ -787,6 +823,7 @@ func (s *Server) handleReportsAnalytics(w http.ResponseWriter, r *http.Request) 
 		WeekdayAverages:  wdAverages,
 		Outliers:         outliers,
 		TagRollup:        tagRows,
+		CashFlow:         &cashFlow,
 	})
 }
 

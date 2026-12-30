@@ -4,7 +4,7 @@
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend } from '../lib/charts';
   import { dollarsToCents, formatAccountType, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
   import type { Account, NetWorthHistory } from '../lib/types';
@@ -120,7 +120,13 @@
   });
 
   async function load() {
-    loading = true;
+    const cached = getCachedApi<NetWorthHistory>(`/net-worth?range=${encodeURIComponent(range)}`);
+    if (cached) {
+      data = cached;
+      loading = false;
+    } else {
+      loading = true;
+    }
     error = '';
     try {
       data = await api.getNetWorth(range);

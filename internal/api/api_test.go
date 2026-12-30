@@ -2,11 +2,13 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -2194,6 +2196,93 @@ func TestReportsAnalyticsAPI(t *testing.T) {
 	}
 	if len(rep.WeekdayAverages) != 7 || rep.FinancialHealth.LiquidCashCents != 1500000 {
 		t.Fatalf("unexpected health/weekday metrics: health=%+v wd=%d", rep.FinancialHealth, len(rep.WeekdayAverages))
+	}
+	if rep.CashFlow == nil || rep.CashFlow.TotalIncomeCents != 500000 || rep.CashFlow.TotalExpenseCents != 25000 {
+		t.Fatalf("expected embedded cash_flow in analytics response, got %+v", rep.CashFlow)
+	}
+}
+
+func TestPerformanceOptimizations(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "perf.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	// Verify migration v8 indexes exist in SQLite
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open readonly: %v", err)
+	}
+	defer func() { _ = rawDB.Close() }()
+	for _, idxName := range []string{
+		"idx_transactions_status_date",
+		"idx_transactions_uncategorized",
+		"idx_transaction_tags_tag_txn",
+		"idx_investment_txns_date",
+	} {
+		var got string
+		if err := rawDB.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idxName).Scan(&got); err != nil {
+			t.Fatalf("expected index %s to exist: %v", idxName, err)
+		}
+	}
+
+	authSvc := auth.NewService(st, false, "")
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam", "password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Verify gzip compression and embedded lock_prefs/has_passkeys in /auth/status
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/auth/status", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.Header.Set("X-Requested-With", "fetch")
+	gResp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("gzip status req: %v", err)
+	}
+	defer gResp.Body.Close()
+	if gResp.Header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", gResp.Header.Get("Content-Encoding"))
+	}
+	gr, err := gzip.NewReader(gResp.Body)
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	defer gr.Close()
+	var statusPayload map[string]any
+	if err := json.NewDecoder(gr).Decode(&statusPayload); err != nil {
+		t.Fatalf("decode gzipped auth/status: %v", err)
+	}
+	if _, ok := statusPayload["lock_prefs"]; !ok {
+		t.Fatalf("expected lock_prefs in authenticated /auth/status: %+v", statusPayload)
+	}
+	if _, ok := statusPayload["has_passkeys"]; !ok {
+		t.Fatalf("expected has_passkeys in authenticated /auth/status: %+v", statusPayload)
+	}
+
+	// Verify session cache invalidates cleanly on logout
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 before logout, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", map[string]any{})
+	resp.Body.Close()
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after logout (cache invalidated), got %d", resp.StatusCode)
 	}
 }
 

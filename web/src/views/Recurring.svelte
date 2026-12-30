@@ -3,7 +3,7 @@
   import { AlertTriangle, Check, Plus, SkipForward, Sparkles, Trash2, X } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, ProjectedEvent, ProjectionSummary, RecurringRule, RecurringSuggestion } from '../lib/types';
@@ -130,7 +130,21 @@
   });
 
   async function load() {
-    loading = true;
+    const cachedAccs = getCachedApi<{ accounts: Account[] }>('/accounts');
+    const cachedCats = getCachedApi<{ groups: CategoryGroup[] }>('/categories');
+    const cachedRec = getCachedApi<{ rules: RecurringRule[] }>('/recurring');
+    const cachedProj = getCachedApi<ProjectionSummary>('/projections?days=90');
+    const cachedSug = getCachedApi<{ suggestions: RecurringSuggestion[]; scanned_count?: number; lookback_days?: number }>('/recurring/suggestions');
+    if (cachedAccs) accounts = cachedAccs.accounts;
+    if (cachedCats) groups = cachedCats.groups;
+    if (cachedRec) rules = cachedRec.rules;
+    if (cachedProj) projections = cachedProj;
+    if (cachedSug) {
+      suggestions = cachedSug.suggestions;
+      scannedCount = cachedSug.scanned_count ?? 0;
+      lookbackDays = cachedSug.lookback_days ?? 400;
+    }
+    loading = !(cachedRec && cachedProj);
     error = '';
     try {
       const [accRes, catRes, recRes, projRes, sugRes] = await Promise.all([

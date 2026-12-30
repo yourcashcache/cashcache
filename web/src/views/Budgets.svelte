@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles, X } from 'lucide-svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney } from '../lib/format';
   import type { BudgetCategoryView, MonthlyBudgetSummary } from '../lib/types';
 
@@ -57,7 +57,17 @@
   });
 
   async function load() {
-    loading = true;
+    const cached = getCachedApi<MonthlyBudgetSummary>(`/budgets?month=${encodeURIComponent(month)}`);
+    if (cached) {
+      data = cached;
+      if (!newCatGroupID && cached.groups.length > 0) {
+        const exp = cached.groups.find((g) => g.kind === 'expense') ?? cached.groups[0];
+        newCatGroupID = exp.id;
+      }
+      loading = false;
+    } else {
+      loading = true;
+    }
     error = '';
     try {
       data = await api.getBudgets(month);

@@ -355,15 +355,15 @@ func (s *Store) MonthlyInvestmentIncome(ctx context.Context, months int) ([]doma
 	}
 	now := time.Now().UTC()
 	startMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -(months - 1), 0)
-	minMonth := startMonth.Format("2006-01")
+	startDate := startMonth.Format("2006-01-02")
 
 	rows, err := s.queryRead(ctx, `
 		SELECT substr(date, 1, 7) AS month, SUM(ABS(amount_cents))
 		FROM investment_transactions
 		WHERE subtype IN ('dividend', 'interest')
-		  AND substr(date, 1, 7) >= ?
+		  AND date >= ?
 		GROUP BY month
-		ORDER BY month ASC`, minMonth)
+		ORDER BY month ASC`, startDate)
 	if err != nil {
 		return nil, fmt.Errorf("query monthly investment income: %w", err)
 	}

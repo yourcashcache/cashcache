@@ -46,32 +46,95 @@ export class ApiError extends Error {
   }
 }
 
+const getCache = new Map<string, { data: unknown; ts: number }>();
+const inFlightGets = new Map<string, Promise<unknown>>();
+let cacheEpoch = 0;
+
+function isCacheableGet(path: string, method: string): boolean {
+  if (method !== 'GET') return false;
+  if (path.startsWith('/auth/') || path.startsWith('/system/backups')) return false;
+  if (path.includes('refresh=true')) return false;
+  return true;
+}
+
+export function getCachedApi<T>(path: string): T | undefined {
+  const hit = getCache.get(path);
+  return hit ? (hit.data as T) : undefined;
+}
+
+export function invalidateApiCache(): void {
+  cacheEpoch++;
+  getCache.clear();
+  inFlightGets.clear();
+}
+
+export function buildReportsQuery(opts: number | { months?: number; start_date?: string; end_date?: string } = 6): string {
+  if (typeof opts === 'number') return `months=${opts}`;
+  const qs = new URLSearchParams();
+  if (opts.start_date && opts.end_date) {
+    qs.set('start_date', opts.start_date);
+    qs.set('end_date', opts.end_date);
+  } else {
+    qs.set('months', String(opts.months ?? 6));
+  }
+  return qs.toString();
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const cacheable = isCacheableGet(path, method);
+
+  if (cacheable) {
+    const existing = inFlightGets.get(path);
+    if (existing) return existing as Promise<T>;
+  }
+
+  const startEpoch = cacheEpoch;
   const headers = new Headers(init.headers);
   headers.set('X-Requested-With', 'fetch');
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(`/api/v1${path}`, {
-    ...init,
-    headers,
-    credentials: 'same-origin'
-  });
+  const exec = (async () => {
+    const res = await fetch(`/api/v1${path}`, {
+      ...init,
+      headers,
+      credentials: 'same-origin'
+    });
 
-  if (!res.ok) {
-    let msg = `Request failed (${res.status})`;
-    let totpRequired = false;
-    try {
-      const data = (await res.json()) as { error?: string; totp_required?: boolean };
-      if (data.error) msg = data.error;
-      if (data.totp_required) totpRequired = true;
-    } catch {
-      // ignore non-JSON errors
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`;
+      let totpRequired = false;
+      try {
+        const data = (await res.json()) as { error?: string; totp_required?: boolean };
+        if (data.error) msg = data.error;
+        if (data.totp_required) totpRequired = true;
+      } catch {
+        // ignore non-JSON errors
+      }
+      throw new ApiError(msg, totpRequired);
     }
-    throw new ApiError(msg, totpRequired);
+    const data = (await res.json()) as T;
+    if (cacheable) {
+      if (cacheEpoch === startEpoch) {
+        getCache.set(path, { data, ts: Date.now() });
+      }
+    } else if (method !== 'GET') {
+      invalidateApiCache();
+    }
+    return data;
+  })();
+
+  if (cacheable) {
+    inFlightGets.set(path, exec);
+    void exec.finally(() => {
+      if (inFlightGets.get(path) === exec) {
+        inFlightGets.delete(path);
+      }
+    });
   }
-  return (await res.json()) as T;
+  return exec;
 }
 
 export const api = {

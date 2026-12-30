@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
-  import { api } from '../lib/api';
+  import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatDateHeading, formatMoney, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, Tag, Transaction } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -211,6 +211,18 @@
   });
 
   async function loadMeta() {
+    const cachedAccs = getCachedApi<{ accounts: Account[] }>('/accounts');
+    const cachedCats = getCachedApi<{ groups: CategoryGroup[] }>('/categories');
+    const cachedTags = getCachedApi<{ tags: Tag[] }>('/tags');
+    if (cachedAccs && accounts.length === 0) {
+      accounts = cachedAccs.accounts;
+      if (!addAccountID && accounts.length > 0) addAccountID = accounts[0].id;
+      if (!csvAccountID && accounts.length > 0) csvAccountID = accounts[0].id;
+      if (!ofxAccountID && accounts.length > 0) ofxAccountID = accounts[0].id;
+    }
+    if (cachedCats && groups.length === 0) groups = cachedCats.groups;
+    if (cachedTags && tags.length === 0) tags = cachedTags.tags;
+
     const [accRes, catRes, tagRes] = await Promise.all([
       api.listAccounts(),
       api.listCategories(),
@@ -225,32 +237,46 @@
   }
 
   async function loadTxns(append = false) {
+    const nextOffset = append ? transactions.length : 0;
+    const minCents = filterMinAmt.trim() ? String(Math.round(Math.abs(Number(filterMinAmt)) * 100)) : '';
+    const maxCents = filterMaxAmt.trim() ? String(Math.round(Math.abs(Number(filterMaxAmt)) * 100)) : '';
+    const params: Record<string, string> = {
+      search,
+      account_id: filterAccount,
+      category_id: filterCategory,
+      tag_id: filterTag,
+      start_date: filterStart,
+      end_date: filterEnd,
+      type: filterType,
+      min_amount_cents: minCents && Number.isFinite(Number(minCents)) ? minCents : '',
+      max_amount_cents: maxCents && Number.isFinite(Number(maxCents)) ? maxCents : '',
+      status: filterStatus,
+      sort: sortBy,
+      limit: '100',
+      offset: String(nextOffset)
+    };
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v) qs.set(k, v);
+    }
+
     if (append) {
       loadingMore = true;
     } else {
       offset = 0;
-      loading = true;
+      const cached = getCachedApi<{ transactions: Transaction[]; total: number }>(`/transactions?${qs.toString()}`);
+      if (cached) {
+        transactions = cached.transactions;
+        total = cached.total;
+        offset = cached.transactions.length;
+        loading = false;
+      } else {
+        loading = true;
+      }
     }
     error = '';
     try {
-      const nextOffset = append ? transactions.length : 0;
-      const minCents = filterMinAmt.trim() ? String(Math.round(Math.abs(Number(filterMinAmt)) * 100)) : '';
-      const maxCents = filterMaxAmt.trim() ? String(Math.round(Math.abs(Number(filterMaxAmt)) * 100)) : '';
-      const res = await api.listTransactions({
-        search,
-        account_id: filterAccount,
-        category_id: filterCategory,
-        tag_id: filterTag,
-        start_date: filterStart,
-        end_date: filterEnd,
-        type: filterType,
-        min_amount_cents: minCents && Number.isFinite(Number(minCents)) ? minCents : '',
-        max_amount_cents: maxCents && Number.isFinite(Number(maxCents)) ? maxCents : '',
-        status: filterStatus,
-        sort: sortBy,
-        limit: '100',
-        offset: String(nextOffset)
-      });
+      const res = await api.listTransactions(params);
       transactions = append ? [...transactions, ...res.transactions] : res.transactions;
       if (!append) selectedIDs = [];
       total = res.total;
@@ -679,8 +705,7 @@
     if (initialAccountID || initialCategoryID || initialMonth || initialStartDate || initialEndDate || initialSearch || initialTagID) {
       onClearInitialFilters?.();
     }
-    await loadMeta();
-    await loadTxns();
+    await Promise.all([loadMeta(), loadTxns()]);
   });
 </script>
 

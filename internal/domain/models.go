@@ -500,6 +500,7 @@ type ReportsAnalytics struct {
 	WeekdayAverages  []WeekdaySpendPoint    `json:"weekday_averages"`
 	Outliers         []SpendOutlier         `json:"outliers"`
 	TagRollup        []TagRollupRow         `json:"tag_rollup"`
+	CashFlow         *CashFlowReport        `json:"cash_flow,omitempty"`
 }
 
 type DashboardAlert struct {

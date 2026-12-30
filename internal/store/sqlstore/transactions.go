@@ -325,7 +325,8 @@ func (s *Store) CountUncategorizedTransactions(ctx context.Context) (int, error)
 }
 
 func (s *Store) MonthlyCashFlow(ctx context.Context, month string) (int64, int64, error) {
-	pattern := month + "%"
+	startDate := month + "-01"
+	endDate := month + "-31"
 	var income, expense int64
 	err := s.queryRowRead(ctx, `
 		SELECT
@@ -333,11 +334,12 @@ func (s *Store) MonthlyCashFlow(ctx context.Context, month string) (int64, int64
 			COALESCE(SUM(CASE WHEN t.type = 'expense' THEN -t.amount_cents ELSE 0 END), 0)
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
-		WHERE t.date LIKE ?
+		WHERE t.date >= ?
+		  AND t.date <= ?
 		  AND t.status != 'removed'
 		  AND t.is_excluded_from_budget = ?
 		  AND a.include_in_budget = ?`,
-		pattern, s.boolArg(false), s.boolArg(true),
+		startDate, endDate, s.boolArg(false), s.boolArg(true),
 	).Scan(&income, &expense)
 	if err != nil {
 		return 0, 0, fmt.Errorf("monthly cash flow: %w", err)

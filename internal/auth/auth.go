@@ -31,7 +31,14 @@ const (
 	argonThreads uint8  = 4
 	argonKeyLen  uint32 = 32
 	argonSaltLen        = 16
+	sessionCacheTTL     = 30 * time.Second
 )
+
+type cachedSession struct {
+	user        domain.User
+	sessionExp  time.Time
+	cachedUntil time.Time
+}
 
 type ctxKey struct{}
 
@@ -49,6 +56,8 @@ type Service struct {
 	trustedHeader string
 	challengeMu   sync.Mutex
 	challenges    map[string]WebAuthnChallenge
+	sessionMu     sync.RWMutex
+	sessionCache  map[string]cachedSession
 }
 
 // NewService constructs an auth Service.
@@ -58,6 +67,7 @@ func NewService(st store.Store, cookieSecure bool, trustedHeader string) *Servic
 		cookieSecure:  cookieSecure,
 		trustedHeader: trustedHeader,
 		challenges:    make(map[string]WebAuthnChallenge),
+		sessionCache:  make(map[string]cachedSession),
 	}
 }
 
@@ -165,10 +175,25 @@ func (s *Service) CreateSession(ctx context.Context, w http.ResponseWriter, user
 	return nil
 }
 
+// InvalidateUserSessions evicts all cached session entries belonging to userID.
+func (s *Service) InvalidateUserSessions(userID string) {
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	for k, v := range s.sessionCache {
+		if v.user.ID == userID {
+			delete(s.sessionCache, k)
+		}
+	}
+}
+
 // ClearSession deletes the current session from the store and clears the cookie.
 func (s *Service) ClearSession(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
-		_ = s.store.DeleteSessionByTokenHash(ctx, HashToken(c.Value))
+		tokenHash := HashToken(c.Value)
+		s.sessionMu.Lock()
+		delete(s.sessionCache, tokenHash)
+		s.sessionMu.Unlock()
+		_ = s.store.DeleteSessionByTokenHash(ctx, tokenHash)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
@@ -229,7 +254,18 @@ func (s *Service) CurrentUser(r *http.Request) (*domain.User, error) {
 	if err != nil || cookie.Value == "" {
 		return nil, nil
 	}
-	sess, user, err := s.store.GetSessionByTokenHash(ctx, HashToken(cookie.Value))
+	tokenHash := HashToken(cookie.Value)
+	now := time.Now().UTC()
+
+	s.sessionMu.RLock()
+	if entry, ok := s.sessionCache[tokenHash]; ok && now.Before(entry.cachedUntil) && now.Before(entry.sessionExp) {
+		u := entry.user
+		s.sessionMu.RUnlock()
+		return &u, nil
+	}
+	s.sessionMu.RUnlock()
+
+	sess, user, err := s.store.GetSessionByTokenHash(ctx, tokenHash)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, nil
@@ -237,10 +273,31 @@ func (s *Service) CurrentUser(r *http.Request) (*domain.User, error) {
 		return nil, err
 	}
 	exp, err := time.Parse(time.RFC3339, sess.ExpiresAt)
-	if err != nil || time.Now().UTC().After(exp) {
+	if err != nil || now.After(exp) {
+		s.sessionMu.Lock()
+		delete(s.sessionCache, tokenHash)
+		s.sessionMu.Unlock()
 		_ = s.store.DeleteSessionByTokenHash(ctx, sess.TokenHash)
 		return nil, nil
 	}
+
+	s.sessionMu.Lock()
+	if s.sessionCache == nil {
+		s.sessionCache = make(map[string]cachedSession)
+	}
+	if len(s.sessionCache) > 256 {
+		for k, v := range s.sessionCache {
+			if now.After(v.cachedUntil) || now.After(v.sessionExp) {
+				delete(s.sessionCache, k)
+			}
+		}
+	}
+	s.sessionCache[tokenHash] = cachedSession{
+		user:        *user,
+		sessionExp:  exp,
+		cachedUntil: now.Add(sessionCacheTTL),
+	}
+	s.sessionMu.Unlock()
 	return user, nil
 }
 

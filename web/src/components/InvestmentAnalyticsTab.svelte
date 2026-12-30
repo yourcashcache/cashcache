@@ -384,7 +384,9 @@
           <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
             <div class="flex items-center justify-between gap-2">
               <span class="truncate font-semibold text-white">{ch.ticker || ch.security_name}</span>
-              <span class="shrink-0 text-emerald-400 tabular-nums">+{ch.gain_pct.toFixed(0)}%</span>
+              <span class="shrink-0 text-emerald-400 tabular-nums">
+                {ch.cost_basis_cents === 0 ? '$0 basis' : `+${ch.gain_pct.toFixed(0)}%`}
+              </span>
             </div>
             <div class="mt-1 text-[11px] text-slate-400 tabular-nums">
               Gain: <strong class="text-slate-200">{formatMoney(ch.unrealized_gain_cents)}</strong>

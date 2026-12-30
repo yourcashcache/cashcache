@@ -21,7 +21,7 @@
     scrollableLegend,
     zoomedValueYAxis
   } from '../lib/charts';
-  import { dollarsToCents, formatMoney, todayISO } from '../lib/format';
+  import { dollarsToCents, formatMoney, todayISO, trimInput } from '../lib/format';
   import {
     ASSET_CLASS_OPTIONS,
     cbSourceBadgeClass,
@@ -361,6 +361,15 @@
     void load(r);
   }
 
+  function parseOptionalNonNegativeCents(raw: string): { ok: true; cents: number | null } | { ok: false; error: string } {
+    const cleaned = trimInput(raw).replace(/[$,\s]/g, '');
+    if (!cleaned) return { ok: true, cents: null };
+    if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(cleaned)) {
+      return { ok: false, error: 'Enter a non-negative dollar amount (for example 0 or 125000.00).' };
+    }
+    return { ok: true, cents: dollarsToCents(cleaned) };
+  }
+
   function openCostBasisModal(h: HoldingView) {
     cbHolding = h;
     cbValue = h.cost_basis_cents != null && h.cost_basis_source !== 'cash_par'
@@ -370,16 +379,24 @@
 
   async function saveCostBasisOverride(clear = false) {
     if (!cbHolding) return;
-    cbBusy = true;
     error = '';
+    let cents: number | null = null;
+    if (!clear) {
+      const parsed = parseOptionalNonNegativeCents(cbValue);
+      if (!parsed.ok) {
+        error = parsed.error;
+        return;
+      }
+      cents = parsed.cents;
+    }
+    cbBusy = true;
     try {
-      const cents = clear || !cbValue.trim() ? null : Math.max(0, dollarsToCents(cbValue));
       await api.setCostBasisOverride({
         account_id: cbHolding.account_id,
         security_id: cbHolding.security_id,
         cost_basis_cents: cents
       });
-      ui.toast.success(clear ? 'Cleared manual cost basis override' : 'Saved cost basis override');
+      ui.toast.success(cents === null ? 'Cleared manual cost basis override' : 'Saved cost basis override');
       cbHolding = null;
       await load();
     } catch (err) {
@@ -391,6 +408,12 @@
 
   async function handleAddHolding(e: Event) {
     e.preventDefault();
+    error = '';
+    const parsedCB = parseOptionalNonNegativeCents(hCost);
+    if (!parsedCB.ok) {
+      error = parsedCB.error;
+      return;
+    }
     try {
       const qtyMicros = Math.round(parseFloat(hShares || '0') * 1_000_000);
       await api.createHolding({
@@ -401,7 +424,7 @@
         asset_class: hAssetClass,
         quantity_micros: qtyMicros,
         market_value_cents: dollarsToCents(hValue),
-        cost_basis_cents: hCost.trim() ? dollarsToCents(hCost) : null
+        cost_basis_cents: parsedCB.cents
       });
       showAddHolding = false;
       hTicker = '';
@@ -1116,7 +1139,7 @@
   >
       <p class="mb-3 text-xs text-slate-400">
         Current value: <strong class="text-white tabular-nums">{formatMoney(cbHolding.market_value_cents)}</strong>.
-        Overrides persist across Plaid syncs (useful for RSUs/Equity Awards or 401(k) trusts where providers omit tax-lot basis).
+        Overrides persist across Plaid syncs (enter <strong class="text-slate-200">0</strong> for zero-basis stock grants, or leave blank to clear and revert to provider).
       </p>
       <div class="mb-4">
         <label for="cb-input" class="mb-1 block text-xs text-slate-300">Total Cost Basis ($)</label>
@@ -1124,7 +1147,7 @@
           id="cb-input"
           type="text"
           inputmode="decimal"
-          placeholder="e.g. 125000.00"
+          placeholder="e.g. 0 or 125000.00"
           bind:value={cbValue}
           class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
         />

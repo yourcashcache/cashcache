@@ -2193,6 +2193,170 @@ func TestPortfolioAnalyticsAndCostBasisOverrides(t *testing.T) {
 	}
 }
 
+func TestZeroCostBasisStockGrant(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "zero_basis.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x35}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam", "password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	taxable := &domain.Account{
+		ID: domain.NewID(), Name: "Equity Awards", Type: "investment", Subtype: "brokerage",
+		Currency: "USD", CurrentBalanceCents: 1000000, OwnershipPct: 100, IncludeInNetWorth: true,
+	}
+	if err := st.CreateAccount(ctx, taxable); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+
+	today := domain.TodayISO()
+	grantTicker := "ACME"
+	hGrant, err := st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID: taxable.ID, Ticker: &grantTicker, SecurityName: "Acme Stock Grant", SecurityType: "equity", AssetClass: "us_equity",
+		SnapshotDate: today, QuantityMicros: 10_000_000, MarketValueCents: 1000000, CostBasisCents: nil,
+	})
+	if err != nil {
+		t.Fatalf("create grant holding: %v", err)
+	}
+
+	// Initially missing
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	var port domain.PortfolioSummary
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || port.Analytics == nil || port.Analytics.MissingCostBasisCount != 1 {
+		t.Fatalf("expected 1 missing cost basis initially, status=%d analytics=%+v", resp.StatusCode, port.Analytics)
+	}
+
+	// Set explicit $0 cost basis override
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/investments/cost-basis", map[string]any{
+		"account_id":       taxable.ID,
+		"security_id":      hGrant.SecurityID,
+		"cost_basis_cents": 0,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("set zero cost basis override status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	port = domain.PortfolioSummary{}
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || port.Analytics == nil {
+		t.Fatalf("portfolio fetch failed status=%d", resp.StatusCode)
+	}
+	if port.Analytics.MissingCostBasisCount != 0 || port.Analytics.CostBasisCoveragePct != 100 {
+		t.Fatalf("expected 0 missing and 100%% coverage, got missing=%d pct=%.1f", port.Analytics.MissingCostBasisCount, port.Analytics.CostBasisCoveragePct)
+	}
+	if len(port.Holdings) != 1 {
+		t.Fatalf("expected 1 holding, got %d", len(port.Holdings))
+	}
+	got := port.Holdings[0]
+	if got.CostBasisCents == nil || *got.CostBasisCents != 0 || got.CostBasisSource != "manual_override" {
+		t.Fatalf("expected cost basis 0 manual_override, got basis=%v src=%q", got.CostBasisCents, got.CostBasisSource)
+	}
+	if got.UnrealizedGainCents == nil || *got.UnrealizedGainCents != 1000000 || got.UnrealizedGainPct != nil {
+		t.Fatalf("expected gain=1000000 and pct=nil, got gain=%v pct=%v", got.UnrealizedGainCents, got.UnrealizedGainPct)
+	}
+	if len(port.Analytics.PositionsByTicker) != 1 {
+		t.Fatalf("expected 1 aggregated position, got %d", len(port.Analytics.PositionsByTicker))
+	}
+	pos := port.Analytics.PositionsByTicker[0]
+	if pos.CostBasisCents == nil || *pos.CostBasisCents != 0 || pos.UnrealizedGainCents == nil || *pos.UnrealizedGainCents != 1000000 {
+		t.Fatalf("expected aggregated position basis=0 gain=1000000, got basis=%v gain=%v", pos.CostBasisCents, pos.UnrealizedGainCents)
+	}
+	if port.Analytics.TaxHarvesting == nil || len(port.Analytics.TaxHarvesting.CharitableCandidates) != 1 {
+		t.Fatalf("expected 1 charitable candidate, got %+v", port.Analytics.TaxHarvesting)
+	}
+	ch := port.Analytics.TaxHarvesting.CharitableCandidates[0]
+	if ch.CostBasisCents != 0 || ch.UnrealizedGainCents != 1000000 || ch.GainPct != 0 || ch.CapGainsTaxAvoidedCents <= 0 {
+		t.Fatalf("unexpected charitable candidate for zero-basis lot: %+v", ch)
+	}
+
+	// Verify holding-detail endpoint
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/holding-detail?security_id="+hGrant.SecurityID, nil)
+	var detail domain.HoldingDetail
+	_ = json.NewDecoder(resp.Body).Decode(&detail)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("holding-detail status=%d", resp.StatusCode)
+	}
+	if detail.CostBasisCents == nil || *detail.CostBasisCents != 0 || detail.UnrealizedGainCents == nil || *detail.UnrealizedGainCents != 1000000 {
+		t.Fatalf("expected detail basis=0 gain=1000000, got basis=%v gain=%v", detail.CostBasisCents, detail.UnrealizedGainCents)
+	}
+	if detail.AvgCostPerShareMicros != 0 || detail.TotalReturnCents == nil || *detail.TotalReturnCents != 1000000 {
+		t.Fatalf("expected avgCost=0 totalReturn=1000000, got avgCost=%d totalReturn=%v", detail.AvgCostPerShareMicros, detail.TotalReturnCents)
+	}
+
+	// Clear override with null -> back to missing
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/investments/cost-basis", map[string]any{
+		"account_id":       taxable.ID,
+		"security_id":      hGrant.SecurityID,
+		"cost_basis_cents": nil,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("clear override status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	port = domain.PortfolioSummary{}
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if port.Analytics.MissingCostBasisCount != 1 || port.Holdings[0].CostBasisSource != "missing" {
+		t.Fatalf("expected missing restored after null clear, missing=%d src=%q", port.Analytics.MissingCostBasisCount, port.Holdings[0].CostBasisSource)
+	}
+
+	// Create manual holding with explicit cost_basis_cents: 0
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id":         taxable.ID,
+		"ticker":             "RSU",
+		"security_name":      "RSU Grant Lot",
+		"security_type":      "equity",
+		"asset_class":        "us_equity",
+		"snapshot_date":      today,
+		"quantity_micros":    5_000_000,
+		"market_value_cents": 500000,
+		"cost_basis_cents":   0,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create manual zero-basis holding status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	port = domain.PortfolioSummary{}
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	var foundRSU *domain.HoldingView
+	for i := range port.Holdings {
+		if port.Holdings[i].Ticker != nil && *port.Holdings[i].Ticker == "RSU" {
+			foundRSU = &port.Holdings[i]
+			break
+		}
+	}
+	if foundRSU == nil || foundRSU.CostBasisCents == nil || *foundRSU.CostBasisCents != 0 || foundRSU.CostBasisSource != "manual" {
+		t.Fatalf("expected manual zero-basis holding RSU with basis=0 src=manual, got %+v", foundRSU)
+	}
+}
+
 func TestReportsAnalyticsAPI(t *testing.T) {
 	ctx := t.Context()
 	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "reports_analytics.db"))

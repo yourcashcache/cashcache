@@ -63,11 +63,11 @@ func enrichHoldings(holdings []domain.HoldingView, overrides map[string]int64, e
 
 		// Cost basis precedence: manual override > provider/manual snapshot > cash par > missing
 		ovKey := h.AccountID + ":" + h.SecurityID
-		if ovCents, ok := overrides[ovKey]; ok && ovCents > 0 {
+		if ovCents, ok := overrides[ovKey]; ok && ovCents >= 0 {
 			cb := scale(ovCents)
 			h.CostBasisCents = &cb
 			h.CostBasisSource = "manual_override"
-		} else if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
+		} else if h.CostBasisCents != nil && (*h.CostBasisCents > 0 || (h.Source != "provider" && *h.CostBasisCents == 0)) {
 			cb := scale(*h.CostBasisCents)
 			h.CostBasisCents = &cb
 			if h.Source == "provider" {
@@ -316,7 +316,7 @@ func (s *Server) handleSetCostBasisOverride(w http.ResponseWriter, r *http.Reque
 	defer s.costBasisMu.Unlock()
 	overrides := s.loadCostBasisOverrides(r.Context())
 	key := req.AccountID + ":" + req.SecurityID
-	if req.CostBasisCents == nil || *req.CostBasisCents == 0 {
+	if req.CostBasisCents == nil {
 		delete(overrides, key)
 	} else {
 		if _, exists := overrides[key]; !exists && len(overrides) >= 500 {
@@ -591,7 +591,7 @@ func (s *Server) handleGetHoldingDetail(w http.ResponseWriter, r *http.Request) 
 		totalQty += h.QuantityMicros
 		totalMV += h.MarketValueCents
 		totalAnnFee += h.AnnualFeeCents
-		if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
+		if h.CostBasisCents != nil && *h.CostBasisCents >= 0 {
 			hasCB = true
 			totalCB += *h.CostBasisCents
 			totalCBTrackedMV += h.MarketValueCents
@@ -813,6 +813,10 @@ func (s *Server) handleCreateHolding(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+	if req.CostBasisCents != nil && *req.CostBasisCents < 0 {
+		writeError(w, http.StatusBadRequest, "cost_basis_cents cannot be negative")
+		return
 	}
 
 	h, err := s.store.CreateManualHolding(r.Context(), domain.HoldingView{

@@ -374,7 +374,7 @@
             <div class="text-[11px] text-slate-400">Price / Avg Cost</div>
             <div class="mt-0.5 truncate text-base font-semibold text-white tabular-nums">{formatPrice(detail.price_micros)}</div>
             <div class="text-[10px] text-slate-500 tabular-nums">
-              {detail.avg_cost_per_share_micros > 0 ? `Avg cost ${formatPrice(detail.avg_cost_per_share_micros)}` : 'Cost basis missing'}
+              {detail.cost_basis_cents != null ? `Avg cost ${formatPrice(detail.avg_cost_per_share_micros)}` : 'Cost basis missing'}
             </div>
           </div>
 

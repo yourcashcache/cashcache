@@ -50,7 +50,7 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	startTotal := startTaxable + startDeferred + startRoth + startHSA
 
 	startBasis := startTaxable * 0.70
-	if snap.TaxableTrackedMVCents > 0 && snap.TaxableCostBasisCents > 0 && snap.TaxableInvestmentCents > 0 {
+	if snap.TaxableTrackedMVCents > 0 && snap.TaxableCostBasisCents >= 0 && snap.TaxableInvestmentCents > 0 {
 		ratio := clampFloat(float64(snap.TaxableCostBasisCents)/float64(snap.TaxableTrackedMVCents), 0.0, 1.2)
 		startBasis = math.Min(startTaxable, float64(snap.TaxableInvestmentCents)*ratio)
 		if p.IncludeCashInPortfolio && snap.CashCents > 0 {

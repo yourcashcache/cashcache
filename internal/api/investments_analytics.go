@@ -274,7 +274,7 @@ func buildInvestmentAnalytics(
 		pa.accounts[h.AccountID] = true
 		pa.pos.QuantityMicros += h.QuantityMicros
 		pa.pos.MarketValueCents += h.MarketValueCents
-		if h.CostBasisCents != nil && *h.CostBasisCents > 0 {
+		if h.CostBasisCents != nil && *h.CostBasisCents >= 0 {
 			pa.hasCB = true
 			pa.trackedCB += *h.CostBasisCents
 			pa.trackedMVFor += h.MarketValueCents
@@ -382,9 +382,12 @@ func buildInvestmentAnalytics(
 		}
 
 		// Charitable giving candidates (taxable lots with > $500 unrealized gain)
-		if tb == "taxable" && h.CostBasisCents != nil && *h.CostBasisCents > 0 && h.UnrealizedGainCents != nil && *h.UnrealizedGainCents > 50_000 {
+		if tb == "taxable" && h.CostBasisCents != nil && *h.CostBasisCents >= 0 && h.UnrealizedGainCents != nil && *h.UnrealizedGainCents > 50_000 {
 			gain := *h.UnrealizedGainCents
-			gainPct := math.Round((float64(gain)/float64(*h.CostBasisCents))*1000) / 10
+			var gainPct float64
+			if *h.CostBasisCents > 0 {
+				gainPct = math.Round((float64(gain)/float64(*h.CostBasisCents))*1000) / 10
+			}
 			taxAvoided := int64(math.Round(float64(gain) * (resolved.CombinedLTCGPct / 100.0)))
 			charitable = append(charitable, domain.CharitableLotCandidate{
 				AccountID:               h.AccountID,

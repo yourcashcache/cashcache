@@ -380,3 +380,42 @@ func TestPartnerChildrenHealthcareMilestonesGlidePathAndMortgages(t *testing.T) 
 		t.Fatalf("expected 529 (%v), low-APR mortgage (%v), and high-APR mortgage (%v) insights", found529, foundMortLow, foundMortHigh)
 	}
 }
+
+func TestZeroTaxableCostBasisNotTreatedAsDefault(t *testing.T) {
+	baseSnap := Snapshot{
+		TaxableInvestmentCents: 1_000_000_00,
+		InvestableTotalCents:   1_000_000_00,
+	}
+	p := DefaultProfile(baseSnap)
+	p.CurrentAge = 65
+	p.RetirementAge = 65
+	p.LifeExpectancyAge = 70
+	p.FilingStatus = "single"
+	p.AnnualGrossIncomeCents = 100_000_00
+	p.AnnualRetirementSpendCents = 100_000_00
+	p.SocialSecurityMonthlyCents = 0
+	p.IncludeCashInPortfolio = false
+	p.AnnualTaxableContribCents = 0
+	p.AnnualPreTaxContribCents = 0
+	p.AnnualRothContribCents = 0
+	p.AnnualHSAContribCents = 0
+	p.StateTaxRatePct = 5.0
+
+	snapDefault := baseSnap
+	snapDefault.TaxableTrackedMVCents = 0
+	snapDefault.TaxableCostBasisCents = 0
+
+	snapZero := baseSnap
+	snapZero.TaxableTrackedMVCents = 1_000_000_00
+	snapZero.TaxableCostBasisCents = 0
+
+	resDefault := Evaluate(snapDefault, p)
+	resZero := Evaluate(snapZero, p)
+	if len(resDefault.Years) < 2 || len(resZero.Years) < 2 {
+		t.Fatalf("expected at least 2 projection years")
+	}
+	if resZero.Years[1].EstimatedTaxCents <= resDefault.Years[1].EstimatedTaxCents {
+		t.Fatalf("expected 0%% tracked taxable basis to incur higher tax than 70%% default fallback: zero=%d default=%d",
+			resZero.Years[1].EstimatedTaxCents, resDefault.Years[1].EstimatedTaxCents)
+	}
+}

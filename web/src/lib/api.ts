@@ -24,6 +24,7 @@ import type {
   PushSubscriptionInfo,
   RecurringRule,
   RecurringSuggestion,
+  ReportsAnalytics,
   Rule,
   RuleApplyResult,
   SyncRun,
@@ -202,6 +203,19 @@ export const api = {
     }
     return request<CashFlowReport>(`/reports/cashflow?${qs.toString()}`);
   },
+  reportsAnalytics: (opts: number | { months?: number; start_date?: string; end_date?: string } = 6) => {
+    if (typeof opts === 'number') {
+      return request<ReportsAnalytics>(`/reports/analytics?months=${opts}`);
+    }
+    const qs = new URLSearchParams();
+    if (opts.start_date && opts.end_date) {
+      qs.set('start_date', opts.start_date);
+      qs.set('end_date', opts.end_date);
+    } else {
+      qs.set('months', String(opts.months ?? 6));
+    }
+    return request<ReportsAnalytics>(`/reports/analytics?${qs.toString()}`);
+  },
   importCSV: (form: FormData) =>
     request<CSVImportResult>('/transactions/import/csv', { method: 'POST', body: form }),
   importOFX: (form: FormData) =>
@@ -334,7 +348,17 @@ export const api = {
       '/recurring/suggestions'
     ),
 
-  getPortfolio: () => request<PortfolioSummary>('/investments/portfolio'),
+  getPortfolio: (range = '6M') =>
+    request<PortfolioSummary>(`/investments/portfolio?range=${encodeURIComponent(range)}`),
+  setCostBasisOverride: (body: {
+    account_id: string;
+    security_id: string;
+    cost_basis_cents: number | null;
+  }) =>
+    request<{ ok: boolean; key: string; cost_basis_cents: number | null }>(
+      '/investments/cost-basis',
+      { method: 'PUT', body: JSON.stringify(body) }
+    ),
   setAllocationTargets: (targets: Record<string, number>) =>
     request<{ targets: Record<string, number> }>('/investments/targets', {
       method: 'PUT',

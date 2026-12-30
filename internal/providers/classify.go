@@ -22,7 +22,9 @@ func ClassifyAssetClass(ticker *string, name, secType string) string {
 		return "intl_equity"
 	case "VNQ", "SCHH", "GLD", "IAU", "IBIT", "FBTC", "SLV", "DBC":
 		return "alternatives"
-	case "VTI", "VOO", "SPY", "IVV", "QQQ", "QQQM", "VTSAX", "VFIAX", "FXAIX", "FSKAX", "SCHB", "SCHD", "SCHX", "IWM", "DIA", "VT", "VUG", "VTV", "VO", "VB":
+	case "VTI", "VOO", "SPY", "IVV", "QQQ", "QQQM", "VTSAX", "VFIAX", "FXAIX", "FSKAX", "SCHB", "SCHD", "SCHX", "IWM", "DIA", "VT", "VUG", "VTV", "VO", "VB",
+		"VGT", "VFTAX", "VIG", "VYM", "VXF", "VBK", "VBR", "SCHG", "MGK", "VONG", "VONV", "SPLG", "ITOT", "SWTSX", "SWPPX",
+		"XLK", "XLF", "XLV", "XLE", "XLY", "XLP", "XLI", "XLU", "XLB":
 		return "us_equity"
 	}
 
@@ -38,7 +40,19 @@ func ClassifyAssetClass(ticker *string, name, secType string) string {
 	if secType == "crypto" || strings.Contains(n, "real estate") || strings.Contains(n, "reit") || strings.Contains(n, "bitcoin") || strings.Contains(n, "gold trust") {
 		return "alternatives"
 	}
-	if secType == "equity" || strings.Contains(n, "s&p 500") || strings.Contains(n, "total stock") || strings.Contains(n, "us equity") || strings.Contains(n, "u.s. equity") {
+	if secType == "equity" ||
+		strings.Contains(n, "s&p 500") ||
+		strings.Contains(n, "500 index") ||
+		strings.Contains(n, "index trust") ||
+		strings.Contains(n, "social index") ||
+		strings.Contains(n, "information technology") ||
+		strings.Contains(n, "large cap") ||
+		strings.Contains(n, "mid cap") ||
+		strings.Contains(n, "small cap") ||
+		strings.Contains(n, "total market") ||
+		strings.Contains(n, "total stock") ||
+		strings.Contains(n, "us equity") ||
+		strings.Contains(n, "u.s. equity") {
 		return "us_equity"
 	}
 	return "unclassified"

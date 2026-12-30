@@ -123,6 +123,7 @@ type Store interface {
 	DeleteHoldingSnapshot(ctx context.Context, id string) error
 	UpdateSecurityClassification(ctx context.Context, securityID, assetClass, securityType string) error
 	ListInvestmentTransactions(ctx context.Context, limit int) ([]domain.InvestmentTransactionView, error)
+	ListInvestmentTransactionsSince(ctx context.Context, startDate string) ([]domain.InvestmentTransactionView, error)
 	MonthlyInvestmentIncome(ctx context.Context, months int) ([]domain.MonthlyAmountPoint, error)
 	CreateManualInvestmentTransaction(ctx context.Context, txn *domain.InvestmentTransactionView) error
 

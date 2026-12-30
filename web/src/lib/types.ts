@@ -374,6 +374,7 @@ export interface HoldingView {
   price_micros: number;
   market_value_cents: number;
   cost_basis_cents?: number | null;
+  cost_basis_source?: 'plaid' | 'manual' | 'manual_override' | 'cash_par' | 'missing' | string;
   unrealized_gain_cents?: number | null;
   unrealized_gain_pct?: number | null;
   weight_pct: number;
@@ -420,11 +421,99 @@ export interface InvestmentAccountSummary {
   unrealized_gain_cents: number;
 }
 
+export interface AggregatedPosition {
+  key: string;
+  ticker?: string;
+  security_name: string;
+  asset_class: string;
+  security_type: string;
+  account_count: number;
+  quantity_micros: number;
+  market_value_cents: number;
+  cost_basis_cents?: number | null;
+  unrealized_gain_cents?: number | null;
+  unrealized_gain_pct?: number | null;
+  weight_pct: number;
+  trailing_12m_dividends_cents: number;
+  trailing_yield_pct: number;
+  yield_on_cost_pct: number;
+}
+
+export interface ConcentrationMetrics {
+  top_holding_label: string;
+  top_holding_pct: number;
+  top3_weight_pct: number;
+  top5_weight_pct: number;
+  single_stock_weight_pct: number;
+  cash_drag_cents: number;
+  cash_drag_pct: number;
+  unclassified_cents: number;
+  unclassified_pct: number;
+  alerts: string[];
+}
+
+export interface TaxLossCandidate {
+  account_id: string;
+  account_name: string;
+  tax_bucket: string;
+  security_id: string;
+  ticker?: string;
+  security_name: string;
+  taxable: boolean;
+  market_value_cents: number;
+  cost_basis_cents: number;
+  unrealized_loss_cents: number;
+  loss_pct: number;
+  est_tax_savings_24_cents: number;
+}
+
+export interface HoldingIncomeSummary {
+  key: string;
+  ticker?: string;
+  security_name: string;
+  account_name: string;
+  trailing_12m_cents: number;
+  payment_count: number;
+  market_value_cents: number;
+  trailing_yield_pct: number;
+  yield_on_cost_pct: number;
+  last_paid_date: string;
+}
+
+export interface TaxLocationInsight {
+  severity: 'info' | 'warning' | string;
+  title: string;
+  detail: string;
+}
+
+export interface InvestmentAnalytics {
+  total_tracked_market_value_cents: number;
+  cost_basis_coverage_pct: number;
+  missing_cost_basis_count: number;
+  total_unrealized_gain_pct: number;
+  trailing_12m_dividends_cents: number;
+  trailing_12m_cap_gains_dist_cents: number;
+  projected_annual_income_cents: number;
+  trailing_portfolio_yield_pct: number;
+  portfolio_yield_on_cost_pct: number;
+  trailing_12m_buys_cents: number;
+  trailing_12m_sells_cents: number;
+  trailing_12m_fees_cents: number;
+  trailing_12m_net_flows_cents: number;
+  trailing_12m_rsu_shares_micros: number;
+  positions_by_ticker: AggregatedPosition[];
+  concentration: ConcentrationMetrics;
+  tax_loss_candidates: TaxLossCandidate[];
+  dividends_by_holding: HoldingIncomeSummary[];
+  tax_location_insights: TaxLocationInsight[];
+}
+
 export interface PortfolioSummary {
   total_holdings_value_cents: number;
   total_investment_accounts_cents: number;
   total_cost_basis_cents: number;
   total_unrealized_gain_cents: number;
+  history_range?: string;
   holdings: HoldingView[];
   allocation_by_asset_class: AllocationSlice[];
   allocation_by_security_type: AllocationSlice[];
@@ -434,6 +523,7 @@ export interface PortfolioSummary {
   account_summaries?: InvestmentAccountSummary[];
   monthly_dividends: MonthlyAmountPoint[];
   recent_activity: InvestmentTransactionView[];
+  analytics?: InvestmentAnalytics;
 }
 
 export interface Goal {
@@ -512,6 +602,172 @@ export interface CashFlowReport {
   monthly_series: MonthlyCashFlowPoint[];
   spending_by_category: CategorySpendSummary[];
   top_merchants: MerchantSpendSummary[];
+}
+
+export interface SankeyNode {
+  name: string;
+  kind: string;
+  color?: string;
+}
+
+export interface SankeyLink {
+  source: string;
+  target: string;
+  value_cents: number;
+}
+
+export interface SankeyFlow {
+  nodes: SankeyNode[];
+  links: SankeyLink[];
+}
+
+export interface CategoryMover {
+  category_id: string;
+  category_name: string;
+  category_color: string;
+  current_cents: number;
+  previous_cents: number;
+  delta_cents: number;
+  delta_pct: number;
+}
+
+export interface PeriodComparison {
+  previous_start: string;
+  previous_end: string;
+  current_income_cents: number;
+  previous_income_cents: number;
+  income_delta_cents: number;
+  income_delta_pct: number;
+  current_expense_cents: number;
+  previous_expense_cents: number;
+  expense_delta_cents: number;
+  expense_delta_pct: number;
+  current_net_cents: number;
+  previous_net_cents: number;
+  net_delta_cents: number;
+  category_movers: CategoryMover[];
+}
+
+export interface CategoryTrendSeries {
+  category_id: string;
+  category_name: string;
+  category_color: string;
+  values_cents: number[];
+  total_cents: number;
+}
+
+export interface SubscriptionItem {
+  rule_id: string;
+  name: string;
+  account_name: string;
+  frequency: string;
+  amount_cents: number;
+  monthly_equiv_cents: number;
+  annualized_cents: number;
+  next_due_date: string;
+}
+
+export interface SpendingMixSummary {
+  fixed_cents: number;
+  discretionary_cents: number;
+  fixed_pct: number;
+  discretionary_pct: number;
+  monthly_recurring_cents: number;
+  annualized_recurring_cents: number;
+  subscriptions: SubscriptionItem[];
+}
+
+export interface BudgetForecastRow {
+  category_id: string;
+  category_name: string;
+  category_color: string;
+  budgeted_cents: number;
+  spent_cents: number;
+  upcoming_recurring_cents: number;
+  projected_cents: number;
+  variance_cents: number;
+  status: 'on_track' | 'at_risk' | 'over' | string;
+}
+
+export interface BudgetForecastSummary {
+  month: string;
+  days_elapsed: number;
+  days_in_month: number;
+  total_budgeted_cents: number;
+  total_spent_cents: number;
+  total_projected_cents: number;
+  total_variance_cents: number;
+  categories: BudgetForecastRow[];
+}
+
+export interface FinancialHealthSummary {
+  liquid_cash_cents: number;
+  investable_assets_cents: number;
+  total_assets_cents: number;
+  total_liabilities_cents: number;
+  net_worth_cents: number;
+  avg_monthly_income_cents: number;
+  avg_monthly_expense_cents: number;
+  avg_monthly_savings_cents: number;
+  savings_rate_pct: number;
+  emergency_runway_months: number;
+  debt_to_asset_pct: number;
+  housing_ratio_pct: number;
+  fire_target_cents: number;
+  fire_progress_pct: number;
+  estimated_years_to_fire?: number;
+}
+
+export interface DailySpendPoint {
+  date: string;
+  amount_cents: number;
+  count: number;
+}
+
+export interface WeekdaySpendPoint {
+  weekday: number;
+  label: string;
+  avg_cents: number;
+  total_cents: number;
+  count: number;
+}
+
+export interface SpendOutlier {
+  transaction_id: string;
+  date: string;
+  display_name: string;
+  account_name: string;
+  category_name: string;
+  amount_cents: number;
+  baseline_avg_cents: number;
+  ratio: number;
+}
+
+export interface TagRollupRow {
+  tag_id: string;
+  tag_name: string;
+  tag_color: string;
+  tx_count: number;
+  income_cents: number;
+  expense_cents: number;
+  net_cents: number;
+}
+
+export interface ReportsAnalytics {
+  months: number;
+  period_start: string;
+  period_end: string;
+  month_order: string[];
+  sankey: SankeyFlow;
+  period_comparison: PeriodComparison;
+  category_trends: CategoryTrendSeries[];
+  spending_mix: SpendingMixSummary;
+  budget_forecast: BudgetForecastSummary;
+  financial_health: FinancialHealthSummary;
+  daily_spending: DailySpendPoint[];
+  weekday_averages: WeekdaySpendPoint[];
+  outliers: SpendOutlier[];
+  tag_rollup: TagRollupRow[];
 }
 
 export interface NotificationPrefs {

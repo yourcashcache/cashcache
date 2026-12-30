@@ -139,6 +139,7 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Post("/transactions/import/ofx", s.handleImportOFX)
 
 				priv.Get("/reports/cashflow", s.handleCashFlowReport)
+				priv.Get("/reports/analytics", s.handleReportsAnalytics)
 
 				priv.Get("/categories", s.handleListCategories)
 				priv.Post("/categories", s.handleCreateCategory)
@@ -188,6 +189,7 @@ func (s *Server) buildRouter() http.Handler {
 
 				priv.Get("/investments/portfolio", s.handleGetPortfolio)
 				priv.Put("/investments/targets", s.handleSetAllocationTargets)
+				priv.Put("/investments/cost-basis", s.handleSetCostBasisOverride)
 				priv.Post("/investments/holdings", s.handleCreateHolding)
 				priv.Delete("/investments/holdings/{id}", s.handleDeleteHolding)
 				priv.Patch("/investments/securities/{id}", s.handleUpdateSecurity)

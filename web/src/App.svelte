@@ -127,7 +127,8 @@
       month: tab === 'transactions' ? (qs.get('month') ?? '') : '',
       start: tab === 'transactions' ? (qs.get('start') ?? '') : '',
       end: tab === 'transactions' ? (qs.get('end') ?? '') : '',
-      search: tab === 'transactions' ? (qs.get('search') ?? '') : ''
+      search: tab === 'transactions' ? (qs.get('search') ?? '') : '',
+      tag: tab === 'transactions' ? (qs.get('tag') ?? '') : ''
     };
   }
 
@@ -156,6 +157,7 @@
   let txnInitStart = $state(initialRoute.start);
   let txnInitEnd = $state(initialRoute.end);
   let txnInitSearch = $state(initialRoute.search);
+  let txnInitTag = $state(initialRoute.tag);
   let txnRouteKey = $state(0);
   let rulePrefill = $state('');
 
@@ -182,6 +184,7 @@
       txnInitStart = opts?.query?.start ?? '';
       txnInitEnd = opts?.query?.end ?? '';
       txnInitSearch = opts?.query?.search ?? '';
+      txnInitTag = opts?.query?.tag ?? '';
       txnRouteKey++;
     }
 
@@ -355,6 +358,7 @@
         txnInitStart = next.start;
         txnInitEnd = next.end;
         txnInitSearch = next.search;
+        txnInitTag = next.tag;
         txnRouteKey++;
       }
     };
@@ -377,6 +381,7 @@
             txnInitStart = nextLoc.start;
             txnInitEnd = nextLoc.end;
             txnInitSearch = nextLoc.search;
+            txnInitTag = nextLoc.tag;
             txnRouteKey++;
           }
         } catch {
@@ -834,6 +839,9 @@
             onFilterMerchant={(merchant, startDate, endDate) => {
               navigate('transactions', { query: { search: merchant, start: startDate, end: endDate } });
             }}
+            onFilterTag={(tagID, startDate, endDate) => {
+              navigate('transactions', { query: { tag: tagID, start: startDate, end: endDate } });
+            }}
           />
         {:else if activeTab === 'investments'}
           <Investments />
@@ -854,6 +862,7 @@
               initialStartDate={txnInitStart}
               initialEndDate={txnInitEnd}
               initialSearch={txnInitSearch}
+              initialTagID={txnInitTag}
               onClearInitialFilters={() => {
                 txnInitAcc = '';
                 txnInitCat = '';
@@ -861,6 +870,7 @@
                 txnInitStart = '';
                 txnInitEnd = '';
                 txnInitSearch = '';
+                txnInitTag = '';
               }}
               onCreateRuleFromTxn={(pattern) => {
                 rulePrefill = pattern;

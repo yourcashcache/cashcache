@@ -33,10 +33,14 @@
           charts.LineChart,
           charts.BarChart,
           charts.PieChart,
+          charts.SankeyChart,
+          charts.HeatmapChart,
           components.GridComponent,
           components.TooltipComponent,
           components.LegendComponent,
           components.LegendScrollComponent,
+          components.CalendarComponent,
+          components.VisualMapComponent,
           renderers.CanvasRenderer
         ]);
         echartsRegistered = true;

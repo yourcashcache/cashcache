@@ -2019,3 +2019,178 @@ func TestCashFlowReportDateFilters(t *testing.T) {
 		t.Fatalf("expected 400 for inverted range, got %d", resp.StatusCode)
 	}
 }
+
+func TestPortfolioAnalyticsAndCostBasisOverrides(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "inv_analytics.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x33}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam", "password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	taxable := &domain.Account{
+		ID: domain.NewID(), Name: "Taxable Brokerage", Type: "investment", Subtype: "brokerage",
+		Currency: "USD", CurrentBalanceCents: 20000000, OwnershipPct: 100, IncludeInNetWorth: true,
+	}
+	if err := st.CreateAccount(ctx, taxable); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	today := domain.TodayISO()
+	vgt := "VGT"
+	goog := "GOOG"
+	vmfxx := "VMFXX"
+	vustx := "VUSTX"
+	lossCB := int64(1500000)
+
+	// Unclassified VGT (auto-reclassifies to us_equity), GOOG (missing basis), VMFXX (cash par), VUSTX (taxable bond loss)
+	_, err = st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID: taxable.ID, Ticker: &vgt, SecurityName: "Vanguard Info Tech", SecurityType: "etf", AssetClass: "unclassified",
+		SnapshotDate: today, QuantityMicros: 100_000_000, MarketValueCents: 5000000, CostBasisCents: ptrInt64(3000000),
+	})
+	if err != nil {
+		t.Fatalf("create VGT: %v", err)
+	}
+	hGOOG, err := st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID: taxable.ID, Ticker: &goog, SecurityName: "Alphabet Class C", SecurityType: "equity", AssetClass: "us_equity",
+		SnapshotDate: today, QuantityMicros: 100_000_000, MarketValueCents: 10000000, CostBasisCents: nil,
+	})
+	if err != nil {
+		t.Fatalf("create GOOG: %v", err)
+	}
+	_, err = st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID: taxable.ID, Ticker: &vmfxx, SecurityName: "Money Market", SecurityType: "cash", AssetClass: "cash",
+		SnapshotDate: today, QuantityMicros: 40000_000_000, MarketValueCents: 4000000, CostBasisCents: nil,
+	})
+	if err != nil {
+		t.Fatalf("create VMFXX: %v", err)
+	}
+	_, err = st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID: taxable.ID, Ticker: &vustx, SecurityName: "Vanguard Treasury", SecurityType: "mutual_fund", AssetClass: "fixed_income",
+		SnapshotDate: today, QuantityMicros: 1000_000_000, MarketValueCents: 1000000, CostBasisCents: &lossCB,
+	})
+	if err != nil {
+		t.Fatalf("create VUSTX: %v", err)
+	}
+
+	_ = st.CreateManualInvestmentTransaction(ctx, &domain.InvestmentTransactionView{
+		AccountID: taxable.ID, Date: today, Subtype: "dividend", AmountCents: -25000, Description: "Dividend",
+	})
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio?range=1Y", nil)
+	var port domain.PortfolioSummary
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || port.Analytics == nil {
+		t.Fatalf("expected portfolio analytics, status=%d", resp.StatusCode)
+	}
+	if port.Analytics.MissingCostBasisCount != 1 {
+		t.Fatalf("expected 1 missing cost basis (GOOG only; VMFXX uses cash_par), got %d", port.Analytics.MissingCostBasisCount)
+	}
+	if len(port.Analytics.TaxLossCandidates) != 1 || !port.Analytics.TaxLossCandidates[0].Taxable {
+		t.Fatalf("expected 1 taxable TLH candidate (VUSTX), got %+v", port.Analytics.TaxLossCandidates)
+	}
+	if port.Analytics.Concentration.UnclassifiedCents != 0 {
+		t.Fatalf("expected VGT auto-reclassified to us_equity, unclassified=%d", port.Analytics.Concentration.UnclassifiedCents)
+	}
+
+	// Override GOOG cost basis
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/investments/cost-basis", map[string]any{
+		"account_id":       taxable.ID,
+		"security_id":      hGOOG.SecurityID,
+		"cost_basis_cents": 8000000,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("set cost basis override status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if port.Analytics.MissingCostBasisCount != 0 || port.Analytics.CostBasisCoveragePct != 100 {
+		t.Fatalf("expected 100%% coverage after override, got missing=%d pct=%.1f", port.Analytics.MissingCostBasisCount, port.Analytics.CostBasisCoveragePct)
+	}
+}
+
+func TestReportsAnalyticsAPI(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "reports_analytics.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x44}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "adam", "password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	chk := &domain.Account{
+		ID: domain.NewID(), Name: "Checking", Type: "depository", Subtype: "checking",
+		Currency: "USD", CurrentBalanceCents: 1500000, OwnershipPct: 100, IncludeInNetWorth: true,
+	}
+	_ = st.CreateAccount(ctx, chk)
+	tg := &domain.Tag{Name: "tax-deductible", Color: "#10b981"}
+	_ = st.CreateTag(ctx, tg)
+
+	today := domain.TodayISO()
+	tx := &domain.Transaction{
+		AccountID: chk.ID, Date: today, AmountCents: -25000, Currency: "USD",
+		OriginalDescription: "CHARITY DONATION", DisplayName: "Charity", Status: "posted", Type: "expense",
+	}
+	_ = st.CreateTransaction(ctx, tx)
+	_ = st.ReplaceTransactionTags(ctx, tx.ID, []string{tg.ID})
+	_ = st.CreateTransaction(ctx, &domain.Transaction{
+		AccountID: chk.ID, Date: today, AmountCents: 500000, Currency: "USD",
+		OriginalDescription: "PAYROLL", DisplayName: "Payroll", Status: "posted", Type: "income",
+	})
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/analytics?months=3", nil)
+	var rep domain.ReportsAnalytics
+	_ = json.NewDecoder(resp.Body).Decode(&rep)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reports analytics status=%d", resp.StatusCode)
+	}
+	if len(rep.Sankey.Nodes) == 0 || len(rep.Sankey.Links) == 0 {
+		t.Fatalf("expected non-empty sankey flow, got %+v", rep.Sankey)
+	}
+	if len(rep.TagRollup) != 1 || rep.TagRollup[0].TagName != "tax-deductible" || rep.TagRollup[0].ExpenseCents != 25000 {
+		t.Fatalf("unexpected tag rollup: %+v", rep.TagRollup)
+	}
+	if len(rep.WeekdayAverages) != 7 || rep.FinancialHealth.LiquidCashCents != 1500000 {
+		t.Fatalf("unexpected health/weekday metrics: health=%+v wd=%d", rep.FinancialHealth, len(rep.WeekdayAverages))
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }

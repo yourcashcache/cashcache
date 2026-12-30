@@ -319,6 +319,36 @@ func (s *Store) ListInvestmentTransactions(ctx context.Context, limit int) ([]do
 	return out, rows.Err()
 }
 
+func (s *Store) ListInvestmentTransactionsSince(ctx context.Context, startDate string) ([]domain.InvestmentTransactionView, error) {
+	rows, err := s.queryRead(ctx, `
+		SELECT it.id, it.account_id, a.name, it.security_id, s.ticker, s.name,
+		       it.date, it.subtype, it.quantity_micros, it.price_micros, it.fees_cents,
+		       it.amount_cents, it.currency, it.description
+		FROM investment_transactions it
+		JOIN accounts a ON a.id = it.account_id
+		LEFT JOIN securities s ON s.id = it.security_id
+		WHERE it.date >= ?
+		ORDER BY it.date DESC, it.created_at DESC`, startDate)
+	if err != nil {
+		return nil, fmt.Errorf("list investment transactions since %s: %w", startDate, err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.InvestmentTransactionView, 0)
+	for rows.Next() {
+		var v domain.InvestmentTransactionView
+		if err := rows.Scan(
+			&v.ID, &v.AccountID, &v.AccountName, &v.SecurityID, &v.Ticker, &v.SecurityName,
+			&v.Date, &v.Subtype, &v.QuantityMicros, &v.PriceMicros, &v.FeesCents,
+			&v.AmountCents, &v.Currency, &v.Description,
+		); err != nil {
+			return nil, fmt.Errorf("scan investment transaction: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) MonthlyInvestmentIncome(ctx context.Context, months int) ([]domain.MonthlyAmountPoint, error) {
 	if months <= 0 {
 		months = 12

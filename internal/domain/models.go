@@ -336,6 +336,172 @@ type CashFlowReport struct {
 	TopMerchants       []MerchantSpendSummary `json:"top_merchants"`
 }
 
+type SankeyNode struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"` // income | hub | group | category | savings | deficit
+	Color string `json:"color,omitempty"`
+}
+
+type SankeyLink struct {
+	Source     string `json:"source"`
+	Target     string `json:"target"`
+	ValueCents int64  `json:"value_cents"`
+}
+
+type SankeyFlow struct {
+	Nodes []SankeyNode `json:"nodes"`
+	Links []SankeyLink `json:"links"`
+}
+
+type CategoryMover struct {
+	CategoryID    string  `json:"category_id"`
+	CategoryName  string  `json:"category_name"`
+	CategoryColor string  `json:"category_color"`
+	CurrentCents  int64   `json:"current_cents"`
+	PreviousCents int64   `json:"previous_cents"`
+	DeltaCents    int64   `json:"delta_cents"`
+	DeltaPct      float64 `json:"delta_pct"`
+}
+
+type PeriodComparison struct {
+	PreviousStart        string          `json:"previous_start"`
+	PreviousEnd          string          `json:"previous_end"`
+	CurrentIncomeCents   int64           `json:"current_income_cents"`
+	PreviousIncomeCents  int64           `json:"previous_income_cents"`
+	IncomeDeltaCents     int64           `json:"income_delta_cents"`
+	IncomeDeltaPct       float64         `json:"income_delta_pct"`
+	CurrentExpenseCents  int64           `json:"current_expense_cents"`
+	PreviousExpenseCents int64           `json:"previous_expense_cents"`
+	ExpenseDeltaCents    int64           `json:"expense_delta_cents"`
+	ExpenseDeltaPct      float64         `json:"expense_delta_pct"`
+	CurrentNetCents      int64           `json:"current_net_cents"`
+	PreviousNetCents     int64           `json:"previous_net_cents"`
+	NetDeltaCents        int64           `json:"net_delta_cents"`
+	CategoryMovers       []CategoryMover `json:"category_movers"`
+}
+
+type CategoryTrendSeries struct {
+	CategoryID    string  `json:"category_id"`
+	CategoryName  string  `json:"category_name"`
+	CategoryColor string  `json:"category_color"`
+	ValuesCents   []int64 `json:"values_cents"`
+	TotalCents    int64   `json:"total_cents"`
+}
+
+type SubscriptionItem struct {
+	RuleID            string `json:"rule_id"`
+	Name              string `json:"name"`
+	AccountName       string `json:"account_name"`
+	Frequency         string `json:"frequency"`
+	AmountCents       int64  `json:"amount_cents"`
+	MonthlyEquivCents int64  `json:"monthly_equiv_cents"`
+	AnnualizedCents   int64  `json:"annualized_cents"`
+	NextDueDate       string `json:"next_due_date"`
+}
+
+type SpendingMixSummary struct {
+	FixedCents               int64              `json:"fixed_cents"`
+	DiscretionaryCents       int64              `json:"discretionary_cents"`
+	FixedPct                 float64            `json:"fixed_pct"`
+	DiscretionaryPct         float64            `json:"discretionary_pct"`
+	MonthlyRecurringCents    int64              `json:"monthly_recurring_cents"`
+	AnnualizedRecurringCents int64              `json:"annualized_recurring_cents"`
+	Subscriptions            []SubscriptionItem `json:"subscriptions"`
+}
+
+type BudgetForecastRow struct {
+	CategoryID             string `json:"category_id"`
+	CategoryName           string `json:"category_name"`
+	CategoryColor          string `json:"category_color"`
+	BudgetedCents          int64  `json:"budgeted_cents"`
+	SpentCents             int64  `json:"spent_cents"`
+	UpcomingRecurringCents int64  `json:"upcoming_recurring_cents"`
+	ProjectedCents         int64  `json:"projected_cents"`
+	VarianceCents          int64  `json:"variance_cents"`
+	Status                 string `json:"status"` // on_track | at_risk | over
+}
+
+type BudgetForecastSummary struct {
+	Month               string              `json:"month"`
+	DaysElapsed         int                 `json:"days_elapsed"`
+	DaysInMonth         int                 `json:"days_in_month"`
+	TotalBudgetedCents  int64               `json:"total_budgeted_cents"`
+	TotalSpentCents     int64               `json:"total_spent_cents"`
+	TotalProjectedCents int64               `json:"total_projected_cents"`
+	TotalVarianceCents  int64               `json:"total_variance_cents"`
+	Categories          []BudgetForecastRow `json:"categories"`
+}
+
+type FinancialHealthSummary struct {
+	LiquidCashCents        int64    `json:"liquid_cash_cents"`
+	InvestableAssetsCents  int64    `json:"investable_assets_cents"`
+	TotalAssetsCents       int64    `json:"total_assets_cents"`
+	TotalLiabilitiesCents  int64    `json:"total_liabilities_cents"`
+	NetWorthCents          int64    `json:"net_worth_cents"`
+	AvgMonthlyIncomeCents  int64    `json:"avg_monthly_income_cents"`
+	AvgMonthlyExpenseCents int64    `json:"avg_monthly_expense_cents"`
+	AvgMonthlySavingsCents int64    `json:"avg_monthly_savings_cents"`
+	SavingsRatePct         float64  `json:"savings_rate_pct"`
+	EmergencyRunwayMonths  float64  `json:"emergency_runway_months"`
+	DebtToAssetPct         float64  `json:"debt_to_asset_pct"`
+	HousingRatioPct        float64  `json:"housing_ratio_pct"`
+	FIRETargetCents        int64    `json:"fire_target_cents"`
+	FIREProgressPct        float64  `json:"fire_progress_pct"`
+	EstimatedYearsToFIRE   *float64 `json:"estimated_years_to_fire,omitempty"`
+}
+
+type DailySpendPoint struct {
+	Date        string `json:"date"`
+	AmountCents int64  `json:"amount_cents"`
+	Count       int    `json:"count"`
+}
+
+type WeekdaySpendPoint struct {
+	Weekday    int    `json:"weekday"`
+	Label      string `json:"label"`
+	AvgCents   int64  `json:"avg_cents"`
+	TotalCents int64  `json:"total_cents"`
+	Count      int    `json:"count"`
+}
+
+type SpendOutlier struct {
+	TransactionID    string  `json:"transaction_id"`
+	Date             string  `json:"date"`
+	DisplayName      string  `json:"display_name"`
+	AccountName      string  `json:"account_name"`
+	CategoryName     string  `json:"category_name"`
+	AmountCents      int64   `json:"amount_cents"`
+	BaselineAvgCents int64   `json:"baseline_avg_cents"`
+	Ratio            float64 `json:"ratio"`
+}
+
+type TagRollupRow struct {
+	TagID        string `json:"tag_id"`
+	TagName      string `json:"tag_name"`
+	TagColor     string `json:"tag_color"`
+	TxCount      int    `json:"tx_count"`
+	IncomeCents  int64  `json:"income_cents"`
+	ExpenseCents int64  `json:"expense_cents"`
+	NetCents     int64  `json:"net_cents"`
+}
+
+type ReportsAnalytics struct {
+	Months           int                    `json:"months"`
+	PeriodStart      string                 `json:"period_start"`
+	PeriodEnd        string                 `json:"period_end"`
+	MonthOrder       []string               `json:"month_order"`
+	Sankey           SankeyFlow             `json:"sankey"`
+	PeriodComparison PeriodComparison       `json:"period_comparison"`
+	CategoryTrends   []CategoryTrendSeries  `json:"category_trends"`
+	SpendingMix      SpendingMixSummary     `json:"spending_mix"`
+	BudgetForecast   BudgetForecastSummary  `json:"budget_forecast"`
+	FinancialHealth  FinancialHealthSummary `json:"financial_health"`
+	DailySpending    []DailySpendPoint      `json:"daily_spending"`
+	WeekdayAverages  []WeekdaySpendPoint    `json:"weekday_averages"`
+	Outliers         []SpendOutlier         `json:"outliers"`
+	TagRollup        []TagRollupRow         `json:"tag_rollup"`
+}
+
 type DashboardAlert struct {
 	Severity  string `json:"severity"` // warning | info
 	Kind      string `json:"kind"`     // low_balance | duplicate | price_hike
@@ -610,6 +776,7 @@ type HoldingView struct {
 	PriceMicros         int64    `json:"price_micros"`
 	MarketValueCents    int64    `json:"market_value_cents"`
 	CostBasisCents      *int64   `json:"cost_basis_cents,omitempty"`
+	CostBasisSource     string   `json:"cost_basis_source,omitempty"`
 	UnrealizedGainCents *int64   `json:"unrealized_gain_cents,omitempty"`
 	UnrealizedGainPct   *float64 `json:"unrealized_gain_pct,omitempty"`
 	WeightPct           float64  `json:"weight_pct"`
@@ -656,11 +823,99 @@ type InvestmentAccountSummary struct {
 	UnrealizedGainCents int64  `json:"unrealized_gain_cents"`
 }
 
+type AggregatedPosition struct {
+	Key                     string   `json:"key"`
+	Ticker                  string   `json:"ticker,omitempty"`
+	SecurityName            string   `json:"security_name"`
+	AssetClass              string   `json:"asset_class"`
+	SecurityType            string   `json:"security_type"`
+	AccountCount            int      `json:"account_count"`
+	QuantityMicros          int64    `json:"quantity_micros"`
+	MarketValueCents        int64    `json:"market_value_cents"`
+	CostBasisCents          *int64   `json:"cost_basis_cents,omitempty"`
+	UnrealizedGainCents     *int64   `json:"unrealized_gain_cents,omitempty"`
+	UnrealizedGainPct       *float64 `json:"unrealized_gain_pct,omitempty"`
+	WeightPct               float64  `json:"weight_pct"`
+	Trailing12MDividendsCents int64  `json:"trailing_12m_dividends_cents"`
+	TrailingYieldPct        float64  `json:"trailing_yield_pct"`
+	YieldOnCostPct          float64  `json:"yield_on_cost_pct"`
+}
+
+type ConcentrationMetrics struct {
+	TopHoldingLabel      string   `json:"top_holding_label"`
+	TopHoldingPct        float64  `json:"top_holding_pct"`
+	Top3WeightPct        float64  `json:"top3_weight_pct"`
+	Top5WeightPct        float64  `json:"top5_weight_pct"`
+	SingleStockWeightPct float64  `json:"single_stock_weight_pct"`
+	CashDragCents        int64    `json:"cash_drag_cents"`
+	CashDragPct          float64  `json:"cash_drag_pct"`
+	UnclassifiedCents    int64    `json:"unclassified_cents"`
+	UnclassifiedPct      float64  `json:"unclassified_pct"`
+	Alerts               []string `json:"alerts"`
+}
+
+type TaxLossCandidate struct {
+	AccountID           string  `json:"account_id"`
+	AccountName         string  `json:"account_name"`
+	TaxBucket           string  `json:"tax_bucket"`
+	SecurityID          string  `json:"security_id"`
+	Ticker              string  `json:"ticker,omitempty"`
+	SecurityName        string  `json:"security_name"`
+	Taxable             bool    `json:"taxable"`
+	MarketValueCents    int64   `json:"market_value_cents"`
+	CostBasisCents      int64   `json:"cost_basis_cents"`
+	UnrealizedLossCents int64   `json:"unrealized_loss_cents"`
+	LossPct             float64 `json:"loss_pct"`
+	EstTaxSavings24Cents int64  `json:"est_tax_savings_24_cents"`
+}
+
+type HoldingIncomeSummary struct {
+	Key              string  `json:"key"`
+	Ticker           string  `json:"ticker,omitempty"`
+	SecurityName     string  `json:"security_name"`
+	AccountName      string  `json:"account_name"`
+	Trailing12MCents int64   `json:"trailing_12m_cents"`
+	PaymentCount     int     `json:"payment_count"`
+	MarketValueCents int64   `json:"market_value_cents"`
+	TrailingYieldPct float64 `json:"trailing_yield_pct"`
+	YieldOnCostPct   float64 `json:"yield_on_cost_pct"`
+	LastPaidDate     string  `json:"last_paid_date"`
+}
+
+type TaxLocationInsight struct {
+	Severity string `json:"severity"` // info | warning
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+}
+
+type InvestmentAnalytics struct {
+	TotalTrackedMarketValueCents int64                  `json:"total_tracked_market_value_cents"`
+	CostBasisCoveragePct         float64                `json:"cost_basis_coverage_pct"`
+	MissingCostBasisCount        int                    `json:"missing_cost_basis_count"`
+	TotalUnrealizedGainPct       float64                `json:"total_unrealized_gain_pct"`
+	Trailing12MDividendsCents    int64                  `json:"trailing_12m_dividends_cents"`
+	Trailing12MCapGainsDistCents int64                  `json:"trailing_12m_cap_gains_dist_cents"`
+	ProjectedAnnualIncomeCents   int64                  `json:"projected_annual_income_cents"`
+	TrailingPortfolioYieldPct    float64                `json:"trailing_portfolio_yield_pct"`
+	PortfolioYieldOnCostPct      float64                `json:"portfolio_yield_on_cost_pct"`
+	Trailing12MBuysCents         int64                  `json:"trailing_12m_buys_cents"`
+	Trailing12MSellsCents        int64                  `json:"trailing_12m_sells_cents"`
+	Trailing12MFeesCents         int64                  `json:"trailing_12m_fees_cents"`
+	Trailing12MNetFlowsCents     int64                  `json:"trailing_12m_net_flows_cents"`
+	Trailing12MRSUSharesMicros   int64                  `json:"trailing_12m_rsu_shares_micros"`
+	PositionsByTicker            []AggregatedPosition   `json:"positions_by_ticker"`
+	Concentration                ConcentrationMetrics   `json:"concentration"`
+	TaxLossCandidates            []TaxLossCandidate     `json:"tax_loss_candidates"`
+	DividendsByHolding           []HoldingIncomeSummary `json:"dividends_by_holding"`
+	TaxLocationInsights          []TaxLocationInsight   `json:"tax_location_insights"`
+}
+
 type PortfolioSummary struct {
 	TotalHoldingsValueCents      int64                       `json:"total_holdings_value_cents"`
 	TotalInvestmentAccountsCents int64                       `json:"total_investment_accounts_cents"`
 	TotalCostBasisCents          int64                       `json:"total_cost_basis_cents"`
 	TotalUnrealizedGainCents     int64                       `json:"total_unrealized_gain_cents"`
+	HistoryRange                 string                      `json:"history_range,omitempty"`
 	Holdings                     []HoldingView               `json:"holdings"`
 	AllocationByAssetClass       []AllocationSlice           `json:"allocation_by_asset_class"`
 	AllocationBySecurityType     []AllocationSlice           `json:"allocation_by_security_type"`
@@ -670,6 +925,7 @@ type PortfolioSummary struct {
 	AccountSummaries             []InvestmentAccountSummary  `json:"account_summaries"`
 	MonthlyDividends             []MonthlyAmountPoint        `json:"monthly_dividends"`
 	RecentActivity               []InvestmentTransactionView `json:"recent_activity"`
+	Analytics                    *InvestmentAnalytics        `json:"analytics,omitempty"`
 }
 
 type Goal struct {

@@ -14,6 +14,7 @@
     initialStartDate = '',
     initialEndDate = '',
     initialSearch = '',
+    initialTagID = '',
     onClearInitialFilters,
     onCreateRuleFromTxn
   }: {
@@ -23,6 +24,7 @@
     initialStartDate?: string;
     initialEndDate?: string;
     initialSearch?: string;
+    initialTagID?: string;
     onClearInitialFilters?: () => void;
     onCreateRuleFromTxn?: (pattern: string) => void;
   } = $props();
@@ -671,7 +673,10 @@
     if (initialSearch) {
       search = initialSearch;
     }
-    if (initialAccountID || initialCategoryID || initialMonth || initialStartDate || initialEndDate || initialSearch) {
+    if (initialTagID) {
+      filterTag = initialTagID;
+    }
+    if (initialAccountID || initialCategoryID || initialMonth || initialStartDate || initialEndDate || initialSearch || initialTagID) {
       onClearInitialFilters?.();
     }
     await loadMeta();

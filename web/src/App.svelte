@@ -1,42 +1,24 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { registerSW } from 'virtual:pwa-register';
-  import {
-    BarChart3,
-    CalendarClock,
-    ChevronLeft,
-    ChevronRight,
-    ChevronsUpDown,
-    CreditCard,
-    Eye,
-    EyeOff,
-    LayoutDashboard,
-    LineChart,
-    Link2,
-    Lock,
-    LogOut,
-    Monitor,
-    Moon,
-    MoreHorizontal,
-    PieChart,
-    Plus,
-    Receipt,
-    Search,
-    Settings as SettingsIcon,
-    Sparkles,
-    Sun,
-    Target,
-    TrendingUp,
-    Wallet,
-    WifiOff
-  } from 'lucide-svelte';
+  import { ChevronRight, Wallet, WifiOff } from 'lucide-svelte';
   import AppLockScreen from './components/AppLockScreen.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import MobileNavDrawer from './components/MobileNavDrawer.svelte';
+  import MobileNavHeader from './components/MobileNavHeader.svelte';
   import QuickAddModal from './components/QuickAddModal.svelte';
+  import SidebarNav from './components/SidebarNav.svelte';
   import ToastStack from './components/ToastStack.svelte';
   import { api, invalidateApiCache, setAuthHandlers } from './lib/api';
   import { clearDismissedMissing } from './lib/missingInfo';
+  import {
+    PATH_TO_TAB,
+    TAB_GROUP_LABELS,
+    TAB_SHORT_LABELS,
+    TAB_TITLES,
+    TAB_TO_PATH
+  } from './lib/nav';
   import { clearPlaidSession } from './lib/plaid';
   import type { AppLockPrefs, User } from './lib/types';
   import { ui } from './lib/ui.svelte';
@@ -72,7 +54,7 @@
   const pendingViewLoads = new Map<string, Promise<void>>();
 
   function preloadView(tab: string) {
-    if (tab === 'dashboard' || tab === 'more-hub') return;
+    if (tab === 'dashboard') return;
     if (loadedViews[tab as keyof LoadedViews] || pendingViewLoads.has(tab)) return;
     const loader = (async () => {
       switch (tab) {
@@ -118,72 +100,6 @@
   $effect(() => {
     preloadView(activeTab);
   });
-
-  const TAB_TO_PATH: Record<string, string> = {
-    dashboard: '/',
-    budgets: '/budgets',
-    transactions: '/transactions',
-    networth: '/net-worth',
-    reports: '/reports',
-    investments: '/investments',
-    accounts: '/accounts',
-    goals: '/goals',
-    recurring: '/recurring',
-    connections: '/connections',
-    rules: '/rules',
-    settings: '/settings',
-    'more-hub': '/more'
-  };
-
-  const PATH_TO_TAB: Record<string, string> = {
-    '/': 'dashboard',
-    '/dashboard': 'dashboard',
-    '/budgets': 'budgets',
-    '/transactions': 'transactions',
-    '/net-worth': 'networth',
-    '/networth': 'networth',
-    '/reports': 'reports',
-    '/investments': 'investments',
-    '/accounts': 'accounts',
-    '/goals': 'goals',
-    '/recurring': 'recurring',
-    '/connections': 'connections',
-    '/rules': 'rules',
-    '/settings': 'settings',
-    '/more': 'more-hub'
-  };
-
-  const TAB_TITLES: Record<string, string> = {
-    dashboard: 'Money — Dashboard',
-    budgets: 'Money — Budgets',
-    transactions: 'Money — Transactions',
-    networth: 'Money — Net Worth',
-    reports: 'Money — Reports',
-    investments: 'Money — Investments',
-    accounts: 'Money — Accounts',
-    goals: 'Money — Goals & Planning',
-    recurring: 'Money — Recurring',
-    connections: 'Money — Connections',
-    rules: 'Money — Rules & Tags',
-    settings: 'Money — Settings',
-    'more-hub': 'Money — More'
-  };
-
-  const TAB_SHORT_LABELS: Record<string, string> = {
-    dashboard: 'Home',
-    budgets: 'Budgets',
-    transactions: 'Transactions',
-    networth: 'Net Worth',
-    reports: 'Reports',
-    investments: 'Investments',
-    accounts: 'Accounts',
-    goals: 'Goals',
-    recurring: 'Recurring',
-    connections: 'Connections',
-    rules: 'Rules',
-    settings: 'Settings',
-    'more-hub': 'More'
-  };
 
   function parseLocation(loc: Location) {
     let p = loc.pathname.replace(/\/+$/, '');
@@ -295,25 +211,11 @@
   });
   let canGoBack = $derived(navIndex > 0);
   type DrillContext = { parentTab: string; filterLabel?: string; clearable?: boolean };
-  const TAB_GROUP_LABELS: Record<string, string> = {
-    networth: 'Overview',
-    reports: 'Overview',
-    budgets: 'Day-to-Day',
-    transactions: 'Day-to-Day',
-    recurring: 'Day-to-Day',
-    accounts: 'Wealth',
-    investments: 'Wealth',
-    goals: 'Wealth',
-    connections: 'System',
-    rules: 'System',
-    settings: 'System'
-  };
-  const MOBILE_PRIMARY_TABS = new Set(['dashboard', 'budgets', 'transactions', 'networth', 'more-hub']);
   let drillContext = $state<DrillContext | null>(null);
   let offline = $state(false);
   let needRefresh = $state(false);
   let profileMenuOpen = $state<'mobile' | 'desktop' | null>(null);
-  let mainScrollEl = $state<HTMLElement | null>(null);
+  let mobileDrawerOpen = $state(false);
   let userInitial = $derived((user?.username?.trim()?.[0] ?? 'U').toUpperCase());
   let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
 
@@ -339,7 +241,7 @@
   type BreadcrumbItem = { label: string; action?: () => void };
 
   let desktopBreadcrumbs = $derived.by((): BreadcrumbItem[] => {
-    if (activeTab === 'dashboard' || activeTab === 'more-hub') return [];
+    if (activeTab === 'dashboard') return [];
     if (drillContext) {
       const ctx = drillContext;
       const items: BreadcrumbItem[] = [
@@ -389,15 +291,6 @@
         action: () => (canGoBack ? window.history.back() : navigate(parent))
       };
     }
-    if (!MOBILE_PRIMARY_TABS.has(activeTab)) {
-      return {
-        label: 'More',
-        action: () =>
-          canGoBack && navTrail[navIndex - 1] === 'More'
-            ? window.history.back()
-            : navigate('more-hub')
-      };
-    }
     return null;
   });
 
@@ -406,7 +299,8 @@
     opts?: { replace?: boolean; query?: Record<string, string>; drill?: DrillContext | null }
   ) {
     profileMenuOpen = null;
-    const resolvedTab = tab === 'more' ? 'more-hub' : (TAB_TO_PATH[tab] ? tab : 'dashboard');
+    mobileDrawerOpen = false;
+    const resolvedTab = tab === 'more' || tab === 'more-hub' ? 'dashboard' : (TAB_TO_PATH[tab] ? tab : 'dashboard');
     const basePath = TAB_TO_PATH[resolvedTab] ?? '/';
     const qs = new URLSearchParams();
     if (opts?.query) {
@@ -424,7 +318,6 @@
     document.title = TAB_TITLES[resolvedTab] ?? 'Money';
 
     if (resolvedTab !== prevTab) {
-      if (mainScrollEl) mainScrollEl.scrollTop = 0;
       window.scrollTo({ top: 0 });
     }
 
@@ -469,49 +362,6 @@
     }
   }
 
-  const mobileNavItems = [
-    { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-    { id: 'budgets', label: 'Budgets', icon: PieChart },
-    { id: 'transactions', label: 'Ledger', icon: Receipt },
-    { id: 'networth', label: 'Net Worth', icon: LineChart },
-    { id: 'more-hub', label: 'More', icon: MoreHorizontal }
-  ];
-
-  const desktopNavGroups = [
-    {
-      label: 'Overview',
-      items: [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'networth', label: 'Net Worth', icon: LineChart },
-        { id: 'reports', label: 'Reports', icon: BarChart3 }
-      ]
-    },
-    {
-      label: 'Day-to-Day',
-      items: [
-        { id: 'budgets', label: 'Budgets', icon: PieChart },
-        { id: 'transactions', label: 'Transactions', icon: Receipt },
-        { id: 'recurring', label: 'Recurring', icon: CalendarClock }
-      ]
-    },
-    {
-      label: 'Wealth',
-      items: [
-        { id: 'accounts', label: 'Accounts', icon: CreditCard },
-        { id: 'investments', label: 'Investments', icon: TrendingUp },
-        { id: 'goals', label: 'Goals & Planning', icon: Target }
-      ]
-    },
-    {
-      label: 'System',
-      items: [
-        { id: 'connections', label: 'Connections', icon: Link2 },
-        { id: 'rules', label: 'Rules & Tags', icon: Sparkles },
-        { id: 'settings', label: 'Settings', icon: SettingsIcon }
-      ]
-    }
-  ];
-
   async function refreshBadges() {
     try {
       const d = await api.dashboard();
@@ -547,6 +397,7 @@
 
   function lockApp(notifyServer = true) {
     profileMenuOpen = null;
+    mobileDrawerOpen = false;
     ui.commandPaletteOpen = false;
     ui.quickAddOpen = false;
     ui.clearToasts();
@@ -654,6 +505,7 @@
 
   async function handleLogout() {
     profileMenuOpen = null;
+    mobileDrawerOpen = false;
     isLocked = false;
     privacyShieldActive = false;
     ui.clearToasts();
@@ -987,350 +839,57 @@
 {:else if isLocked}
   <AppLockScreen {user} {hasPasskeys} onUnlocked={handleUnlocked} onLogout={handleLogout} />
 {:else}
-  <div class="fixed inset-0 flex flex-col overflow-hidden bg-slate-950 text-slate-100 md:static md:inset-auto md:min-h-screen md:flex-row md:overflow-visible">
-    <!-- Desktop Sidebar -->
-    <aside class="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70 p-3.5 md:flex xl:w-60">
-      <div class="mb-4 flex items-center gap-2.5 px-2">
-        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-          <Wallet class="h-5 w-5" />
-        </div>
-        <div>
-          <div class="text-sm font-semibold text-white">Money</div>
-          <div class="text-[11px] text-slate-500">Personal Finance</div>
-        </div>
-      </div>
+  <div class="flex min-h-screen bg-slate-950 text-slate-100">
+    <SidebarNav
+      {activeTab}
+      {user}
+      {userInitial}
+      lockEnabled={lockPrefs.enabled}
+      profileMenuOpen={profileMenuOpen === 'desktop'}
+      onToggleProfileMenu={() => (profileMenuOpen = profileMenuOpen === 'desktop' ? null : 'desktop')}
+      onCloseProfileMenu={() => (profileMenuOpen = null)}
+      onNavigate={(t) => navigate(t)}
+      onPreload={(t) => preloadView(t)}
+      onLock={() => lockApp()}
+      onLogout={handleLogout}
+    />
 
-      <!-- Sidebar Quick Actions -->
-      <div class="mb-4 flex gap-1.5 px-1">
-        <button
-          type="button"
-          onclick={() => (ui.commandPaletteOpen = true)}
-          class="flex flex-1 items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
-          title="Command Palette (⌘K)"
-        >
-          <Search class="h-3.5 w-3.5 shrink-0" />
-          <span class="truncate">Search</span>
-          <kbd class="ml-auto hidden rounded border border-slate-700 px-1 text-[10px] text-slate-500 lg:inline">⌘K</kbd>
-        </button>
-        <button
-          type="button"
-          onclick={() => (ui.quickAddOpen = true)}
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 transition hover:bg-emerald-400"
-          title="Quick Add Transaction"
-          aria-label="Quick Add Transaction"
-        >
-          <Plus class="h-4 w-4" />
-        </button>
-      </div>
+    <MobileNavDrawer
+      open={mobileDrawerOpen}
+      {activeTab}
+      {user}
+      {userInitial}
+      lockEnabled={lockPrefs.enabled}
+      onClose={() => (mobileDrawerOpen = false)}
+      onNavigate={(t) => navigate(t)}
+      onPreload={(t) => preloadView(t)}
+      onLock={() => lockApp()}
+      onLogout={handleLogout}
+    />
 
-      <nav class="min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
-        {#each desktopNavGroups as group}
-          <div>
-            <div class="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              {group.label}
-            </div>
-            <div class="space-y-0.5">
-              {#each group.items as item}
-                <button
-                  onclick={() => navigate(item.id)}
-                  onmouseenter={() => preloadView(item.id)}
-                  onfocus={() => preloadView(item.id)}
-                  class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition {activeTab === item.id
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'}"
-                >
-                  <item.icon class="h-4 w-4 shrink-0" />
-                  <span class="truncate">{item.label}</span>
-                  {#if item.id === 'transactions' && ui.badges.uncategorized > 0}
-                    <span class="ml-auto rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 tabular-nums">
-                      {ui.badges.uncategorized > 99 ? '99+' : ui.badges.uncategorized}
-                    </span>
-                  {:else if item.id === 'connections' && ui.badges.unhealthyConnections > 0}
-                    <span class="ml-auto h-2 w-2 rounded-full bg-amber-400" title="Connection needs attention"></span>
-                  {/if}
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/each}
-      </nav>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <MobileNavHeader
+        {activeTab}
+        {mobileBackTarget}
+        {user}
+        {userInitial}
+        lockEnabled={lockPrefs.enabled}
+        profileMenuOpen={profileMenuOpen === 'mobile'}
+        drawerOpen={mobileDrawerOpen}
+        onOpenDrawer={() => {
+          profileMenuOpen = null;
+          mobileDrawerOpen = true;
+        }}
+        onToggleProfileMenu={() => (profileMenuOpen = profileMenuOpen === 'mobile' ? null : 'mobile')}
+        onCloseProfileMenu={() => (profileMenuOpen = null)}
+        onNavigate={(t) => navigate(t)}
+        onLock={() => lockApp()}
+        onLogout={handleLogout}
+      />
 
-      <div class="relative mt-4 shrink-0 border-t border-slate-800 pt-3">
-        {#if profileMenuOpen === 'desktop'}
-          <button
-            type="button"
-            aria-label="Close profile menu"
-            class="fixed inset-0 z-40 cursor-default"
-            onclick={() => (profileMenuOpen = null)}
-          ></button>
-          <div
-            role="menu"
-            aria-label="Profile menu"
-            class="absolute right-0 bottom-full left-0 z-50 mb-2 rounded-2xl border border-slate-800 bg-slate-900 p-1.5 shadow-2xl"
-          >
-            <div class="flex items-center justify-between gap-2 px-2.5 py-2">
-              <div class="min-w-0">
-                <div class="truncate text-xs font-semibold text-white">{user.username}</div>
-                <div class="truncate text-[10px] capitalize text-slate-400">{user.role}</div>
-              </div>
-            </div>
-            <div class="my-1 border-t border-slate-800"></div>
-            <button
-              type="button"
-              role="menuitem"
-              onclick={() => navigate('settings')}
-              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-            >
-              <SettingsIcon class="h-3.5 w-3.5 text-slate-400" />
-              Settings
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onclick={() => {
-                const masked = ui.togglePrivacyMask();
-                ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
-                profileMenuOpen = null;
-              }}
-              class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-            >
-              <span class="flex items-center gap-2">
-                {#if ui.privacyMask}
-                  <EyeOff class="h-3.5 w-3.5 text-amber-300" />
-                  Show Balances
-                {:else}
-                  <Eye class="h-3.5 w-3.5 text-slate-400" />
-                  Hide Balances
-                {/if}
-              </span>
-              <kbd class="rounded border border-slate-700 px-1 text-[10px] text-slate-500">⇧P</kbd>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onclick={() => {
-                ui.cycleTheme();
-                ui.toast.info(`Theme: ${ui.themeMode}`);
-              }}
-              class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-            >
-              <span class="flex items-center gap-2">
-                {#if ui.themeMode === 'system'}
-                  <Monitor class="h-3.5 w-3.5 text-slate-400" />
-                {:else if ui.resolvedTheme === 'light'}
-                  <Sun class="h-3.5 w-3.5 text-slate-400" />
-                {:else}
-                  <Moon class="h-3.5 w-3.5 text-slate-400" />
-                {/if}
-                Theme
-              </span>
-              <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
-            </button>
-            <div class="my-1 border-t border-slate-800"></div>
-            {#if lockPrefs.enabled}
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => lockApp()}
-                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
-              >
-                <Lock class="h-3.5 w-3.5" />
-                Lock Now
-              </button>
-            {/if}
-            <button
-              type="button"
-              role="menuitem"
-              onclick={handleLogout}
-              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
-            >
-              <LogOut class="h-3.5 w-3.5" />
-              Sign Out
-            </button>
-          </div>
-        {/if}
-
-        <button
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={profileMenuOpen === 'desktop'}
-          onclick={() => (profileMenuOpen = profileMenuOpen === 'desktop' ? null : 'desktop')}
-          class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-800/70"
-        >
-          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/15 text-xs font-semibold text-emerald-300">
-            {userInitial}
-          </span>
-          <span class="min-w-0 flex-1">
-            <span class="block truncate text-xs font-semibold text-slate-100">{user.username}</span>
-            <span class="block truncate text-[10px] capitalize text-slate-500">{user.role}</span>
-          </span>
-          <ChevronsUpDown class="h-3.5 w-3.5 shrink-0 text-slate-500" />
-        </button>
-      </div>
-    </aside>
-
-    {#if profileMenuOpen === 'mobile'}
-      <button
-        type="button"
-        aria-label="Close profile menu"
-        class="fixed inset-0 z-30 cursor-default md:hidden"
-        onclick={() => (profileMenuOpen = null)}
-      ></button>
-    {/if}
-
-    <!-- Mobile Fixed Top Header (flex-column sibling so iOS WebKit never detaches header/footer) -->
-    <header class="safe-top-bar relative z-40 flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/90 px-4 pb-2.5 backdrop-blur-md sm:px-6 md:hidden">
-      {#if mobileBackTarget}
-        <button
-          type="button"
-          onclick={mobileBackTarget.action}
-          class="-ml-1.5 inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-sm font-medium text-emerald-400 active:bg-slate-800/70"
-          aria-label="Go back to {mobileBackTarget.label}"
-        >
-          <ChevronLeft class="h-5 w-5 shrink-0" />
-          <span class="truncate max-w-[140px]">{mobileBackTarget.label}</span>
-        </button>
-      {:else}
-        <div class="flex min-h-[36px] items-center gap-2">
-          <Wallet class="h-5 w-5 text-emerald-400" />
-          <span class="font-semibold text-white">Money</span>
-        </div>
-      {/if}
-      <div class="flex items-center gap-1.5">
-        <button
-          type="button"
-          onclick={() => (ui.commandPaletteOpen = true)}
-          class="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white"
-          aria-label="Search"
-        >
-          <Search class="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onclick={() => {
-            const masked = ui.togglePrivacyMask();
-            ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
-          }}
-          class="rounded-lg border border-slate-800 p-1.5 {ui.privacyMask ? 'text-amber-300' : 'text-slate-400'}"
-          aria-label="Toggle privacy mask"
-        >
-          {#if ui.privacyMask}
-            <EyeOff class="h-4 w-4" />
-          {:else}
-            <Eye class="h-4 w-4" />
-          {/if}
-        </button>
-        <button
-          type="button"
-          onclick={() => (ui.quickAddOpen = true)}
-          class="rounded-lg bg-emerald-500 p-1.5 text-slate-950"
-          aria-label="Quick add transaction"
-        >
-          <Plus class="h-4 w-4" />
-        </button>
-        <div class="relative">
-          <button
-            type="button"
-            aria-label="Open profile menu"
-            aria-haspopup="menu"
-            aria-expanded={profileMenuOpen === 'mobile'}
-            onclick={() => (profileMenuOpen = profileMenuOpen === 'mobile' ? null : 'mobile')}
-            class="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/15 text-xs font-semibold text-emerald-300 transition active:scale-95"
-          >
-            {userInitial}
-          </button>
-          {#if profileMenuOpen === 'mobile'}
-            <div
-              role="menu"
-              aria-label="Profile menu"
-              class="absolute top-full right-0 z-50 mt-2 w-56 rounded-2xl border border-slate-800 bg-slate-900 p-1.5 shadow-2xl"
-            >
-              <div class="px-2.5 py-2">
-                <div class="truncate text-xs font-semibold text-white">{user.username}</div>
-                <div class="truncate text-[10px] capitalize text-slate-400">{user.role}</div>
-              </div>
-              <div class="my-1 border-t border-slate-800"></div>
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => navigate('settings')}
-                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-              >
-                <SettingsIcon class="h-3.5 w-3.5 text-slate-400" />
-                Settings
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => {
-                  const masked = ui.togglePrivacyMask();
-                  ui.toast.info(masked ? 'Balances hidden' : 'Balances visible');
-                  profileMenuOpen = null;
-                }}
-                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-              >
-                {#if ui.privacyMask}
-                  <EyeOff class="h-3.5 w-3.5 text-amber-300" />
-                  Show Balances
-                {:else}
-                  <Eye class="h-3.5 w-3.5 text-slate-400" />
-                  Hide Balances
-                {/if}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => {
-                  ui.cycleTheme();
-                  ui.toast.info(`Theme: ${ui.themeMode}`);
-                }}
-                class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-              >
-                <span class="flex items-center gap-2">
-                  {#if ui.themeMode === 'system'}
-                    <Monitor class="h-3.5 w-3.5 text-slate-400" />
-                  {:else if ui.resolvedTheme === 'light'}
-                    <Sun class="h-3.5 w-3.5 text-slate-400" />
-                  {:else}
-                    <Moon class="h-3.5 w-3.5 text-slate-400" />
-                  {/if}
-                  Theme
-                </span>
-                <span class="text-[11px] capitalize text-slate-400">{ui.themeMode}</span>
-              </button>
-              <div class="my-1 border-t border-slate-800"></div>
-              {#if lockPrefs.enabled}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => lockApp()}
-                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10"
-                >
-                  <Lock class="h-3.5 w-3.5" />
-                  Lock Now
-                </button>
-              {/if}
-              <button
-                type="button"
-                role="menuitem"
-                onclick={handleLogout}
-                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
-              >
-                <LogOut class="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            </div>
-          {/if}
-        </div>
-      </div>
-    </header>
-
-    <!-- Main Content -->
-    <main
-      bind:this={mainScrollEl}
-      class="mobile-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-clip overscroll-y-contain px-4 pt-4 pb-6 sm:px-6 md:overflow-visible md:pt-5 md:pb-8 lg:px-8"
-    >
-      <div class="mx-auto max-w-7xl">
+      <!-- Main Content -->
+      <main class="min-w-0 flex-1 overflow-x-clip px-4 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-6 md:pt-5 md:pb-8 lg:px-8">
+        <div class="mx-auto max-w-7xl">
 
         {#if desktopBreadcrumbs.length > 0}
           <nav aria-label="Breadcrumb" class="mb-3 hidden items-center gap-1.5 text-xs text-slate-400 md:flex">
@@ -1552,73 +1111,6 @@
           {:else}
             <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
           {/if}
-        {:else if activeTab === 'more-hub'}
-          <div class="space-y-4">
-            <h2 class="text-2xl font-semibold text-white">More</h2>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <button onclick={() => navigate('reports')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <BarChart3 class="h-5 w-5 text-sky-400" />
-                <div>
-                  <div class="font-medium text-white">Reports</div>
-                  <div class="text-xs text-slate-400">Cash flow, savings rate &amp; merchants</div>
-                </div>
-              </button>
-              <button onclick={() => navigate('investments')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <TrendingUp class="h-5 w-5 text-emerald-400" />
-                <div>
-                  <div class="font-medium text-white">Investments</div>
-                  <div class="text-xs text-slate-400">Holdings, allocation &amp; dividends</div>
-                </div>
-              </button>
-              <button onclick={() => navigate('recurring')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <CalendarClock class="h-5 w-5 text-sky-400" />
-                <div>
-                  <div class="font-medium text-white">Recurring</div>
-                  <div class="text-xs text-slate-400">Bills &amp; 90-day projections</div>
-                </div>
-              </button>
-              <button onclick={() => navigate('accounts')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <CreditCard class="h-5 w-5 text-indigo-400" />
-                <div>
-                  <div class="font-medium text-white">Accounts</div>
-                  <div class="text-xs text-slate-400">Balances &amp; snapshots</div>
-                </div>
-              </button>
-              <button onclick={() => navigate('goals')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <Target class="h-5 w-5 text-emerald-400" />
-                <div>
-                  <div class="font-medium text-white">Goals &amp; Planning</div>
-                  <div class="text-xs text-slate-400">Savings targets, mortgage &amp; retirement</div>
-                </div>
-              </button>
-              <button onclick={() => navigate('connections')} class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <div class="flex items-center gap-3">
-                  <Link2 class="h-5 w-5 text-cyan-400" />
-                  <div>
-                    <div class="font-medium text-white">Connections</div>
-                    <div class="text-xs text-slate-400">SimpleFIN &amp; Plaid sync</div>
-                  </div>
-                </div>
-                {#if ui.badges.unhealthyConnections > 0}
-                  <span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
-                {/if}
-              </button>
-              <button onclick={() => navigate('rules')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <Sparkles class="h-5 w-5 text-amber-400" />
-                <div>
-                  <div class="font-medium text-white">Rules &amp; Tags</div>
-                  <div class="text-xs text-slate-400">Auto-categorization engine</div>
-                </div>
-              </button>
-              <button onclick={() => navigate('settings')} class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-emerald-500/40">
-                <SettingsIcon class="h-5 w-5 text-slate-300" />
-                <div>
-                  <div class="font-medium text-white">Settings</div>
-                  <div class="text-xs text-slate-400">Appearance, push, 2FA &amp; backups</div>
-                </div>
-              </button>
-            </div>
-          </div>
         {:else if activeTab === 'settings'}
           {#if loadedViews.settings}
             <loadedViews.settings
@@ -1644,32 +1136,8 @@
           {/if}
         {/if}
       </div>
-    </main>
-
-    <!-- Mobile Fixed Bottom Navigation (shrink-0 flex footer so iOS WebKit never detaches it) -->
-    <nav class="safe-bottom relative z-30 shrink-0 border-t border-slate-800 bg-slate-900/95 backdrop-blur md:hidden">
-      <div class="grid grid-cols-5">
-        {#each mobileNavItems as item}
-          <button
-            onclick={() => navigate(item.id)}
-            onpointerdown={() => preloadView(item.id)}
-            class="relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition active:scale-95 {activeTab === item.id
-              ? 'text-emerald-400'
-              : 'text-slate-400'}"
-          >
-            <span class="relative rounded-full px-3 py-0.5 {activeTab === item.id ? 'bg-emerald-500/15' : ''}">
-              <item.icon class="h-5 w-5" />
-              {#if item.id === 'transactions' && ui.badges.uncategorized > 0}
-                <span class="absolute top-0 right-1.5 h-2 w-2 rounded-full bg-amber-400"></span>
-              {:else if item.id === 'more-hub' && ui.badges.unhealthyConnections > 0}
-                <span class="absolute top-0 right-1.5 h-2 w-2 rounded-full bg-amber-400"></span>
-              {/if}
-            </span>
-            {item.label}
-          </button>
-        {/each}
-      </div>
-    </nav>
+      </main>
+    </div>
   </div>
 
   <CommandPalette onNavigate={(t, q) => navigate(t, q ? { query: q } : undefined)} />
@@ -1691,7 +1159,7 @@
 {/if}
 
 {#if needRefresh}
-  <div class="fixed right-3 left-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl sm:left-auto sm:right-4 md:bottom-4">
+  <div class="fixed right-3 left-3 bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-slate-100 shadow-2xl sm:left-auto sm:right-4 md:bottom-4">
     <span>A new version of Money is available.</span>
     <div class="flex items-center gap-2">
       <button

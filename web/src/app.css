@@ -1,12 +1,10 @@
 @import "tailwindcss";
 
 @layer base {
-  @media (min-width: 768px) {
-    html,
-    body {
-      overflow-x: clip;
-      max-width: 100%;
-    }
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   select {
@@ -176,10 +174,6 @@ html.light .fixed.inset-0.bg-slate-950\/80 {
 
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.mobile-scroll {
-  -webkit-overflow-scrolling: touch;
 }
 
 .safe-top {

@@ -516,6 +516,7 @@ func buildInvestmentAnalytics(
 		TaxProfile: &domain.TaxProfileSummary{
 			StateCode:             resolved.StateCode,
 			StateName:             resolved.StateName,
+			StateConfigured:       resolved.StateConfigured,
 			FilingStatus:          taxProfile.FilingStatus,
 			FederalMarginalPct:    resolved.FederalMarginalPct,
 			EffectiveStateRatePct: resolved.EffectiveStateRatePct,
@@ -716,6 +717,7 @@ func buildInvestmentAnalytics(
 		weightedFeeNum                                       float64
 		totalAnnualFeeCents                                  int64
 		highFeeCount                                         int
+		unknownERCount                                       int
 	)
 	taxAdvByClass := make(map[string]int64)
 	taxableByClass := make(map[string]int64)
@@ -795,6 +797,25 @@ func buildInvestmentAnalytics(
 			}
 			fi.MarketValueCents += h.MarketValueCents
 			fi.AnnualFeeCents += annFee
+		} else if !erKnown && h.MarketValueCents > 0 && h.SecurityType != "equity" && h.SecurityType != "cash" && h.AssetClass != "cash" {
+			fiKey := h.SecurityID
+			if ticker != "" {
+				fiKey = ticker
+			}
+			fi, exists := feeBySec[fiKey]
+			if !exists {
+				unknownERCount++
+				fi = &domain.HoldingFeeItem{
+					SecurityID:      h.SecurityID,
+					Ticker:          ticker,
+					SecurityName:    h.SecurityName,
+					ExpenseRatioPct: 0,
+					Source:          "unknown",
+					UnknownER:       true,
+				}
+				feeBySec[fiKey] = fi
+			}
+			fi.MarketValueCents += h.MarketValueCents
 		}
 
 		// Attach holding MV & cost basis to dividend summaries
@@ -955,6 +976,7 @@ func buildInvestmentAnalytics(
 		TotalAnnualFeeCents:     totalAnnualFeeCents,
 		TenYearFeeDragCents:     tenYearDrag,
 		HighFeeCount:            highFeeCount,
+		UnknownERCount:          unknownERCount,
 		Holdings:                feeItems,
 	}
 
@@ -1107,6 +1129,9 @@ func buildInvestmentAnalytics(
 		taxSavings := curFedTax + curStateTax
 
 		detail := fmt.Sprintf("%s in taxable fixed-income funds generate ordinary-income interest taxed at %.1f%% combined marginal rate.", formatCompactUSD(taxableBondsCents), resolved.CombinedOrdinaryPct)
+		if !resolved.StateConfigured {
+			detail += " (federal only — set your US state to include state income tax)"
+		}
 		if resolved.FederalMarginalPct >= 24 && (1.0-(fedRate+stateRate)) > 0.1 {
 			muniEq := actualYield * (1.0 - (fedRate + stateRate))
 			detail += fmt.Sprintf(" At your bracket, a tax-exempt municipal bond yielding %.2f%% matches a %.2f%% taxable bond.", muniEq, actualYield)
@@ -1165,7 +1190,40 @@ func buildInvestmentAnalytics(
 		recFedTax := int64(math.Round(float64(recGross) * fedRate))
 		recNet := recGross - recFedTax
 
-		if resolved.HasStateIncomeTax && resolved.EffectiveStateRatePct > 0 {
+		if !resolved.StateConfigured {
+			yieldLabel := "estimated"
+			if yieldSource == "actual_12m" {
+				yieldLabel = "actual 12M"
+			}
+			ins := domain.TaxLocationInsight{
+				Severity: "warning",
+				Category: "cash_sweep",
+				Title:    "Add your state to calculate cash-sweep tax savings",
+				Detail:   fmt.Sprintf("You hold %s in taxable cash/money market funds (~%.2f%% %s yield). Add your US state in your Tax Profile so Money can calculate exact state income tax savings on U.S. Treasuries (SGOV/VUSXX) vs. taxable cash.", formatCompactUSD(taxableCashCents), actualYield, yieldLabel),
+			}
+			if actualYield < benchYield-0.75 {
+				ins.Comparison = &domain.RecommendationComparison{
+					CurrentLabel:                "Current Cash Sweep",
+					CurrentYieldPct:             actualYield,
+					CurrentYieldSource:          yieldSource,
+					CurrentGrossAnnualCents:     curGross,
+					CurrentFedTaxCents:          curFedTax,
+					CurrentStateTaxCents:        0,
+					CurrentNetAnnualCents:       curNet,
+					RecommendedLabel:            "Higher-Yield MMF / U.S. Treasuries",
+					RecommendedYieldPct:         benchYield,
+					RecommendedGrossAnnualCents: recGross,
+					RecommendedFedTaxCents:      recFedTax,
+					RecommendedStateTaxCents:    0,
+					RecommendedNetAnnualCents:   recNet,
+					StateTaxSavingsCents:        0,
+					AnnualTaxSavingsCents:       0,
+					AnnualExtraNetCents:         recNet - curNet,
+					PrincipalCents:              taxableCashCents,
+				}
+			}
+			out.TaxLocationInsights = append(out.TaxLocationInsights, ins)
+		} else if resolved.HasStateIncomeTax && resolved.EffectiveStateRatePct > 0 {
 			stateTaxSavings := int64(math.Round(float64(recGross) * stateRate))
 			stateLabel := resolved.StateName
 			if stateLabel == "" {
@@ -1251,6 +1309,10 @@ func buildInvestmentAnalytics(
 	ytdFed := int64(math.Round(float64(ytdOrdDiv+ytdInterest)*fedRate)) +
 		int64(math.Round(float64(ytdQualDiv+ytdCapGainsDist)*(resolved.LongTermCapGainsPct/100.0)))
 	ytdState := int64(math.Round(float64(ytdOrdDiv+ytdInterest+ytdQualDiv+ytdCapGainsDist) * stateRate))
+	ytdNote := "Planning estimate based on taxable account distributions and your configured tax rates. Sell proceeds exclude cost basis; verify final amounts against IRS Forms 1099-DIV / 1099-INT / 1099-B."
+	if !resolved.StateConfigured {
+		ytdNote += " (federal only — set your US state to include state income tax)"
+	}
 	out.YTDTax = &domain.YTDTaxSummary{
 		TaxYear:                  now.Year(),
 		TaxableQualifiedDivCents: ytdQualDiv,
@@ -1261,7 +1323,7 @@ func buildInvestmentAnalytics(
 		EstimatedFederalTaxCents: ytdFed,
 		EstimatedStateTaxCents:   ytdState,
 		EstimatedTotalTaxCents:   ytdFed + ytdState,
-		Note:                     "Planning estimate based on taxable account distributions and your configured tax rates. Sell proceeds exclude cost basis; verify final amounts against IRS Forms 1099-DIV / 1099-INT / 1099-B.",
+		Note:                     ytdNote,
 	}
 
 	// Forward 12M Dividend Calendar
@@ -1344,6 +1406,69 @@ func buildInvestmentAnalytics(
 	out.DividendForecast = &domain.DividendForecast{
 		ProjectedAnnualCents: projectedAnnual,
 		Months:               months,
+	}
+
+	// Missing Info & Profile Completeness checks (high -> medium -> low)
+	missing := make([]domain.MissingInfoItem, 0)
+	if !resolved.StateConfigured {
+		missing = append(missing, domain.MissingInfoItem{
+			ID:          "missing_state",
+			Severity:    "high",
+			Title:       "US state not set",
+			Detail:      "Add your US state so Money can calculate exact state income tax savings on cash sweeps, taxable bonds, tax-loss harvesting, and YTD investment taxes.",
+			Impacts:     "Cash Sweep Savings · Taxable Bonds · TLH · YTD Tax",
+			ActionLabel: "Set State",
+			ActionKind:  "tax_profile",
+		})
+	}
+	if missingCBCount > 0 {
+		missing = append(missing, domain.MissingInfoItem{
+			ID:          "missing_cost_basis",
+			Severity:    "high",
+			Title:       fmt.Sprintf("%d holding%s missing cost basis", missingCBCount, pluralS(missingCBCount)),
+			Detail:      "Some positions lack provider cost basis (such as RSU awards or 401(k) trusts). Add manual cost basis for accurate gain/loss and tax-loss harvesting.",
+			Impacts:     "Unrealized Gains · TLH · Charitable Lots · YoC",
+			ActionLabel: "Fix in Holdings",
+			ActionKind:  "investments_holdings",
+			Count:       missingCBCount,
+		})
+	}
+	if unclassCents > 10_000 {
+		missing = append(missing, domain.MissingInfoItem{
+			ID:          "unclassified_holdings",
+			Severity:    "medium",
+			Title:       fmt.Sprintf("%s in unclassified holdings", formatCompactUSD(unclassCents)),
+			Detail:      "Assign asset classes in Holdings so allocation breakdowns, rebalancing trades, and tax-location insights include every position.",
+			Impacts:     "Allocation · Rebalancing · Tax Location",
+			ActionLabel: "Classify Holdings",
+			ActionKind:  "investments_holdings",
+		})
+	}
+	if totalHoldings > 0 && (out.TaxAwareRebalance == nil || !out.TaxAwareRebalance.HasTargets) {
+		missing = append(missing, domain.MissingInfoItem{
+			ID:          "missing_allocation_targets",
+			Severity:    "medium",
+			Title:       "Target allocation not set",
+			Detail:      "Define your desired asset-class mix (e.g. 70% US / 20% Intl / 10% Bonds) to unlock drift tracking and tax-aware rebalancing steps.",
+			Impacts:     "Target Drift · Tax-Aware Rebalancing",
+			ActionLabel: "Set Targets",
+			ActionKind:  "investments_targets",
+		})
+	}
+	if unknownERCount > 0 {
+		missing = append(missing, domain.MissingInfoItem{
+			ID:          "unknown_expense_ratios",
+			Severity:    "low",
+			Title:       fmt.Sprintf("%d fund%s missing expense ratio", unknownERCount, pluralS(unknownERCount)),
+			Detail:      "These funds aren't in the built-in expense ratio table yet. Add their expense ratio to include them in annual and 10-year fee drag estimates.",
+			Impacts:     "Weighted ER · Annual & 10Y Fee Drag",
+			ActionLabel: "Add Expense Ratios",
+			ActionKind:  "investments_fees",
+			Count:       unknownERCount,
+		})
+	}
+	if len(missing) > 0 {
+		out.MissingInfo = missing
 	}
 
 	return out

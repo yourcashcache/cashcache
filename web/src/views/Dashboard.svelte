@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
+    AlertCircle,
     AlertTriangle,
     ArrowDownRight,
     ArrowUpRight,
@@ -11,13 +12,16 @@
   } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Sparkline from '../components/Sparkline.svelte';
+  import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { formatMoney, formatMoneyParts, safeHexColor } from '../lib/format';
   import type {
     CategoryGroup,
     DashboardSummary,
+    MissingInfoItem,
     MonthlyBudgetSummary,
     NetWorthHistory,
+    TaxProfileResponse,
     Transaction
   } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -25,11 +29,13 @@
   let {
     onNavigate,
     onFilterAccount,
-    onFilterUncategorized
+    onFilterUncategorized,
+    onOpenRetirement
   }: {
     onNavigate: (tab: string) => void;
     onFilterAccount?: (accountID: string, accountName?: string) => void;
     onFilterUncategorized?: () => void;
+    onOpenRetirement?: () => void;
   } = $props();
 
   let data = $state<DashboardSummary | null>(null);
@@ -39,7 +45,74 @@
   let loading = $state(true);
   let error = $state('');
   let dismissedAlerts = $state<string[]>([]);
+  let dismissedMissing = $state<string[]>([]);
+  let taxModalOpen = $state(false);
+  let taxProfileData = $state<TaxProfileResponse | null>(null);
   let lastDataVer = ui.dataVersion;
+
+  function readDismissedMissing(): string[] {
+    try {
+      const raw = sessionStorage.getItem('money.dismissedMissingInfo');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function dismissMissingItem(id: string) {
+    if (!dismissedMissing.includes(id)) {
+      dismissedMissing = [...dismissedMissing, id];
+      try {
+        sessionStorage.setItem('money.dismissedMissingInfo', JSON.stringify(dismissedMissing));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  let visibleMissingInfo = $derived(
+    (data?.missing_info ?? []).filter((m) => !dismissedMissing.includes(m.id))
+  );
+
+  async function openTaxProfileModal() {
+    try {
+      taxProfileData = await api.getTaxProfile();
+      taxModalOpen = true;
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to load tax profile';
+    }
+  }
+
+  function handleMissingAction(item: MissingInfoItem) {
+    switch (item.action_kind) {
+      case 'tax_profile':
+        void openTaxProfileModal();
+        break;
+      case 'investments_holdings':
+      case 'investments_targets':
+      case 'investments_fees':
+        onNavigate('investments');
+        break;
+      case 'accounts':
+        onNavigate('accounts');
+        break;
+      case 'goals_retirement':
+        if (onOpenRetirement) {
+          onOpenRetirement();
+        } else {
+          onNavigate('goals');
+        }
+        break;
+      case 'settings':
+        onNavigate('settings');
+        break;
+      default:
+        onNavigate('settings');
+        break;
+    }
+  }
 
   let visibleAlerts = $derived(
     (data?.alerts ?? [])
@@ -227,7 +300,10 @@
     }
   }
 
-  onMount(load);
+  onMount(() => {
+    dismissedMissing = readDismissedMissing();
+    void load();
+  });
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -299,6 +375,50 @@
             </button>
           </div>
         {/each}
+      </div>
+    {/if}
+
+    {#if visibleMissingInfo.length > 0}
+      <div class="rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] p-4">
+        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-amber-200">
+            <AlertCircle class="h-4 w-4 shrink-0 text-amber-400" />
+            <span>Complete your profile ({visibleMissingInfo.length} item{visibleMissingInfo.length === 1 ? '' : 's'})</span>
+          </div>
+          <span class="text-[11px] text-amber-200/75">Used for tax savings, fee drag &amp; retirement estimates</span>
+        </div>
+        <div class="space-y-2">
+          {#each visibleMissingInfo as item (item.id)}
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
+                    {item.severity}
+                  </span>
+                  <span class="font-semibold text-slate-100">{item.title}</span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-slate-400">{item.impacts}</div>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => handleMissingAction(item)}
+                  class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
+                >
+                  {item.action_label}
+                </button>
+                <button
+                  type="button"
+                  onclick={() => dismissMissingItem(item.id)}
+                  class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
+                  aria-label="Dismiss {item.title}"
+                >
+                  <X class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          {/each}
+        </div>
       </div>
     {/if}
 
@@ -786,4 +906,17 @@
       </div>
     </div>
   </div>
+{/if}
+
+{#if taxModalOpen && taxProfileData}
+  <TaxProfileModal
+    profile={taxProfileData.profile}
+    states={taxProfileData.states}
+    resolved={taxProfileData.resolved}
+    onClose={() => (taxModalOpen = false)}
+    onSaved={(profile, resolved) => {
+      taxProfileData = taxProfileData ? { ...taxProfileData, profile, resolved, saved: true } : null;
+      void load();
+    }}
+  />
 {/if}

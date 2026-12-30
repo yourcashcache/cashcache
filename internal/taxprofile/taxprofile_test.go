@@ -44,9 +44,17 @@ func TestAllStatesCountAndZeroTaxStates(t *testing.T) {
 }
 
 func TestResolveHighAndZeroTaxStates(t *testing.T) {
+	defRes := Resolve(DefaultProfile())
+	if defRes.StateConfigured {
+		t.Fatalf("expected DefaultProfile() StateConfigured=false, got %+v", defRes)
+	}
+
 	p := DefaultProfile()
 	p.StateCode = "ca"
 	r := Resolve(p)
+	if !r.StateConfigured {
+		t.Fatalf("expected CA StateConfigured=true, got %+v", r)
+	}
 	if r.StateCode != "CA" || r.StateName != "California" {
 		t.Fatalf("unexpected CA state resolution: %+v", r)
 	}
@@ -75,6 +83,9 @@ func TestResolveHighAndZeroTaxStates(t *testing.T) {
 	} {
 		p.StateCode = tc.code
 		res := Resolve(p)
+		if !res.StateConfigured {
+			t.Errorf("%s expected StateConfigured=true", tc.code)
+		}
 		if !almostEqual(res.EffectiveStateRatePct, tc.rate) {
 			t.Errorf("%s rate = %v, want %v", tc.code, res.EffectiveStateRatePct, tc.rate)
 		}
@@ -106,11 +117,21 @@ func TestOverridePrecedence(t *testing.T) {
 	zero := 0.0
 	p.StateTaxRateOverridePct = &zero
 	r0 := Resolve(p)
+	if !r0.StateConfigured {
+		t.Fatalf("expected explicit 0%% override StateConfigured=true: %+v", r0)
+	}
 	if r0.HasStateIncomeTax || r0.EffectiveStateRatePct != 0 || r0.ExemptsUSTreasuries {
 		t.Fatalf("zero override should disable state tax drag: %+v", r0)
 	}
 	if !almostEqual(r0.CombinedOrdinaryPct, 24.0) || !almostEqual(r0.CombinedLTCGPct, 15.0) {
 		t.Fatalf("unexpected rates with zero override: %+v", r0)
+	}
+
+	noStateZero := DefaultProfile()
+	noStateZero.StateTaxRateOverridePct = &zero
+	rn0 := Resolve(noStateZero)
+	if !rn0.StateConfigured || rn0.HasStateIncomeTax || rn0.EffectiveStateRatePct != 0 {
+		t.Fatalf("expected no-state with explicit 0%% override to be configured 0%%: %+v", rn0)
 	}
 }
 

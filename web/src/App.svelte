@@ -1302,6 +1302,12 @@
                 drill: { parentTab: 'dashboard', filterLabel: 'Uncategorized', clearable: true }
               });
             }}
+            onOpenRetirement={() => {
+              navigate('goals', {
+                query: { tab: 'retirement' },
+                drill: { parentTab: 'dashboard', filterLabel: 'Retirement & Tax', clearable: false }
+              });
+            }}
           />
         {:else if activeTab === 'budgets'}
           {#if loadedViews.budgets}

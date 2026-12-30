@@ -559,6 +559,17 @@ type ReportsAnalytics struct {
 	CashFlow         *CashFlowReport        `json:"cash_flow,omitempty"`
 }
 
+type MissingInfoItem struct {
+	ID          string `json:"id"`
+	Severity    string `json:"severity"` // high | medium | low
+	Title       string `json:"title"`
+	Detail      string `json:"detail"`
+	Impacts     string `json:"impacts"`
+	ActionLabel string `json:"action_label"`
+	ActionKind  string `json:"action_kind"` // tax_profile | investments_holdings | investments_targets | investments_fees | goals_retirement | accounts | settings
+	Count       int    `json:"count,omitempty"`
+}
+
 type DashboardAlert struct {
 	Severity  string `json:"severity"` // warning | info
 	Kind      string `json:"kind"`     // low_balance | duplicate | price_hike
@@ -568,21 +579,22 @@ type DashboardAlert struct {
 }
 
 type DashboardSummary struct {
-	Month                  string           `json:"month"`
-	TotalAssetsCents       int64            `json:"total_assets_cents"`
-	TotalLiabilitiesCents  int64            `json:"total_liabilities_cents"`
-	NetWorthCents          int64            `json:"net_worth_cents"`
-	Projected30dCashCents  int64            `json:"projected_30d_cash_cents"`
-	MonthlyIncomeCents     int64            `json:"monthly_income_cents"`
-	MonthlyExpenseCents    int64            `json:"monthly_expense_cents"`
-	MonthlyNetCents        int64            `json:"monthly_net_cents"`
-	AccountCount           int              `json:"account_count"`
-	UncategorizedCount     int              `json:"uncategorized_count"`
-	UnhealthyConnections   int              `json:"unhealthy_connections"`
-	Accounts               []Account        `json:"accounts"`
-	RecentTransactions     []Transaction    `json:"recent_transactions"`
-	UpcomingRecurringItems []ProjectedEvent `json:"upcoming_recurring"`
-	Alerts                 []DashboardAlert `json:"alerts"`
+	Month                  string            `json:"month"`
+	TotalAssetsCents       int64             `json:"total_assets_cents"`
+	TotalLiabilitiesCents  int64             `json:"total_liabilities_cents"`
+	NetWorthCents          int64             `json:"net_worth_cents"`
+	Projected30dCashCents  int64             `json:"projected_30d_cash_cents"`
+	MonthlyIncomeCents     int64             `json:"monthly_income_cents"`
+	MonthlyExpenseCents    int64             `json:"monthly_expense_cents"`
+	MonthlyNetCents        int64             `json:"monthly_net_cents"`
+	AccountCount           int               `json:"account_count"`
+	UncategorizedCount     int               `json:"uncategorized_count"`
+	UnhealthyConnections   int               `json:"unhealthy_connections"`
+	Accounts               []Account         `json:"accounts"`
+	RecentTransactions     []Transaction     `json:"recent_transactions"`
+	UpcomingRecurringItems []ProjectedEvent  `json:"upcoming_recurring"`
+	Alerts                 []DashboardAlert  `json:"alerts"`
+	MissingInfo            []MissingInfoItem `json:"missing_info,omitempty"`
 }
 
 type CSVImportResult struct {
@@ -1043,9 +1055,10 @@ type HoldingFeeItem struct {
 	SecurityName                string   `json:"security_name"`
 	MarketValueCents            int64    `json:"market_value_cents"`
 	ExpenseRatioPct             float64  `json:"expense_ratio_pct"`
-	Source                      string   `json:"source"` // override | builtin | equity_zero | cash_zero
+	Source                      string   `json:"source"` // override | builtin | equity_zero | cash_zero | unknown
 	AnnualFeeCents              int64    `json:"annual_fee_cents"`
 	HighFeeFlag                 bool     `json:"high_fee_flag"`
+	UnknownER                   bool     `json:"unknown_er,omitempty"`
 	LowerCostAlternatives       []string `json:"lower_cost_alternatives,omitempty"`
 	PotentialAnnualSavingsCents int64    `json:"potential_annual_savings_cents"`
 }
@@ -1055,6 +1068,7 @@ type FeeAnalysis struct {
 	TotalAnnualFeeCents     int64            `json:"total_annual_fee_cents"`
 	TenYearFeeDragCents     int64            `json:"ten_year_fee_drag_cents"`
 	HighFeeCount            int              `json:"high_fee_count"`
+	UnknownERCount          int              `json:"unknown_er_count"`
 	Holdings                []HoldingFeeItem `json:"holdings"`
 }
 
@@ -1072,6 +1086,7 @@ type DividendForecast struct {
 type TaxProfileSummary struct {
 	StateCode             string  `json:"state_code"`
 	StateName             string  `json:"state_name"`
+	StateConfigured       bool    `json:"state_configured"`
 	FilingStatus          string  `json:"filing_status"`
 	FederalMarginalPct    float64 `json:"federal_marginal_pct"`
 	EffectiveStateRatePct float64 `json:"effective_state_rate_pct"`
@@ -1107,6 +1122,7 @@ type InvestmentAnalytics struct {
 	YTDTax                       *YTDTaxSummary         `json:"ytd_tax,omitempty"`
 	FeeAnalysis                  *FeeAnalysis           `json:"fee_analysis,omitempty"`
 	DividendForecast             *DividendForecast      `json:"dividend_forecast,omitempty"`
+	MissingInfo                  []MissingInfoItem      `json:"missing_info,omitempty"`
 }
 
 type HoldingSnapshotPoint struct {

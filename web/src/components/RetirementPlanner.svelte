@@ -20,6 +20,7 @@
     Users
   } from 'lucide-svelte';
   import EChart from './EChart.svelte';
+  import TaxProfileModal from './TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import {
     chartTheme,
@@ -35,7 +36,8 @@
     RetirementPlanResponse,
     RetirementPlanResult,
     RetirementProfile,
-    RetirementSnapshot
+    RetirementSnapshot,
+    TaxProfileResponse
   } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -55,6 +57,8 @@
   let snapshot = $state<RetirementSnapshot | null>(null);
   let plan = $state<RetirementPlanResult | null>(null);
   let baseProfile = $state<RetirementProfile | null>(null);
+  let taxProfileData = $state<TaxProfileResponse | null>(null);
+  let taxModalOpen = $state(false);
 
   // Display controls
   let displayMode = $state<'real' | 'nominal'>('real');
@@ -143,6 +147,12 @@
 
   let initialized = $state(false);
   let evalTimer: ReturnType<typeof setTimeout> | null = null;
+
+  let missingState = $derived(taxProfileData !== null && !taxProfileData.resolved.state_configured);
+  let missingDOB = $derived(initialized && !trimInput(fBirthDate));
+  let missingMortgageCount = $derived(
+    (snapshot?.mortgages ?? []).filter((m) => !m.has_saved_terms).length
+  );
 
   function applyProfileToForm(p: RetirementProfile) {
     baseProfile = p;
@@ -383,10 +393,14 @@
     }
     loadError = '';
     try {
-      const res = await api.getRetirementPlan();
+      const [res, tpRes] = await Promise.all([
+        api.getRetirementPlan(),
+        api.getTaxProfile().catch(() => null)
+      ]);
       snapshot = res.snapshot;
       plan = res.plan;
       savedFlag = res.saved;
+      taxProfileData = tpRes;
       applyProfileToForm(res.profile);
       initialized = true;
     } catch (err) {
@@ -1140,6 +1154,48 @@
     <div class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{evalError}</div>
   {/if}
 
+  {#if initialized && (missingState || missingDOB || missingMortgageCount > 0)}
+    <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] px-4 py-2.5 text-xs">
+      <div class="flex items-center gap-2 text-amber-200">
+        <Info class="h-4 w-4 shrink-0 text-amber-400" />
+        <span class="font-semibold">Improve estimate accuracy:</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if missingState}
+          <button
+            type="button"
+            onclick={() => (taxModalOpen = true)}
+            class="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-400"
+          >
+            Set US State
+          </button>
+        {/if}
+        {#if missingDOB}
+          <button
+            type="button"
+            onclick={() => {
+              const el = document.getElementById('ret-dob');
+              el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              el?.focus();
+            }}
+            class="rounded-lg border border-amber-500/40 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-slate-800"
+          >
+            Add Birthday
+          </button>
+        {/if}
+        {#if missingMortgageCount > 0}
+          <button
+            type="button"
+            onclick={() => document.getElementById('ret-mortgages-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            class="rounded-lg border border-amber-500/40 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-slate-800"
+          >
+            Add Mortgage APR ({missingMortgageCount})
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
   {#if loading && !plan}
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
       {#each [1, 2, 3, 4, 5] as _}
@@ -1401,7 +1457,7 @@
 
       <!-- Tracked Mortgages Strip -->
       {#if (snapshot.mortgages?.length ?? 0) > 0}
-        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+        <div id="ret-mortgages-section" class="scroll-mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
               <Home class="h-3.5 w-3.5 text-indigo-400" />
@@ -2106,3 +2162,20 @@
     </div>
   {/if}
 </div>
+
+{#if taxModalOpen && taxProfileData}
+  <TaxProfileModal
+    profile={taxProfileData.profile}
+    states={taxProfileData.states}
+    resolved={taxProfileData.resolved}
+    onClose={() => (taxModalOpen = false)}
+    onSaved={(profile, resolved) => {
+      taxProfileData = taxProfileData ? { ...taxProfileData, profile, resolved, saved: true } : null;
+      fStateTax = String(resolved.effective_state_rate_pct);
+      if (profile.filing_status === 'single' || profile.filing_status === 'mfj' || profile.filing_status === 'hoh' || profile.filing_status === 'mfs') {
+        fFilingStatus = profile.filing_status;
+      }
+      scheduleEvaluate();
+    }}
+  />
+{/if}

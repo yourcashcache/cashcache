@@ -223,6 +223,25 @@ export interface DashboardAlert {
   action_tab?: string;
 }
 
+export interface MissingInfoItem {
+  id: string;
+  severity: 'high' | 'medium' | 'low' | string;
+  title: string;
+  detail: string;
+  impacts: string;
+  action_label: string;
+  action_kind:
+    | 'tax_profile'
+    | 'investments_holdings'
+    | 'investments_targets'
+    | 'investments_fees'
+    | 'goals_retirement'
+    | 'accounts'
+    | 'settings'
+    | string;
+  count?: number;
+}
+
 export interface DashboardSummary {
   month: string;
   total_assets_cents: number;
@@ -239,6 +258,7 @@ export interface DashboardSummary {
   recent_transactions: Transaction[];
   upcoming_recurring: ProjectedEvent[];
   alerts?: DashboardAlert[];
+  missing_info?: MissingInfoItem[];
 }
 
 export interface CSVImportResult {
@@ -614,6 +634,7 @@ export interface HoldingFeeItem {
   source: string;
   annual_fee_cents: number;
   high_fee_flag: boolean;
+  unknown_er?: boolean;
   lower_cost_alternatives?: string[];
   potential_annual_savings_cents: number;
 }
@@ -623,6 +644,7 @@ export interface FeeAnalysis {
   total_annual_fee_cents: number;
   ten_year_fee_drag_cents: number;
   high_fee_count: number;
+  unknown_er_count?: number;
   holdings: HoldingFeeItem[];
 }
 
@@ -640,6 +662,7 @@ export interface DividendForecast {
 export interface TaxProfileSummary {
   state_code: string;
   state_name: string;
+  state_configured: boolean;
   filing_status: string;
   federal_marginal_pct: number;
   effective_state_rate_pct: number;
@@ -671,6 +694,7 @@ export interface TaxProfile {
 export interface ResolvedTaxRates {
   state_code: string;
   state_name: string;
+  state_configured: boolean;
   effective_state_rate_pct: number;
   state_rate_is_override: boolean;
   has_state_income_tax: boolean;
@@ -780,6 +804,7 @@ export interface InvestmentAnalytics {
   ytd_tax?: YTDTaxSummary;
   fee_analysis?: FeeAnalysis;
   dividend_forecast?: DividendForecast;
+  missing_info?: MissingInfoItem[];
 }
 
 export interface PortfolioSummary {

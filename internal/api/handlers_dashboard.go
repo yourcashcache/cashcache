@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"money/internal/auth"
 	"money/internal/categorizer"
 	"money/internal/domain"
 	"money/internal/recurring"
@@ -115,6 +116,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	alerts := computeDashboardAlerts(proj, alertTxns, rules, startTime)
+	userID := ""
+	if user, ok := auth.UserFromContext(ctx); ok {
+		userID = user.ID
+	}
+	missingInfo := s.buildDashboardMissingInfo(ctx, userID, accounts)
 
 	writeJSON(w, http.StatusOK, domain.DashboardSummary{
 		Month:                  month,
@@ -132,6 +138,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		RecentTransactions:     recent,
 		UpcomingRecurringItems: upcoming,
 		Alerts:                 alerts,
+		MissingInfo:            missingInfo,
 	})
 }
 

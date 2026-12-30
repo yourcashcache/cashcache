@@ -2,6 +2,7 @@ package api
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,5 +219,81 @@ func TestFeeDragAndDividendForecast(t *testing.T) {
 	}
 	if out.DividendForecast == nil || out.DividendForecast.ProjectedAnnualCents != 40_000 {
 		t.Fatalf("expected projected annual dividends 40000, got %+v", out.DividendForecast)
+	}
+}
+
+func TestUnconfiguredStateAndUnknownERMissingInfo(t *testing.T) {
+	now := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	holdings := []domain.HoldingView{
+		{
+			ID:               "h-cash",
+			AccountID:        "acc-tax",
+			AccountName:      "Brokerage",
+			AccountSubtype:   "brokerage",
+			SecurityID:       "s-cash",
+			Ticker:           strPtr("VMFXX"),
+			SecurityName:     "Vanguard Federal Money Market",
+			SecurityType:     "cash",
+			AssetClass:       "cash",
+			MarketValueCents: 5_000_000, // $50,000
+			CostBasisCents:   i64Ptr(5_000_000),
+		},
+		{
+			ID:               "h-unk",
+			AccountID:        "acc-tax",
+			AccountName:      "Brokerage",
+			AccountSubtype:   "brokerage",
+			SecurityID:       "s-custom",
+			Ticker:           strPtr("XYZF"),
+			SecurityName:     "Custom Target Fund",
+			SecurityType:     "mutual_fund",
+			AssetClass:       "us_equity",
+			MarketValueCents: 2_000_000, // $20,000
+			CostBasisCents:   i64Ptr(1_800_000),
+		},
+	}
+
+	prof := taxprofile.DefaultProfile()
+	res := taxprofile.Resolve(prof)
+	out := buildInvestmentAnalytics(holdings, nil, 7_000_000, 7_000_000, 6_800_000, 200_000, 0, prof, res, false, nil, nil, now)
+
+	if out.TaxProfile == nil || out.TaxProfile.StateConfigured {
+		t.Fatalf("expected TaxProfile.StateConfigured=false, got %+v", out.TaxProfile)
+	}
+
+	var foundCash bool
+	for _, ins := range out.TaxLocationInsights {
+		if ins.Category == "cash_sweep" {
+			foundCash = true
+			if ins.Title != "Add your state to calculate cash-sweep tax savings" {
+				t.Fatalf("unexpected cash sweep title for unconfigured state: %q", ins.Title)
+			}
+			if strings.Contains(strings.ToLower(ins.Detail), "0% state income tax") {
+				t.Fatalf("unconfigured state must not claim 0%% state income tax: %q", ins.Detail)
+			}
+		}
+	}
+	if !foundCash {
+		t.Fatalf("expected cash_sweep insight when unconfigured state holds >=$10k taxable cash")
+	}
+
+	if out.FeeAnalysis == nil || out.FeeAnalysis.UnknownERCount != 1 {
+		t.Fatalf("expected UnknownERCount=1, got %+v", out.FeeAnalysis)
+	}
+	hasMissingState := false
+	hasUnknownER := false
+	for _, mi := range out.MissingInfo {
+		if mi.ID == "missing_state" {
+			hasMissingState = true
+		}
+		if mi.ID == "unknown_expense_ratios" && mi.Count == 1 {
+			hasUnknownER = true
+		}
+	}
+	if !hasMissingState {
+		t.Fatalf("expected missing_state in MissingInfo: %+v", out.MissingInfo)
+	}
+	if !hasUnknownER {
+		t.Fatalf("expected unknown_expense_ratios in MissingInfo: %+v", out.MissingInfo)
 	}
 }

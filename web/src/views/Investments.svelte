@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-svelte';
+  import { tick, onMount } from 'svelte';
+  import { AlertCircle, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import HoldingDetailModal from '../components/HoldingDetailModal.svelte';
@@ -11,7 +11,7 @@
   import { api, getCachedApi } from '../lib/api';
   import { chartTheme, chartTooltip, formatAxisDate, scrollableLegend, zoomedValueYAxis } from '../lib/charts';
   import { dollarsToCents, formatCompactDollars, formatMoney, todayISO } from '../lib/format';
-  import type { Account, AllocationSlice, HoldingView, PortfolioSummary, TaxProfileResponse } from '../lib/types';
+  import type { Account, AllocationSlice, HoldingView, MissingInfoItem, PortfolioSummary, TaxProfileResponse } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let accounts = $state<Account[]>([]);
@@ -24,7 +24,58 @@
   let historyRange = $state<'3M' | '6M' | '1Y' | 'ALL'>('6M');
   let allocMode = $state<'asset_class' | 'tax_bucket' | 'security_type'>('asset_class');
   let holdingAccountFilter = $state('');
+  let holdingIssueFilter = $state<'all' | 'missing_basis' | 'unclassified'>('all');
   let holdingSort = $state<'value_desc' | 'gain_desc' | 'gain_asc' | 'weight_desc' | 'name_asc'>('value_desc');
+  let dismissedMissing = $state<string[]>([]);
+
+  function readDismissedMissing(): string[] {
+    try {
+      const raw = sessionStorage.getItem('money.dismissedMissingInfo');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function dismissMissingItem(id: string) {
+    if (!dismissedMissing.includes(id)) {
+      dismissedMissing = [...dismissedMissing, id];
+      try {
+        sessionStorage.setItem('money.dismissedMissingInfo', JSON.stringify(dismissedMissing));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  let visibleMissingInfo = $derived(
+    (data?.analytics?.missing_info ?? []).filter((m) => !dismissedMissing.includes(m.id))
+  );
+
+  async function handleMissingAction(item: MissingInfoItem) {
+    switch (item.action_kind) {
+      case 'tax_profile':
+        await openTaxProfileModal();
+        break;
+      case 'investments_holdings':
+        holdingIssueFilter = item.id === 'unclassified_holdings' ? 'unclassified' : 'missing_basis';
+        subTab = 'holdings';
+        break;
+      case 'investments_targets':
+        subTab = 'overview';
+        showTargetEditor = true;
+        break;
+      case 'investments_fees':
+        subTab = 'analytics';
+        await tick();
+        document.getElementById('fee-drag-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        break;
+      default:
+        break;
+    }
+  }
 
   // Cost-basis override modal
   let cbHolding = $state<HoldingView | null>(null);
@@ -150,6 +201,11 @@
     let list = [...(data?.holdings ?? [])];
     if (holdingAccountFilter) {
       list = list.filter((h) => h.account_id === holdingAccountFilter);
+    }
+    if (holdingIssueFilter === 'missing_basis') {
+      list = list.filter((h) => h.cost_basis_source === 'missing');
+    } else if (holdingIssueFilter === 'unclassified') {
+      list = list.filter((h) => !h.asset_class || h.asset_class === 'unclassified');
     }
     switch (holdingSort) {
       case 'gain_desc':
@@ -419,7 +475,10 @@
     }
   }
 
-  onMount(() => void load());
+  onMount(() => {
+    dismissedMissing = readDismissedMissing();
+    void load();
+  });
 </script>
 
 <div class="space-y-6">
@@ -525,6 +584,51 @@
         </div>
       </div>
     </div>
+
+    {#if visibleMissingInfo.length > 0}
+      <div class="rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] p-4">
+        <div class="mb-2.5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-amber-200">
+            <AlertCircle class="h-4 w-4 shrink-0 text-amber-400" />
+            <span>Missing info affecting estimates ({visibleMissingInfo.length})</span>
+          </div>
+          <span class="hidden text-[11px] text-amber-200/70 sm:inline">Add these for more accurate calculations</span>
+        </div>
+        <div class="space-y-2">
+          {#each visibleMissingInfo as item (item.id)}
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase {item.severity === 'high' ? 'bg-rose-500/20 text-rose-300' : item.severity === 'medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">
+                    {item.severity}
+                  </span>
+                  <span class="font-semibold text-slate-100">{item.title}</span>
+                  <span class="hidden text-[11px] text-slate-500 md:inline">· {item.impacts}</span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-slate-400 md:hidden">{item.impacts}</div>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => handleMissingAction(item)}
+                  class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
+                >
+                  {item.action_label}
+                </button>
+                <button
+                  type="button"
+                  onclick={() => dismissMissingItem(item.id)}
+                  class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
+                  aria-label="Dismiss {item.title}"
+                >
+                  <X class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     {#if subTab === 'overview'}
       <!-- Charts -->
@@ -780,12 +884,31 @@
       <!-- Holdings Table with Cost Basis Source & Override -->
       <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80">
         <div class="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold text-white">Holdings</h3>
             <span class="text-xs text-slate-500">{filteredHoldings.length} position{filteredHoldings.length === 1 ? '' : 's'}</span>
+            {#if holdingIssueFilter !== 'all'}
+              <button
+                type="button"
+                onclick={() => (holdingIssueFilter = 'all')}
+                class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25"
+              >
+                {holdingIssueFilter === 'missing_basis' ? 'Missing Cost Basis' : 'Unclassified'}
+                <X class="h-3 w-3" />
+              </button>
+            {/if}
           </div>
           {#if data.holdings.length > 0}
             <div class="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+              <select
+                bind:value={holdingIssueFilter}
+                aria-label="Filter holdings by data status"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 sm:w-auto"
+              >
+                <option value="all">All Statuses</option>
+                <option value="missing_basis">Missing Cost Basis</option>
+                <option value="unclassified">Unclassified</option>
+              </select>
               {#if holdingAccounts.length > 1}
                 <select
                   bind:value={holdingAccountFilter}

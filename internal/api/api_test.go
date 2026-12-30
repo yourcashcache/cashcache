@@ -3139,4 +3139,66 @@ func TestInvestorAnalyticsAndTaxProfileAPI(t *testing.T) {
 	if hdOv.ExpenseRatioPct == nil || *hdOv.ExpenseRatioPct != 0.35 || hdOv.ExpenseRatioSource != "override" {
 		t.Fatalf("expected ER override 0.35, got %v %q", hdOv.ExpenseRatioPct, hdOv.ExpenseRatioSource)
 	}
+
+	// 6. Dashboard missing_info drops missing_state once a state is configured
+	st2, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "dash_missing.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st2.Close() }()
+	authSvc2 := auth.NewService(st2, false, "")
+	srv2 := NewServer(st2, authSvc2, nil, nil, nil, ServerOptions{DataDir: t.TempDir()})
+	ts2 := httptest.NewServer(srv2.Handler())
+	defer ts2.Close()
+	jar2, _ := cookiejar.New(nil)
+	client2 := &http.Client{Jar: jar2}
+	resp = doReq(t, client2, http.MethodPost, ts2.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "dashowner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup2 status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client2, http.MethodPost, ts2.URL+"/api/v1/accounts", map[string]any{
+		"name": "Checking", "type": "depository", "subtype": "checking", "current_balance_cents": 100_000,
+	})
+	resp.Body.Close()
+
+	resp = doReq(t, client2, http.MethodGet, ts2.URL+"/api/v1/dashboard", nil)
+	var dashBefore domain.DashboardSummary
+	if err := json.NewDecoder(resp.Body).Decode(&dashBefore); err != nil {
+		t.Fatalf("decode dashboard before: %v", err)
+	}
+	resp.Body.Close()
+	hasMissingState := false
+	for _, mi := range dashBefore.MissingInfo {
+		if mi.ID == "missing_state" {
+			hasMissingState = true
+		}
+	}
+	if !hasMissingState {
+		t.Fatalf("expected missing_state on dashboard before setting state, got %+v", dashBefore.MissingInfo)
+	}
+
+	resp = doReq(t, client2, http.MethodPut, ts2.URL+"/api/v1/tax-profile", map[string]any{
+		"state_code": "CA", "filing_status": "mfj", "federal_marginal_pct": 24.0, "long_term_cap_gains_pct": 15.0, "treasury_yield_benchmark_pct": 4.2,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT tax-profile CA status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client2, http.MethodGet, ts2.URL+"/api/v1/dashboard", nil)
+	var dashAfter domain.DashboardSummary
+	if err := json.NewDecoder(resp.Body).Decode(&dashAfter); err != nil {
+		t.Fatalf("decode dashboard after: %v", err)
+	}
+	resp.Body.Close()
+	for _, mi := range dashAfter.MissingInfo {
+		if mi.ID == "missing_state" {
+			t.Fatalf("expected missing_state cleared after setting CA, got %+v", dashAfter.MissingInfo)
+		}
+	}
 }

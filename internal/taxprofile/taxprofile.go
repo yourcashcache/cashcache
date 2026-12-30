@@ -31,6 +31,7 @@ type Profile struct {
 type ResolvedRates struct {
 	StateCode             string  `json:"state_code"`
 	StateName             string  `json:"state_name"`
+	StateConfigured       bool    `json:"state_configured"`
 	EffectiveStateRatePct float64 `json:"effective_state_rate_pct"`
 	StateRateIsOverride   bool    `json:"state_rate_is_override"`
 	HasStateIncomeTax     bool    `json:"has_state_income_tax"`
@@ -189,6 +190,7 @@ func Resolve(p Profile) ResolvedRates {
 	code := strings.ToUpper(strings.TrimSpace(p.StateCode))
 	r := ResolvedRates{
 		StateCode:           code,
+		StateConfigured:     code != "" || p.StateTaxRateOverridePct != nil,
 		FederalMarginalPct:  round2(p.FederalMarginalPct),
 		LongTermCapGainsPct: round2(p.LongTermCapGainsPct),
 	}

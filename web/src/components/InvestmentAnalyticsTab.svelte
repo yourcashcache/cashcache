@@ -54,7 +54,7 @@
 
   function openEREditor(item: HoldingFeeItem) {
     editingFee = item;
-    erDraft = String(item.expense_ratio_pct);
+    erDraft = item.unknown_er ? '' : String(item.expense_ratio_pct);
     erErr = '';
   }
 
@@ -88,32 +88,40 @@
 
 <!-- Active Tax Profile Bar -->
 {#if analytics.tax_profile}
-  <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3">
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 {analytics.tax_profile.state_configured ? 'border-slate-800 bg-slate-900/80' : 'border-amber-500/40 bg-amber-500/5'}">
     <div class="flex flex-wrap items-center gap-2 text-xs">
-      <Landmark class="h-4 w-4 shrink-0 text-emerald-400" />
+      <Landmark class="h-4 w-4 shrink-0 {analytics.tax_profile.state_configured ? 'text-emerald-400' : 'text-amber-400'}" />
       <span class="font-semibold text-white">
-        {analytics.tax_profile.state_code ? analytics.tax_profile.state_code : 'Federal Only'}
+        {analytics.tax_profile.state_configured
+          ? (analytics.tax_profile.state_code ? analytics.tax_profile.state_code : 'Custom State Rate')
+          : 'State Not Set'}
       </span>
       <span class="text-slate-500">·</span>
       <span class="text-slate-300 tabular-nums">
-        {analytics.tax_profile.federal_marginal_pct}% Fed + {analytics.tax_profile.effective_state_rate_pct}% State
+        {#if analytics.tax_profile.state_configured}
+          {analytics.tax_profile.federal_marginal_pct}% Fed + {analytics.tax_profile.effective_state_rate_pct}% State
+        {:else}
+          {analytics.tax_profile.federal_marginal_pct}% Fed only
+        {/if}
       </span>
       <span class="text-slate-500">·</span>
       <span class="text-slate-300 tabular-nums">
         {analytics.tax_profile.long_term_cap_gains_pct}% LTCG
       </span>
-      {#if !analytics.tax_profile.saved}
+      {#if !analytics.tax_profile.state_configured}
         <span class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-          Set state for exact estimates
+          Add state to include state taxes &amp; Treasury exemption
         </span>
       {/if}
     </div>
     <button
       type="button"
       onclick={onEditTaxProfile}
-      class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+      class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium {analytics.tax_profile.state_configured
+        ? 'border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800'
+        : 'bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400'}"
     >
-      <Pencil class="h-3 w-3" /> Edit Tax Profile
+      <Pencil class="h-3 w-3" /> {analytics.tax_profile.state_configured ? 'Edit Tax Profile' : 'Set State & Brackets'}
     </button>
   </div>
 {/if}
@@ -171,7 +179,18 @@
     <div class="space-y-3">
       {#each analytics.tax_location_insights as ins}
         <div class="rounded-xl border p-4 text-xs {ins.severity === 'warning' ? 'border-amber-500/35 bg-amber-500/5 text-amber-100' : 'border-sky-500/30 bg-sky-500/5 text-sky-100'}">
-          <div class="font-semibold">{ins.title}</div>
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="font-semibold">{ins.title}</div>
+            {#if ins.category === 'cash_sweep' && !analytics.tax_profile?.state_configured}
+              <button
+                type="button"
+                onclick={onEditTaxProfile}
+                class="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                Set State to Calculate Savings
+              </button>
+            {/if}
+          </div>
           <p class="mt-1 leading-relaxed opacity-90">{ins.detail}</p>
 
           {#if ins.comparison}
@@ -426,17 +445,24 @@
   {/if}
 
   {#if analytics.fee_analysis}
-    <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div id="fee-drag-section" class="min-w-0 scroll-mt-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 text-sm font-semibold text-white">
           <Coins class="h-4 w-4 text-amber-400" />
           Expense Ratio &amp; Fee Drag
         </h3>
-        {#if analytics.fee_analysis.high_fee_count > 0}
-          <span class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-            {analytics.fee_analysis.high_fee_count} High-Fee (≥0.25%)
-          </span>
-        {/if}
+        <div class="flex flex-wrap items-center gap-1.5">
+          {#if (analytics.fee_analysis.unknown_er_count ?? 0) > 0}
+            <span class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+              {analytics.fee_analysis.unknown_er_count} Missing ER
+            </span>
+          {/if}
+          {#if analytics.fee_analysis.high_fee_count > 0}
+            <span class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+              {analytics.fee_analysis.high_fee_count} High-Fee (≥0.25%)
+            </span>
+          {/if}
+        </div>
       </div>
 
       <div class="mb-4 grid grid-cols-3 gap-2 text-xs tabular-nums">
@@ -500,7 +526,7 @@
 
       <div class="max-h-64 space-y-1.5 overflow-y-auto pr-1 text-xs">
         {#each analytics.fee_analysis.holdings.slice(0, 12) as fi}
-          <div class="rounded-lg border px-3 py-2 {fi.high_fee_flag ? 'border-amber-500/35 bg-amber-500/5' : 'border-slate-800 bg-slate-950/50'}">
+          <div class="rounded-lg border px-3 py-2 {fi.high_fee_flag || fi.unknown_er ? 'border-amber-500/35 bg-amber-500/5' : 'border-slate-800 bg-slate-950/50'}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
@@ -508,21 +534,35 @@
                     <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">{fi.ticker}</span>
                   {/if}
                   <span class="truncate text-slate-200">{fi.security_name}</span>
+                  {#if fi.unknown_er}
+                    <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-300">Missing ER</span>
+                  {/if}
                 </div>
               </div>
               <div class="flex shrink-0 items-center gap-2 tabular-nums">
-                <button
-                  type="button"
-                  onclick={() => openEREditor(fi)}
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800"
-                  title="Edit expense ratio"
-                >
-                  {fi.expense_ratio_pct.toFixed(2)}%
-                  <Pencil class="h-2.5 w-2.5 text-slate-500" />
-                </button>
-                <span class="font-semibold {fi.high_fee_flag ? 'text-amber-300' : 'text-slate-200'}">
-                  {formatMoney(fi.annual_fee_cents)}/yr
-                </span>
+                {#if fi.unknown_er}
+                  <button
+                    type="button"
+                    onclick={() => openEREditor(fi)}
+                    class="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/30"
+                  >
+                    Set ER
+                  </button>
+                  <span class="text-[11px] text-slate-400">{formatMoney(fi.market_value_cents)}</span>
+                {:else}
+                  <button
+                    type="button"
+                    onclick={() => openEREditor(fi)}
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800"
+                    title="Edit expense ratio"
+                  >
+                    {fi.expense_ratio_pct.toFixed(2)}%
+                    <Pencil class="h-2.5 w-2.5 text-slate-500" />
+                  </button>
+                  <span class="font-semibold {fi.high_fee_flag ? 'text-amber-300' : 'text-slate-200'}">
+                    {formatMoney(fi.annual_fee_cents)}/yr
+                  </span>
+                {/if}
               </div>
             </div>
             {#if fi.high_fee_flag && fi.lower_cost_alternatives && fi.lower_cost_alternatives.length > 0}

@@ -1,0 +1,744 @@
+package retirement
+
+import (
+	"fmt"
+	"math"
+)
+
+type taxBracket struct {
+	upper float64
+	rate  float64
+}
+
+type taxProfileEst struct {
+	fedMarginalPct      float64
+	statePct            float64
+	retStatePct         float64
+	combinedMarginalPct float64
+	effFedPct           float64
+	ltcgRatePct         float64
+	niitApplies         bool
+	retMarginalPct      float64
+	retEffectivePct     float64
+	stdDeduction        float64
+	childTaxCreditCents int64
+	brackets            []taxBracket
+}
+
+func fedParams2026(filing string) (stdDed float64, brackets []taxBracket, ltcg15Start, ltcg20Start, niitThreshold float64) {
+	switch filing {
+	case "mfj":
+		stdDed = 32200
+		brackets = []taxBracket{
+			{24800, 0.10},
+			{100800, 0.12},
+			{211400, 0.22},
+			{403550, 0.24},
+			{512450, 0.32},
+			{768700, 0.35},
+			{math.MaxFloat64, 0.37},
+		}
+		ltcg15Start, ltcg20Start, niitThreshold = 98900, 613700, 250000
+	case "hoh":
+		stdDed = 24150
+		brackets = []taxBracket{
+			{17700, 0.10},
+			{67450, 0.12},
+			{105700, 0.22},
+			{201750, 0.24},
+			{256200, 0.32},
+			{640600, 0.35},
+			{math.MaxFloat64, 0.37},
+		}
+		ltcg15Start, ltcg20Start, niitThreshold = 66200, 579600, 200000
+	case "mfs":
+		stdDed = 16100
+		brackets = []taxBracket{
+			{12400, 0.10},
+			{50400, 0.12},
+			{105700, 0.22},
+			{201775, 0.24},
+			{256225, 0.32},
+			{384350, 0.35},
+			{math.MaxFloat64, 0.37},
+		}
+		ltcg15Start, ltcg20Start, niitThreshold = 49450, 306850, 125000
+	default: // single
+		stdDed = 16100
+		brackets = []taxBracket{
+			{12400, 0.10},
+			{50400, 0.12},
+			{105700, 0.22},
+			{201775, 0.24},
+			{256225, 0.32},
+			{640600, 0.35},
+			{math.MaxFloat64, 0.37},
+		}
+		ltcg15Start, ltcg20Start, niitThreshold = 49450, 545500, 200000
+	}
+	return
+}
+
+func computeFedTax(taxableIncome float64, brackets []taxBracket) (tax float64, marginalRate float64) {
+	if taxableIncome <= 0 {
+		return 0, brackets[0].rate
+	}
+	prev := 0.0
+	marginalRate = brackets[0].rate
+	for _, b := range brackets {
+		if taxableIncome > prev {
+			slice := math.Min(taxableIncome, b.upper) - prev
+			tax += slice * b.rate
+			marginalRate = b.rate
+		}
+		if taxableIncome <= b.upper {
+			break
+		}
+		prev = b.upper
+	}
+	return tax, marginalRate
+}
+
+func computeChildTaxCredit(p Profile, magi float64, baseYear int) int64 {
+	if len(p.Children) == 0 {
+		return 0
+	}
+	eligible := 0
+	for _, c := range p.Children {
+		dob, ok := parseBirthDate(c.BirthDate)
+		if !ok {
+			continue
+		}
+		if baseYear-dob.Year() < 17 {
+			eligible++
+		}
+	}
+	if eligible == 0 {
+		return 0
+	}
+	credit := float64(eligible) * 2200.0
+	threshold := 200000.0
+	if p.FilingStatus == "mfj" {
+		threshold = 400000.0
+	}
+	if magi > threshold {
+		reduction := math.Ceil((magi-threshold)/1000.0) * 50.0
+		credit = math.Max(0, credit-reduction)
+	}
+	return safeInt64(credit * 100.0)
+}
+
+func estimateTaxes(p Profile, snap Snapshot, baseYear int) taxProfileEst {
+	stdDed, brackets, ltcg15, ltcg20, niitThreshold := fedParams2026(p.FilingStatus)
+	gross := float64(p.AnnualGrossIncomeCents) / 100.0
+	preTaxDed := float64(p.AnnualPreTaxContribCents+p.AnnualHSAContribCents) / 100.0
+	magi := math.Max(0, gross-preTaxDed)
+	taxable := math.Max(0, magi-stdDed)
+
+	fedTax, fedMarg := computeFedTax(taxable, brackets)
+	ctcCents := computeChildTaxCredit(p, magi, baseYear)
+	fedTaxAfterCTC := math.Max(0, fedTax-float64(ctcCents)/100.0)
+	effFed := 0.0
+	if gross > 0 {
+		effFed = (fedTaxAfterCTC / gross) * 100.0
+	}
+
+	ltcg := 0.0
+	if taxable >= ltcg20 {
+		ltcg = 20.0
+	} else if taxable >= ltcg15 {
+		ltcg = 15.0
+	}
+	niit := magi > niitThreshold
+	if niit {
+		ltcg += 3.8
+	}
+
+	// Separate retirement state tax rate (if provided, supports 0%-tax retirement states cleanly)
+	retStatePct := p.StateTaxRatePct * 0.65
+	if p.RetirementStateTaxRatePct != nil {
+		retStatePct = *p.RetirementStateTaxRatePct
+	}
+
+	retSpend := float64(p.AnnualRetirementSpendCents) / 100.0
+	mortLines := resolveMortgageLines(snap)
+	if p.DropMortgageAtPayoff && len(mortLines) > 0 {
+		yearsToRet := p.RetirementAge - p.CurrentAge
+		_, _, freed := mortgageCashFlowsAtYear(mortLines, yearsToRet)
+		if freed > 0 && freed/100.0 < retSpend {
+			retSpend -= freed / 100.0
+		}
+	}
+	ssAnnual := float64(p.SocialSecurityMonthlyCents*12) / 100.0
+	if p.HasPartner {
+		ssAnnual += float64(p.PartnerSocialSecurityMonthlyCents*12) / 100.0
+	}
+	estRetTaxableIncome := math.Max(0, retSpend*0.80+ssAnnual*0.15-stdDed)
+	retFedTax, retFedMarg := computeFedTax(estRetTaxableIncome, brackets)
+	retEffPct := p.RetirementEffectiveTaxPct
+	if retEffPct <= 0 {
+		if retSpend > 0 {
+			retEffPct = (retFedTax/retSpend)*100.0 + retStatePct
+		} else {
+			retEffPct = 12.0
+		}
+		retEffPct = clampFloat(retEffPct, 0.0, 48.0)
+	}
+
+	return taxProfileEst{
+		fedMarginalPct:      round1(fedMarg * 100.0),
+		statePct:            round1(p.StateTaxRatePct),
+		retStatePct:         round1(retStatePct),
+		combinedMarginalPct: round1(fedMarg*100.0 + p.StateTaxRatePct),
+		effFedPct:           round1(effFed),
+		ltcgRatePct:         round1(ltcg),
+		niitApplies:         niit,
+		retMarginalPct:      round1(retFedMarg*100.0 + retStatePct),
+		retEffectivePct:     round1(retEffPct),
+		stdDeduction:        stdDed,
+		childTaxCreditCents: ctcCents,
+		brackets:            brackets,
+	}
+}
+
+func computeTaxableDragPct(snap Snapshot, p Profile, combinedMargPct, ltcgRatePct float64) float64 {
+	totalTaxable := float64(snap.TaxableInvestmentCents)
+	if p.IncludeCashInPortfolio && snap.CashCents > 0 {
+		totalTaxable += float64(snap.CashCents)
+	}
+	if totalTaxable <= 0 {
+		return 0
+	}
+	bondDollars := float64(snap.TaxableFixedIncomeCents)
+	cashDollars := float64(snap.TaxableCashSweepCents)
+	if p.IncludeCashInPortfolio && snap.CashCents > 0 {
+		cashDollars += float64(snap.CashCents)
+	}
+	eqDollars := math.Max(0, totalTaxable-bondDollars-cashDollars)
+
+	bondTax := bondDollars * 0.045 * (combinedMargPct / 100.0)
+	cashTax := cashDollars * 0.035 * (combinedMargPct / 100.0)
+	eqDiv := float64(snap.Trailing12MTaxableDividendsCents)
+	if eqDiv <= 0 {
+		eqDiv = eqDollars * 0.016
+	}
+	eqTax := eqDiv * (ltcgRatePct / 100.0)
+
+	dragPct := ((bondTax + cashTax + eqTax) / totalTaxable) * 100.0
+	return clampFloat(dragPct, 0, 2.5)
+}
+
+func catchup401kLimit(irsAge int) (int64, bool) {
+	if irsAge >= 60 && irsAge <= 63 {
+		return 24_500_00 + 11_250_00, true
+	}
+	if irsAge >= 50 {
+		return 24_500_00 + 8_000_00, true
+	}
+	return 24_500_00, false
+}
+
+func sec415Limit(irsAge int) int64 {
+	if irsAge >= 60 && irsAge <= 63 {
+		return 72_000_00 + 11_250_00
+	}
+	if irsAge >= 50 {
+		return 72_000_00 + 8_000_00
+	}
+	return 72_000_00
+}
+
+func buildTaxGuidance(
+	snap Snapshot,
+	p Profile,
+	baseYear, irsCatchupAge, partnerCatchupAge int,
+	tp taxProfileEst,
+	retireBuckets bucketMixAtRetire,
+	retireSpendReal, blendedNomPct float64,
+	rmdStartAge int,
+	firstRMDReal, firstRMDNom, peakRMDReal int64,
+) TaxGuidance {
+	spread := tp.combinedMarginalPct - tp.retEffectivePct
+	verdict := "split"
+	summary := fmt.Sprintf("Your current combined marginal rate (%.1f%%) is close to your projected retirement effective rate (%.1f%%). Splitting contributions between Pre-Tax and Roth keeps retirement tax brackets flexible.", tp.combinedMarginalPct, tp.retEffectivePct)
+	if spread >= 3.0 {
+		verdict = "pretax"
+		summary = fmt.Sprintf("Your current combined marginal rate (%.1f%%) exceeds your projected retirement effective rate (%.1f%%) by %.1f pts. Prioritizing Pre-Tax 401(k)/403(b) & HSA deductions generally captures immediate tax arbitrage.", tp.combinedMarginalPct, tp.retEffectivePct, spread)
+	} else if spread <= -2.0 {
+		verdict = "roth"
+		summary = fmt.Sprintf("Your projected retirement effective rate (%.1f%%) is higher than or near your current marginal rate (%.1f%%). Prioritizing Roth contributions locks in today's lower tax rate for tax-free compounding.", tp.retEffectivePct, tp.combinedMarginalPct)
+	}
+
+	partnerIncluded := p.FilingStatus == "mfj" && p.HasPartner
+
+	// 2026 IRS Limits (calendar-year age + optional partner doubling)
+	var hsaLimit int64 = 4_400_00
+	if p.HSACoverage == "family" || partnerIncluded {
+		hsaLimit = 8_750_00
+	}
+	hsaCatchupCount := 0
+	if irsCatchupAge >= 55 {
+		hsaLimit += 1_000_00
+		hsaCatchupCount++
+	}
+	if partnerIncluded && partnerCatchupAge >= 55 {
+		hsaLimit += 1_000_00
+		hsaCatchupCount++
+	}
+
+	var iraLimit int64 = 7_500_00
+	if irsCatchupAge >= 50 {
+		iraLimit += 1_100_00
+	}
+	if partnerIncluded {
+		iraLimit += 7_500_00
+		if partnerCatchupAge >= 50 {
+			iraLimit += 1_100_00
+		}
+	}
+
+	k401Limit, primaryCatch := catchup401kLimit(irsCatchupAge)
+	k401Badge := "2026 limit"
+	if irsCatchupAge >= 60 && irsCatchupAge <= 63 {
+		k401Badge = "Age 60–63 super catch-up"
+	} else if primaryCatch {
+		k401Badge = "Age 50+ catch-up"
+	}
+	totalSec415 := sec415Limit(irsCatchupAge)
+	if partnerIncluded && p.PartnerWorking {
+		pkLim, _ := catchup401kLimit(partnerCatchupAge)
+		k401Limit += pkLim
+		totalSec415 += sec415Limit(partnerCatchupAge)
+		k401Badge = "Combined (2 earners)"
+	}
+
+	magi := math.Max(0, float64(p.AnnualGrossIncomeCents-p.AnnualPreTaxContribCents-p.AnnualHSAContribCents)/100.0)
+	backdoorNeeded := false
+	phaseOutNote := "Direct Roth IRA eligible at current income."
+	switch p.FilingStatus {
+	case "mfj":
+		if magi >= 242000 {
+			backdoorNeeded = true
+			phaseOutNote = "MAGI is inside/above the 2026 MFJ Roth IRA phase-out ($242k–$252k); use Backdoor Roth IRA."
+		}
+	case "mfs":
+		backdoorNeeded = true
+		phaseOutNote = "MFS Roth IRA phase-out starts at $0 ($0–$10k); Backdoor Roth IRA is typically required."
+	default:
+		if magi >= 153000 {
+			backdoorNeeded = true
+			phaseOutNote = "MAGI is inside/above the 2026 Single/HoH Roth IRA phase-out ($153k–$168k); use Backdoor Roth IRA."
+		}
+	}
+
+	var proRataWarning string
+	if backdoorNeeded && snap.TraditionalIRACents > 0 {
+		proRataWarning = fmt.Sprintf("Pro-Rata Rule Alert: You hold %s in Traditional/Rollover IRA accounts. Doing a Backdoor Roth conversion triggers proportional taxation on pre-tax IRA balances on IRS Form 8606. Consider rolling pre-tax IRAs into an employer 401(k) first if permitted.", fmtUSD(snap.TraditionalIRACents))
+	}
+
+	steps := make([]ContributionStep, 0, 6)
+
+	matchStatus := "opportunity"
+	matchDetail := "Contribute enough to capture 100% of your employer's 401(k)/403(b) match — an immediate guaranteed return."
+	if p.AnnualEmployerMatchCents > 0 && p.AnnualPreTaxContribCents+p.AnnualRothContribCents > 0 {
+		matchStatus = "complete"
+		matchDetail = fmt.Sprintf("Capturing %s/yr in employer match. Verify your plan has no true-up gap if you front-load.", fmtUSD(p.AnnualEmployerMatchCents))
+	} else if !snap.Has401kAccount && p.AnnualEmployerMatchCents == 0 {
+		matchStatus = "not_applicable"
+		matchDetail = "No employer 401(k)/403(b) match detected. Enter your employer match above if offered."
+	}
+	steps = append(steps, ContributionStep{
+		Order:            1,
+		Key:              "employer_match",
+		Title:            "Capture Full Employer 401(k) Match",
+		Status:           matchStatus,
+		AnnualLimitCents: p.AnnualEmployerMatchCents,
+		PlannedCents:     p.AnnualEmployerMatchCents,
+		Badge:            "Free return",
+		Detail:           matchDetail,
+	})
+
+	hsaStatus := "not_applicable"
+	hsaRem := int64(0)
+	hsaTaxSave := int64(0)
+	hsaDetail := "Enable HSA Eligible in Tax & Market settings if enrolled in a qualifying High-Deductible Health Plan (HDHP)."
+	if p.HSAEligible {
+		hsaRem = max(0, hsaLimit-p.AnnualHSAContribCents)
+		hsaTaxSave = safeInt64(float64(min(hsaLimit, p.AnnualHSAContribCents)) * ((tp.combinedMarginalPct + 7.65) / 100.0))
+		if p.AnnualHSAContribCents >= hsaLimit {
+			hsaStatus = "complete"
+		} else if p.AnnualHSAContribCents > 0 {
+			hsaStatus = "partial"
+		} else {
+			hsaStatus = "opportunity"
+		}
+		hsaDetail = "Triple-tax-advantaged (pre-tax in, tax-free growth, tax-free medical out). Payroll contributions also save 7.65% FICA."
+	}
+	hsaBadge := "2026 limit"
+	if hsaCatchupCount > 0 {
+		hsaBadge = fmt.Sprintf("+%d× 55+ catch-up", hsaCatchupCount)
+	}
+	steps = append(steps, ContributionStep{
+		Order:                    2,
+		Key:                      "hsa",
+		Title:                    "Max Health Savings Account (HSA)",
+		Status:                   hsaStatus,
+		AnnualLimitCents:         hsaLimit,
+		PlannedCents:             p.AnnualHSAContribCents,
+		RemainingRoomCents:       hsaRem,
+		EstAnnualTaxSavingsCents: hsaTaxSave,
+		Badge:                    hsaBadge,
+		Detail:                   hsaDetail,
+	})
+
+	rothPlanned := min(iraLimit, p.AnnualRothContribCents)
+	rothRem := max(0, iraLimit-rothPlanned)
+	rothStatus := "opportunity"
+	if rothPlanned >= iraLimit {
+		rothStatus = "complete"
+	} else if rothPlanned > 0 {
+		rothStatus = "partial"
+	}
+	if proRataWarning != "" {
+		rothStatus = "caution"
+	}
+	rothTitle := "Max Roth IRA"
+	rothBadge := "Tax-free growth"
+	if partnerIncluded {
+		rothTitle = "Max Roth IRAs (You + Partner)"
+		rothBadge = "Combined limit"
+	}
+	if backdoorNeeded {
+		rothTitle = "Backdoor Roth IRA"
+		if partnerIncluded {
+			rothTitle = "Backdoor Roth IRAs (2×)"
+		}
+		rothBadge = "MAGI phase-out"
+	}
+	steps = append(steps, ContributionStep{
+		Order:              3,
+		Key:                "roth_ira",
+		Title:              rothTitle,
+		Status:             rothStatus,
+		AnnualLimitCents:   iraLimit,
+		PlannedCents:       rothPlanned,
+		RemainingRoomCents: rothRem,
+		Badge:              rothBadge,
+		Detail:             phaseOutNote + " Note: Roth contributions entered above are shared across IRA/Roth 401(k).",
+		Warning:            proRataWarning,
+	})
+
+	kPlanned := min(k401Limit, p.AnnualPreTaxContribCents)
+	kRem := max(0, k401Limit-kPlanned)
+	kStatus := "opportunity"
+	if kPlanned >= k401Limit {
+		kStatus = "complete"
+	} else if kPlanned > 0 {
+		kStatus = "partial"
+	}
+	kTaxSave := safeInt64(float64(kPlanned) * (tp.combinedMarginalPct / 100.0))
+	steps = append(steps, ContributionStep{
+		Order:                    4,
+		Key:                      "max_401k",
+		Title:                    "Max 401(k) / 403(b) Deferral",
+		Status:                   kStatus,
+		AnnualLimitCents:         k401Limit,
+		PlannedCents:             kPlanned,
+		RemainingRoomCents:       kRem,
+		EstAnnualTaxSavingsCents: kTaxSave,
+		Badge:                    k401Badge,
+		Detail:                   fmt.Sprintf("Each additional $1,000 pre-tax saves ~%s in current combined federal + state tax.", fmtUSD(safeInt64(100_000*(tp.combinedMarginalPct/100.0)))),
+	})
+
+	megaRoom := max(0, totalSec415-kPlanned-p.AnnualEmployerMatchCents)
+	megaStatus := "not_applicable"
+	megaDetail := "Optional: check if your 401(k) allows after-tax contributions plus in-plan Roth conversions (2026 §415(c) cap $72,000/earner excl. catch-up)."
+	if p.HasMegaBackdoor && megaRoom > 0 {
+		megaStatus = "opportunity"
+		megaDetail = fmt.Sprintf("Your plan allows after-tax Mega Backdoor Roth. Estimated remaining §415(c) room: %s/yr.", fmtUSD(megaRoom))
+	}
+	steps = append(steps, ContributionStep{
+		Order:              5,
+		Key:                "mega_backdoor",
+		Title:              "Mega Backdoor Roth (After-Tax 401k)",
+		Status:             megaStatus,
+		AnnualLimitCents:   megaRoom,
+		PlannedCents:       0,
+		RemainingRoomCents: megaRoom,
+		Badge:              "High savers",
+		Detail:             megaDetail,
+	})
+
+	taxableStatus := "opportunity"
+	if p.AnnualTaxableContribCents > 0 {
+		taxableStatus = "complete"
+	}
+	steps = append(steps, ContributionStep{
+		Order:            6,
+		Key:              "taxable_brokerage",
+		Title:            "Invest Surplus in Taxable Brokerage",
+		Status:           taxableStatus,
+		AnnualLimitCents: 0,
+		PlannedCents:     p.AnnualTaxableContribCents,
+		Badge:            "No limit · LTCG",
+		Detail:           "Flexible early-retirement bridge with no age-59½ penalty, tax-loss harvesting, and step-up in basis.",
+	})
+
+	assetLoc := buildAssetLocationReport(snap, p, baseYear, tp, blendedNomPct)
+	withdrawal := buildWithdrawalStrategy(p, tp, retireBuckets, retireSpendReal, rmdStartAge, firstRMDReal, firstRMDNom, peakRMDReal)
+
+	return TaxGuidance{
+		TaxYear:                         p.TaxYear,
+		FilingStatus:                    p.FilingStatus,
+		PartnerIncluded:                 partnerIncluded,
+		ChildTaxCreditCents:             tp.childTaxCreditCents,
+		EstimatedFederalMarginalPct:     tp.fedMarginalPct,
+		EstimatedStatePct:               tp.statePct,
+		CombinedMarginalPct:             tp.combinedMarginalPct,
+		EstimatedEffectiveFedPct:        tp.effFedPct,
+		EstimatedLTCGRatePct:            tp.ltcgRatePct,
+		NIITApplies:                     tp.niitApplies,
+		ProjectedRetirementMarginalPct:  tp.retMarginalPct,
+		ProjectedRetirementEffectivePct: tp.retEffectivePct,
+		PreTaxVsRothVerdict:             verdict,
+		PreTaxVsRothSummary:             summary,
+		ProRataWarning:                  proRataWarning,
+		ContributionWaterfall:           steps,
+		AssetLocation:                   assetLoc,
+		Withdrawal:                      withdrawal,
+	}
+}
+
+func buildAssetLocationReport(snap Snapshot, p Profile, baseYear int, tp taxProfileEst, blendedNomPct float64) AssetLocationReport {
+	items := make([]TaxInsightItem, 0, 8)
+	var totalDrag, optimizable int64
+
+	bondTax := safeInt64(float64(snap.TaxableFixedIncomeCents) * 0.045 * (tp.combinedMarginalPct / 100.0))
+	cashTax := safeInt64(float64(snap.TaxableCashSweepCents) * 0.035 * (tp.combinedMarginalPct / 100.0))
+	eqDiv := float64(snap.Trailing12MTaxableDividendsCents)
+	if eqDiv <= 0 {
+		eqDiv = float64(snap.TaxableUSEquityCents+snap.TaxableIntlEquityCents) * 0.016
+	}
+	eqTax := safeInt64(eqDiv * (tp.ltcgRatePct / 100.0))
+	totalDrag = bondTax + cashTax + eqTax
+
+	if snap.TaxableFixedIncomeCents >= 500_000 {
+		items = append(items, TaxInsightItem{
+			Severity:    "high",
+			Category:    "Asset Location",
+			Title:       "Move Bonds Out of Taxable Brokerage",
+			Detail:      fmt.Sprintf("%s of fixed income in taxable generates ordinary-income interest taxed at ~%.1f%%. Shifting bonds into Pre-Tax 401(k)/IRA frees taxable space for low-turnover index ETFs.", fmtUSD(snap.TaxableFixedIncomeCents), tp.combinedMarginalPct),
+			ImpactCents: bondTax,
+		})
+		optimizable += bondTax
+	}
+	if snap.RothFixedIncomeCents >= 500_000 {
+		estOpp := safeInt64(float64(snap.RothFixedIncomeCents) * 0.03 * (tp.ltcgRatePct / 100.0))
+		items = append(items, TaxInsightItem{
+			Severity:    "medium",
+			Category:    "Asset Location",
+			Title:       "Consider Higher-Growth Equities in Roth",
+			Detail:      fmt.Sprintf("%s of fixed income sits inside tax-free Roth space. Holding high-growth equities in Roth and bonds in Pre-Tax maximizes long-term tax-free compounding.", fmtUSD(snap.RothFixedIncomeCents)),
+			ImpactCents: estOpp,
+		})
+		optimizable += estOpp
+	}
+	if snap.TaxableCashSweepCents >= 2_500_000 && p.StateTaxRatePct >= 4.0 {
+		stateSave := safeInt64(float64(snap.TaxableCashSweepCents) * 0.035 * (p.StateTaxRatePct / 100.0))
+		items = append(items, TaxInsightItem{
+			Severity:    "medium",
+			Category:    "State Taxes",
+			Title:       "Use State-Tax-Exempt Treasury Funds for Cash",
+			Detail:      fmt.Sprintf("%s in taxable cash/money market funds may owe %.1f%% state tax. U.S. Treasury ETFs/money markets (e.g. SGOV, VUSXX) are generally state-tax-exempt.", fmtUSD(snap.TaxableCashSweepCents), p.StateTaxRatePct),
+			ImpactCents: stateSave,
+		})
+		optimizable += stateSave
+	}
+	if snap.TaxableIntlEquityCents >= 1_000_000 {
+		ftc := safeInt64(float64(snap.TaxableIntlEquityCents) * 0.0022)
+		items = append(items, TaxInsightItem{
+			Severity:    "positive",
+			Category:    "Foreign Tax Credit",
+			Title:       "International Equity Well-Placed in Taxable",
+			Detail:      fmt.Sprintf("%s in taxable international funds qualifies for the Foreign Tax Credit (~%s/yr estimated credit), which is lost inside IRAs/401(k)s.", fmtUSD(snap.TaxableIntlEquityCents), fmtUSD(ftc)),
+			ImpactCents: ftc,
+		})
+	}
+	if snap.RothEquityCents > 0 {
+		items = append(items, TaxInsightItem{
+			Severity: "positive",
+			Category: "Asset Location",
+			Title:    "Growth Equities Compounding Tax-Free in Roth",
+			Detail:   fmt.Sprintf("%s of equities sit inside Roth accounts, shielding future appreciation and dividends from tax permanently.", fmtUSD(snap.RothEquityCents)),
+		})
+	}
+	if snap.TaxableUnrealizedLossCents > 10_000 && snap.TaxLossCandidateCount > 0 {
+		tlhSave := safeInt64(float64(snap.TaxableUnrealizedLossCents) * (tp.combinedMarginalPct / 100.0))
+		items = append(items, TaxInsightItem{
+			Severity:    "info",
+			Category:    "Tax-Loss Harvesting",
+			Title:       fmt.Sprintf("%d Harvestable Taxable Loss Position(s)", snap.TaxLossCandidateCount),
+			Detail:      fmt.Sprintf("%s in unrealized taxable losses could offset gains or up to $3,000/yr of ordinary income at your ~%.1f%% marginal rate. Avoid repurchasing substantially identical funds within 30 days (wash-sale rule).", fmtUSD(snap.TaxableUnrealizedLossCents), tp.combinedMarginalPct),
+			ImpactCents: tlhSave,
+		})
+	}
+
+	// 529 College Savings + SECURE 2.0 Roth Rollover insight
+	collegeKids := 0
+	for _, c := range p.Children {
+		if !c.IncludeCollege {
+			continue
+		}
+		if dob, ok := parseBirthDate(c.BirthDate); ok && baseYear-dob.Year() < 18 {
+			collegeKids++
+		}
+	}
+	if collegeKids > 0 {
+		items = append(items, TaxInsightItem{
+			Severity: "info",
+			Category: "Education Planning",
+			Title:    fmt.Sprintf("529 Tax-Advantaged Savings (%d child%s)", collegeKids, pluralChild(collegeKids)),
+			Detail:   "Contributions grow tax-free for qualified education expenses (many states offer deductions/credits). Under SECURE 2.0, unused 529 funds held 15+ years can roll over up to $35,000 lifetime to the beneficiary's Roth IRA.",
+		})
+	}
+
+	// Mortgage APR & Itemization Strategy insights
+	for _, m := range snap.Mortgages {
+		if !m.HasSavedTerms || m.BalanceCents <= 0 || m.InterestRatePct <= 0 {
+			continue
+		}
+		annualIntDollars := (float64(m.FullBalanceCents) / 100.0) * (m.InterestRatePct / 100.0)
+		itemizes := annualIntDollars > tp.stdDeduction
+		dedNote := fmt.Sprintf("Est. first-year interest (%s) sits below the $%.0fk standard deduction, so extra interest likely provides minimal federal tax deduction benefit.", fmtUSD(safeInt64(annualIntDollars*100)), tp.stdDeduction/1000)
+		effAPR := m.InterestRatePct
+		if itemizes {
+			effAPR = round2(m.InterestRatePct * (1.0 - tp.fedMarginalPct/100.0))
+			dedNote = fmt.Sprintf("Est. first-year interest (%s) exceeds the $%.0fk standard deduction — effective federal after-tax APR is ~%.2f%%.", fmtUSD(safeInt64(annualIntDollars*100)), tp.stdDeduction/1000, effAPR)
+		}
+		if effAPR <= blendedNomPct-2.0 {
+			items = append(items, TaxInsightItem{
+				Severity: "positive",
+				Category: "Mortgage Strategy",
+				Title:    fmt.Sprintf("%s: Low %.2f%% APR Favors Investing", m.Name, m.InterestRatePct),
+				Detail:   fmt.Sprintf("At %.2f%% APR vs %.2f%% expected nominal market return, paying minimums and investing surplus maximizes long-term net worth. %s", m.InterestRatePct, blendedNomPct, dedNote),
+			})
+		} else if effAPR >= 6.0 {
+			items = append(items, TaxInsightItem{
+				Severity: "medium",
+				Category: "Mortgage Strategy",
+				Title:    fmt.Sprintf("%s: High %.2f%% APR — Consider Paydown or Refi", m.Name, m.InterestRatePct),
+				Detail:   fmt.Sprintf("Extra principal earns a guaranteed %.2f%% after-tax return. Watch live market rates in Goals & Equity for refinance savings. %s", effAPR, dedNote),
+			})
+		}
+	}
+
+	if len(items) == 0 {
+		items = append(items, TaxInsightItem{
+			Severity: "info",
+			Category: "Asset Location",
+			Title:    "Connect or Classify Holdings for Tailored Guidance",
+			Detail:   "Once taxable, Pre-Tax, and Roth holdings are synced and assigned asset classes, Money quantifies exact annual tax drag and relocation ideas.",
+		})
+	}
+
+	return AssetLocationReport{
+		EstimatedAnnualTaxDragCents:      totalDrag,
+		EstimatedOptimizableSavingsCents: optimizable,
+		Items:                            items,
+	}
+}
+
+func pluralChild(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "ren"
+}
+
+func buildWithdrawalStrategy(
+	p Profile,
+	tp taxProfileEst,
+	b bucketMixAtRetire,
+	retireSpendReal float64,
+	rmdStartAge int,
+	firstRMDReal, firstRMDNom, peakRMDReal int64,
+) WithdrawalStrategy {
+	total := b.taxable + b.deferred + b.rothHSA
+	taxPct, defPct, rothPct := 0.0, 0.0, 0.0
+	if total > 0 {
+		taxPct = round1((b.taxable / total) * 100.0)
+		defPct = round1((b.deferred / total) * 100.0)
+		rothPct = round1(math.Max(0, 100.0-taxPct-defPct))
+	}
+
+	preTaxHeavy := defPct > 75.0
+	rmdRisk := "low"
+	if firstRMDReal > 10_000_000 || (retireSpendReal > 0 && float64(firstRMDReal) > retireSpendReal*0.60) {
+		rmdRisk = "high"
+	} else if firstRMDReal > 4_000_000 || (retireSpendReal > 0 && float64(firstRMDReal) > retireSpendReal*0.30) {
+		rmdRisk = "moderate"
+	}
+
+	convYears := rmdStartAge - p.RetirementAge
+	if convYears < 0 {
+		convYears = 0
+	}
+
+	var targetBracketTop float64
+	if len(tp.brackets) >= 3 {
+		if tp.retMarginalPct <= 16.0 {
+			targetBracketTop = tp.brackets[1].upper
+		} else {
+			targetBracketTop = tp.brackets[2].upper
+		}
+	}
+	var suggestedConvReal int64
+	if convYears > 0 && b.deferred > 0 && targetBracketTop > 0 {
+		ssAnnual := float64(p.SocialSecurityMonthlyCents*12) / 100.0
+		room := math.Max(0, targetBracketTop+tp.stdDeduction-ssAnnual*0.50)
+		suggestedConvReal = safeInt64(room * 100.0)
+	}
+
+	steps := []string{
+		"1. Satisfy Required Minimum Distributions (RMDs) first once age " + fmt.Sprint(rmdStartAge) + " begins to avoid the 25% IRS penalty.",
+		"2. Draw from Taxable Brokerage next, harvesting 0% long-term capital gains up to the standard deduction + 0% LTCG threshold.",
+		"3. Fill low ordinary brackets (10% / 12%) with Pre-Tax 401(k)/IRA withdrawals or proactive Roth conversions during low-income gap years.",
+		"4. Preserve Roth & HSA for last — maximizing tax-free growth, flexibility for ACA subsidies/Medicare IRMAA cliffs, and legacy efficiency.",
+	}
+
+	return WithdrawalStrategy{
+		TaxableShareAtRetirePct:            taxPct,
+		TaxDeferredShareAtRetirePct:        defPct,
+		RothHSAShareAtRetirePct:            rothPct,
+		RMDStartAge:                        rmdStartAge,
+		ProjectedFirstRMDRealCents:         firstRMDReal,
+		ProjectedFirstRMDNominalCents:      firstRMDNom,
+		ProjectedPeakRMDRealCents:          peakRMDReal,
+		RMDRiskLevel:                       rmdRisk,
+		RothConversionWindowYears:          convYears,
+		SuggestedAnnualConversionRealCents: suggestedConvReal,
+		PreTaxHeavyWarning:                 preTaxHeavy,
+		SequencingSteps:                    steps,
+	}
+}
+
+// IRS Uniform Lifetime Table (2022+) distribution periods for RMDs.
+func rmdDivisor(age int) float64 {
+	table := map[int]float64{
+		72: 27.4, 73: 26.5, 74: 25.5, 75: 24.6, 76: 23.7, 77: 22.9, 78: 22.0, 79: 21.1,
+		80: 20.2, 81: 19.4, 82: 18.5, 83: 17.7, 84: 16.8, 85: 16.0, 86: 15.2, 87: 14.4,
+		88: 13.7, 89: 12.9, 90: 12.2, 91: 11.5, 92: 10.8, 93: 10.1, 94: 9.5, 95: 8.9,
+		96: 8.4, 97: 7.8, 98: 7.3, 99: 6.8, 100: 6.4, 101: 6.0, 102: 5.6, 103: 5.2,
+		104: 4.9, 105: 4.6, 106: 4.3, 107: 4.1, 108: 3.9, 109: 3.7, 110: 3.5,
+	}
+	if age < 72 {
+		return 27.4
+	}
+	if age > 110 {
+		return 3.5
+	}
+	if d, ok := table[age]; ok {
+		return d
+	}
+	return 20.0
+}

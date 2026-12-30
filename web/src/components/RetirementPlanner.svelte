@@ -45,6 +45,7 @@
   // Display controls
   let displayMode = $state<'real' | 'nominal'>('real');
   let chartMode = $state<'montecarlo' | 'buckets' | 'cashflow'>('montecarlo');
+  let yScale = $state<'linear' | 'log'>('linear');
   let showAdvanced = $state(false);
 
   // Form inputs (dollars as strings for smooth editing)
@@ -364,6 +365,150 @@
       const allVals = [...p90, ...det, ...targetLine];
       const span = allVals.length > 0 ? Math.max(...allVals) - Math.min(...allVals) : 0;
 
+      const retireMarkLine =
+        retIdx >= 0
+          ? {
+              symbol: 'none',
+              silent: true,
+              lineStyle: { color: '#f59e0b', type: 'dashed', width: 1.5 },
+              label: {
+                show: true,
+                position: 'insideEndTop',
+                formatter: `Retire (${retAge})`,
+                color: '#f59e0b',
+                fontSize: 10
+              },
+              data: [{ xAxis: `${retAge}` }]
+            }
+          : undefined;
+
+      const tooltipCfg = chartTooltip(ct, 'axis', {
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          const idx = (list[0] as { dataIndex?: number } | undefined)?.dataIndex ?? 0;
+          const yr = years[idx];
+          if (!yr) return '';
+          const lines = [
+            `Age ${yr.age} (${yr.calendar_year}) — ${displayMode === 'real' ? "Today's $" : 'Future $'}`,
+            `P90 (Optimistic): ${fmtDollar(p90[idx])}`,
+            `P75: ${fmtDollar(p75[idx])}`,
+            `P50 (Median): ${fmtDollar(p50[idx])}`,
+            `P25: ${fmtDollar(p25[idx])}`,
+            `P10 (Conservative): ${fmtDollar(p10[idx])}`,
+            `Deterministic: ${fmtDollar(det[idx])}`,
+            `Target Nest Egg: ${fmtDollar(targetLine[idx])}`
+          ];
+          return lines.join('\n');
+        }
+      });
+
+      const xAxisCfg = {
+        type: 'category' as const,
+        name: 'Age',
+        nameLocation: 'middle' as const,
+        nameGap: 20,
+        nameTextStyle: { color: ct.axisLabel, fontSize: 10 },
+        data: ages,
+        axisLine: { lineStyle: { color: ct.axisLine } },
+        axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true }
+      };
+
+      if (yScale === 'log') {
+        const posVals = [...p10, ...p25, ...p50, ...p75, ...p90, ...det, ...targetLine].filter(
+          (v) => v >= 1000
+        );
+        const logMin =
+          posVals.length > 0 ? Math.max(1000, 10 ** Math.floor(Math.log10(Math.min(...posVals)))) : 1000;
+        const toLogSeries = (arr: number[]) => arr.map((v) => (v > 0 ? Math.max(logMin, v) : null));
+
+        return {
+          backgroundColor: 'transparent',
+          tooltip: tooltipCfg,
+          legend: {
+            ...scrollableLegend(ct),
+            data: ['P90', 'P75', 'P50 Median', 'P25', 'P10', 'Deterministic', 'Target Nest Egg']
+          },
+          grid: { top: 24, right: 14, bottom: 56, left: 8, containLabel: true },
+          xAxis: xAxisCfg,
+          yAxis: {
+            type: 'log',
+            logBase: 10,
+            min: logMin,
+            splitLine: { lineStyle: { color: ct.splitLine } },
+            axisLabel: {
+              color: ct.axisLabel,
+              fontSize: 10,
+              formatter: (v: number) => formatCompactDollars(v)
+            }
+          },
+          series: [
+            {
+              name: 'P90',
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.4, color: 'rgba(16, 185, 129, 0.50)' },
+              itemStyle: { color: 'rgba(16, 185, 129, 0.50)' },
+              data: toLogSeries(p90)
+            },
+            {
+              name: 'P75',
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.5, color: 'rgba(16, 185, 129, 0.72)' },
+              itemStyle: { color: 'rgba(16, 185, 129, 0.72)' },
+              data: toLogSeries(p75)
+            },
+            {
+              name: 'P50 Median',
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 2.5, color: '#10b981' },
+              itemStyle: { color: '#10b981' },
+              data: toLogSeries(p50),
+              markLine: retireMarkLine
+            },
+            {
+              name: 'P25',
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.5, color: 'rgba(52, 211, 153, 0.65)' },
+              itemStyle: { color: 'rgba(52, 211, 153, 0.65)' },
+              data: toLogSeries(p25)
+            },
+            {
+              name: 'P10',
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.4, color: 'rgba(245, 158, 11, 0.75)' },
+              itemStyle: { color: 'rgba(245, 158, 11, 0.75)' },
+              data: toLogSeries(p10)
+            },
+            {
+              name: 'Deterministic',
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.8, color: '#38bdf8', type: 'dashed' },
+              itemStyle: { color: '#38bdf8' },
+              data: toLogSeries(det)
+            },
+            {
+              name: 'Target Nest Egg',
+              type: 'line',
+              showSymbol: false,
+              lineStyle: { width: 1.4, color: '#fb7185', type: 'dotted' },
+              itemStyle: { color: '#fb7185' },
+              data: toLogSeries(targetLine)
+            }
+          ]
+        };
+      }
+
       const bandLowOuter = p10;
       const bandP10P25 = p25.map((v, i) => Math.max(0, v - p10[i]));
       const bandP25P75 = p75.map((v, i) => Math.max(0, v - p25[i]));
@@ -371,40 +516,13 @@
 
       return {
         backgroundColor: 'transparent',
-        tooltip: chartTooltip(ct, 'axis', {
-          formatter: (params: unknown) => {
-            const list = Array.isArray(params) ? params : [];
-            const idx = (list[0] as { dataIndex?: number } | undefined)?.dataIndex ?? 0;
-            const yr = years[idx];
-            if (!yr) return '';
-            const lines = [
-              `Age ${yr.age} (${yr.calendar_year}) — ${displayMode === 'real' ? "Today's $" : 'Future $'}`,
-              `P90 (Optimistic): ${fmtDollar(p90[idx])}`,
-              `P75: ${fmtDollar(p75[idx])}`,
-              `P50 (Median): ${fmtDollar(p50[idx])}`,
-              `P25: ${fmtDollar(p25[idx])}`,
-              `P10 (Conservative): ${fmtDollar(p10[idx])}`,
-              `Deterministic: ${fmtDollar(det[idx])}`,
-              `Target Nest Egg: ${fmtDollar(targetLine[idx])}`
-            ];
-            return lines.join('\n');
-          }
-        }),
+        tooltip: tooltipCfg,
         legend: {
           ...scrollableLegend(ct),
           data: ['P50 Median', 'Deterministic', 'Target Nest Egg', 'P25–P75 Band', 'P10–P90 Band']
         },
         grid: { top: 24, right: 14, bottom: 56, left: 8, containLabel: true },
-        xAxis: {
-          type: 'category',
-          name: 'Age',
-          nameLocation: 'middle',
-          nameGap: 20,
-          nameTextStyle: { color: ct.axisLabel, fontSize: 10 },
-          data: ages,
-          axisLine: { lineStyle: { color: ct.axisLine } },
-          axisLabel: { color: ct.axisLabel, fontSize: 10, hideOverlap: true }
-        },
+        xAxis: xAxisCfg,
         yAxis: {
           type: 'value',
           min: 0,
@@ -466,22 +584,7 @@
             lineStyle: { width: 2.5, color: '#10b981' },
             itemStyle: { color: '#10b981' },
             data: p50,
-            markLine:
-              retIdx >= 0
-                ? {
-                    symbol: 'none',
-                    silent: true,
-                    lineStyle: { color: '#f59e0b', type: 'dashed', width: 1.5 },
-                    label: {
-                      show: true,
-                      position: 'insideEndTop',
-                      formatter: `Retire (${retAge})`,
-                      color: '#f59e0b',
-                      fontSize: 10
-                    },
-                    data: [{ xAxis: `${retAge}` }]
-                  }
-                : undefined
+            markLine: retireMarkLine
           },
           {
             name: 'Deterministic',
@@ -929,31 +1032,55 @@
             {#if plan.tax_drag_pct > 0}
               · Est. taxable drag {plan.tax_drag_pct.toFixed(2)}%/yr
             {/if}
+            {#if chartMode === 'montecarlo' && yScale === 'log'}
+              · Log scale
+            {/if}
           </p>
         </div>
 
-        <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
-          <button
-            type="button"
-            onclick={() => (chartMode = 'montecarlo')}
-            class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'montecarlo' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-          >
-            Monte Carlo
-          </button>
-          <button
-            type="button"
-            onclick={() => (chartMode = 'buckets')}
-            class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'buckets' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-          >
-            Tax Buckets
-          </button>
-          <button
-            type="button"
-            onclick={() => (chartMode = 'cashflow')}
-            class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'cashflow' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
-          >
-            Cash Flow
-          </button>
+        <div class="flex flex-wrap items-center gap-2">
+          {#if chartMode === 'montecarlo'}
+            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]" role="group" aria-label="Y-axis scale">
+              <button
+                type="button"
+                onclick={() => (yScale = 'linear')}
+                class="rounded-md px-2 py-1 font-medium transition {yScale === 'linear' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+              >
+                Linear
+              </button>
+              <button
+                type="button"
+                onclick={() => (yScale = 'log')}
+                class="rounded-md px-2 py-1 font-medium transition {yScale === 'log' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+              >
+                Log
+              </button>
+            </div>
+          {/if}
+
+          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+            <button
+              type="button"
+              onclick={() => (chartMode = 'montecarlo')}
+              class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'montecarlo' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+            >
+              Monte Carlo
+            </button>
+            <button
+              type="button"
+              onclick={() => (chartMode = 'buckets')}
+              class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'buckets' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+            >
+              Tax Buckets
+            </button>
+            <button
+              type="button"
+              onclick={() => (chartMode = 'cashflow')}
+              class="rounded-md px-2.5 py-1 font-medium transition {chartMode === 'cashflow' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}"
+            >
+              Cash Flow
+            </button>
+          </div>
         </div>
       </div>
 

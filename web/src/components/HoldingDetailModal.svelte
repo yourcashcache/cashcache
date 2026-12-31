@@ -43,6 +43,14 @@
   let erDraft = $state('');
   let erBusy = $state(false);
 
+  let marketPriceChangePct = $derived.by((): number => {
+    const pts = detail?.price_history ?? [];
+    if (pts.length < 2) return 0;
+    const firstPx = pts[0].adj_close_micros ?? pts[0].close_micros;
+    const lastPx = pts[pts.length - 1].adj_close_micros ?? pts[pts.length - 1].close_micros;
+    return firstPx > 0 ? ((lastPx - firstPx) / firstPx) * 100 : 0;
+  });
+
   async function load(nextRange = range) {
     loading = true;
     error = '';
@@ -55,6 +63,9 @@
       });
       detail = res;
       erDraft = res.expense_ratio_pct != null ? String(res.expense_ratio_pct) : '';
+      if (res.snapshots.length < 2 && (res.price_history?.length ?? 0) >= 2 && chartMode === 'value') {
+        chartMode = 'price';
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load holding details';
     } finally {
@@ -111,16 +122,21 @@
     const ct = chartTheme();
     const dates = snaps.map((s) => s.date);
     if (chartMode === 'price') {
-      const vals = snaps.map((s) => s.price_micros / 1_000_000);
+      const mktPts = detail?.price_history ?? [];
+      const useMarket = mktPts.length >= 2;
+      const pDates = useMarket ? mktPts.map((p) => p.date) : dates;
+      const vals = useMarket
+        ? mktPts.map((p) => (p.adj_close_micros ?? p.close_micros) / 1_000_000)
+        : snaps.map((s) => s.price_micros / 1_000_000);
       return {
         backgroundColor: 'transparent',
         tooltip: dollarTooltip(ct, 'axis'),
         grid: { top: 18, right: 12, bottom: 26, left: 8, containLabel: true },
-        xAxis: dateXAxis(ct, dates),
+        xAxis: dateXAxis(ct, pDates),
         yAxis: zoomedValueYAxis(ct, vals),
         series: [
           {
-            name: 'Share Price',
+            name: useMarket ? 'Market Price (Daily)' : 'Share Price',
             type: 'line',
             smooth: true,
             showSymbol: false,
@@ -347,17 +363,26 @@
             />
           </div>
 
-          {#if detail.snapshots.length < 2}
+          {#if !(chartMode === 'price' && (detail.price_history?.length ?? 0) >= 2) && detail.snapshots.length < 2}
             <div class="py-10 text-center text-xs text-slate-400">
               Only {detail.snapshots.length} snapshot{detail.snapshots.length === 1 ? '' : 's'} recorded in this period. Historical trend charts populate as daily snapshots accumulate.
             </div>
           {:else}
-            <div class="mb-2 flex items-center justify-between text-xs">
-              <span class="text-slate-400">Period Change ({range})</span>
-              <span class="font-semibold tabular-nums {detail.period_change_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-                {detail.period_change_cents >= 0 ? '+' : ''}{formatMoney(detail.period_change_cents)} ({detail.period_change_pct >= 0 ? '+' : ''}{detail.period_change_pct.toFixed(1)}%)
-              </span>
-            </div>
+            {#if chartMode === 'price' && (detail.price_history?.length ?? 0) >= 2}
+              <div class="mb-2 flex items-center justify-between text-xs">
+                <span class="text-slate-400">Market Price Change ({range})</span>
+                <span class="font-semibold tabular-nums {marketPriceChangePct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                  {marketPriceChangePct >= 0 ? '+' : ''}{marketPriceChangePct.toFixed(1)}%
+                </span>
+              </div>
+            {:else}
+              <div class="mb-2 flex items-center justify-between text-xs">
+                <span class="text-slate-400">Period Change ({range})</span>
+                <span class="font-semibold tabular-nums {detail.period_change_cents >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                  {detail.period_change_cents >= 0 ? '+' : ''}{formatMoney(detail.period_change_cents)} ({detail.period_change_pct >= 0 ? '+' : ''}{detail.period_change_pct.toFixed(1)}%)
+                </span>
+              </div>
+            {/if}
             <EChart option={chartOption} height="220px" />
           {/if}
         </div>

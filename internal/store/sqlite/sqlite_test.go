@@ -222,3 +222,95 @@ func TestDeviceTokenCRUD(t *testing.T) {
 		t.Fatalf("expected expired token pruned, got %d", len(list))
 	}
 }
+
+func TestMarketPricesCRUD(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	if _, err := st.GetLatestMarketPrice(ctx, "VTI"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing symbol, got %v", err)
+	}
+
+	adj1 := int64(280500000)
+	adj2 := int64(285250000)
+	now := time.Now().UTC().Format(time.RFC3339)
+	pts := []domain.MarketPricePoint{
+		{Symbol: "vti", Date: "2026-12-28", CloseMicros: 281000000, AdjCloseMicros: &adj1, Currency: "USD", Source: "yahoo", FetchedAt: now},
+		{Symbol: "VTI", Date: "2026-12-29", CloseMicros: 285250000, AdjCloseMicros: &adj2, Currency: "USD", Source: "yahoo", FetchedAt: now},
+	}
+	if err := st.UpsertMarketPrices(ctx, pts); err != nil {
+		t.Fatalf("UpsertMarketPrices: %v", err)
+	}
+
+	// Upsert same date should update close_micros cleanly.
+	pts[1].CloseMicros = 286000000
+	if err := st.UpsertMarketPrices(ctx, pts[1:]); err != nil {
+		t.Fatalf("UpsertMarketPrices overwrite: %v", err)
+	}
+
+	list, err := st.ListMarketPrices(ctx, "vti", "2026-12-28")
+	if err != nil {
+		t.Fatalf("ListMarketPrices: %v", err)
+	}
+	if len(list) != 2 || list[0].Date != "2026-12-28" || list[1].CloseMicros != 286000000 {
+		t.Fatalf("unexpected ListMarketPrices result: %+v", list)
+	}
+
+	latest, err := st.GetLatestMarketPrice(ctx, "VTI")
+	if err != nil {
+		t.Fatalf("GetLatestMarketPrice: %v", err)
+	}
+	if latest.Date != "2026-12-29" || latest.CloseMicros != 286000000 {
+		t.Fatalf("unexpected latest quote: %+v", latest)
+	}
+
+	filtered, err := st.ListMarketPrices(ctx, "VTI", "2026-12-29")
+	if err != nil || len(filtered) != 1 {
+		t.Fatalf("unexpected filtered market prices: len=%d err=%v", len(filtered), err)
+	}
+
+	// Manual holding upsert + security price refresh.
+	acc := &domain.Account{
+		Name:                "Manual Brokerage",
+		Type:                "investment",
+		Subtype:             "brokerage",
+		Currency:            "USD",
+		CurrentBalanceCents: 281000,
+		IncludeInNetWorth:   true,
+		IncludeInBudget:     false,
+	}
+	if err := st.CreateAccount(ctx, acc); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	tick := "VTI"
+	cb := int64(250000)
+	h, err := st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID:        acc.ID,
+		Ticker:           &tick,
+		SecurityName:     "Vanguard Total Stock Market",
+		SecurityType:     "etf",
+		AssetClass:       "us_equity",
+		SnapshotDate:     "2026-12-28",
+		QuantityMicros:   10_000_000,
+		PriceMicros:      281_000_000,
+		MarketValueCents: 281000,
+		CostBasisCents:   &cb,
+	})
+	if err != nil {
+		t.Fatalf("CreateManualHolding: %v", err)
+	}
+
+	if err := st.UpdateSecurityPrice(ctx, "vti", 286_000_000, "2026-12-29"); err != nil {
+		t.Fatalf("UpdateSecurityPrice: %v", err)
+	}
+	if err := st.UpsertManualHoldingSnapshot(ctx, acc.ID, h.SecurityID, "2026-12-29", 10_000_000, 286_000_000, 286000, &cb); err != nil {
+		t.Fatalf("UpsertManualHoldingSnapshot: %v", err)
+	}
+	holdings, err := st.ListLatestHoldings(ctx)
+	if err != nil || len(holdings) != 1 {
+		t.Fatalf("expected 1 latest holding, got len=%d err=%v", len(holdings), err)
+	}
+	if holdings[0].SnapshotDate != "2026-12-29" || holdings[0].MarketValueCents != 286000 || holdings[0].CostBasisCents == nil || *holdings[0].CostBasisCents != 250000 {
+		t.Fatalf("unexpected updated holding: %+v", holdings[0])
+	}
+}

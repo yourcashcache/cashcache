@@ -187,6 +187,13 @@ type Store interface {
 	MonthlyInvestmentIncome(ctx context.Context, months int) ([]domain.MonthlyAmountPoint, error)
 	CreateManualInvestmentTransaction(ctx context.Context, txn *domain.InvestmentTransactionView) error
 
+	// Market Prices Cache & Manual Quote Updates
+	UpsertMarketPrices(ctx context.Context, points []domain.MarketPricePoint) error
+	ListMarketPrices(ctx context.Context, symbol, startDate string) ([]domain.MarketPricePoint, error)
+	GetLatestMarketPrice(ctx context.Context, symbol string) (*domain.MarketPricePoint, error)
+	UpdateSecurityPrice(ctx context.Context, ticker string, priceMicros int64, priceDate string) error
+	UpsertManualHoldingSnapshot(ctx context.Context, accountID, securityID, snapshotDate string, quantityMicros, priceMicros, marketValueCents int64, costBasisCents *int64) error
+
 	// App Settings & Goals
 	GetAppSetting(ctx context.Context, key string) (string, error)
 	SetAppSetting(ctx context.Context, key, valueJSON string) error

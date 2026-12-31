@@ -26,6 +26,7 @@ import (
 	"cashcache/internal/auth"
 	"cashcache/internal/crypto"
 	"cashcache/internal/domain"
+	"cashcache/internal/marketdata"
 	"cashcache/internal/mortgage"
 	"cashcache/internal/providers"
 	"cashcache/internal/providers/plaid"
@@ -3699,5 +3700,170 @@ func TestMetaAndDeviceTokenAuthFlow(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on deleted user's cached device token, got %d", resp.StatusCode)
+	}
+}
+
+func TestMarketQuotesAndBenchmarkAPI(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "market_api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	_ = st.SeedDefaultCategories(ctx)
+
+	base := time.Now().UTC().Truncate(24 * time.Hour)
+	stubYahoo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sym := strings.TrimPrefix(r.URL.Path, "/v8/finance/chart/")
+		var closes []float64
+		var name, instType string
+		switch strings.ToUpper(sym) {
+		case "^GSPC":
+			closes = []float64{5000, 5050, 5100, 5150, 5200, 5250, 5300, 5350, 5400, 5450, 5500}
+			name, instType = "S&P 500", "INDEX"
+		case "VTI":
+			closes = []float64{250, 255, 260, 265, 270, 275, 280, 285, 290, 295, 300}
+			name, instType = "Vanguard Total Stock Market ETF", "ETF"
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		ts := make([]int64, len(closes))
+		for i := range closes {
+			ts[i] = base.AddDate(0, 0, -(len(closes)-1-i)*2).Unix()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"chart": map[string]any{
+				"result": []map[string]any{{
+					"meta": map[string]any{
+						"currency":             "USD",
+						"symbol":               strings.ToUpper(sym),
+						"shortName":            name,
+						"instrumentType":       instType,
+						"exchangeTimezoneName": "America/New_York",
+						"regularMarketPrice":   closes[len(closes)-1],
+						"previousClose":        closes[len(closes)-2],
+						"regularMarketTime":    ts[len(ts)-1],
+					},
+					"timestamp": ts,
+					"indicators": map[string]any{
+						"quote":    []map[string]any{{"close": closes}},
+						"adjclose": []map[string]any{{"adjclose": closes}},
+					},
+				}},
+			},
+		})
+	}))
+	defer stubYahoo.Close()
+
+	mdSvc := marketdata.NewService(st, nil, true)
+	mdSvc.SetBaseURL(stubYahoo.URL)
+	mdSvc.SetManualCooldown(0)
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:     cipher,
+		DataDir:    t.TempDir(),
+		MarketData: mdSvc,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "investor", "password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Create manual brokerage account.
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name": "Manual Brokerage", "type": "investment", "subtype": "brokerage", "current_balance_cents": 250000,
+	})
+	var acc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&acc)
+	resp.Body.Close()
+
+	// 1. Lookup quote.
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/quotes/lookup?symbol=vti", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("lookup status=%d", resp.StatusCode)
+	}
+	var q domain.QuoteLookupResult
+	_ = json.NewDecoder(resp.Body).Decode(&q)
+	resp.Body.Close()
+	if q.Symbol != "VTI" || q.PriceMicros != 300_000_000 {
+		t.Fatalf("unexpected quote: %+v", q)
+	}
+
+	// Reject invalid symbol.
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/quotes/lookup?symbol=CASH", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid symbol CASH, got %d", resp.StatusCode)
+	}
+
+	// 2. Create manual holding using price_micros only (market_value_cents omitted -> computed).
+	vti := "VTI"
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id":      acc.ID,
+		"ticker":          vti,
+		"security_name":   q.Name,
+		"security_type":   q.SecurityType,
+		"asset_class":     q.AssetClass,
+		"snapshot_date":   "2026-12-01",
+		"quantity_micros": 10_000_000,
+		"price_micros":    250_000_000,
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create holding status=%d", resp.StatusCode)
+	}
+	var created domain.HoldingView
+	_ = json.NewDecoder(resp.Body).Decode(&created)
+	resp.Body.Close()
+	if created.MarketValueCents != 250000 {
+		t.Fatalf("expected computed market value 250000, got %d", created.MarketValueCents)
+	}
+
+	// 3. Refresh quotes -> updates manual holding + balance snapshot.
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/quotes/refresh", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("refresh status=%d", resp.StatusCode)
+	}
+	var refRes domain.QuoteRefreshResult
+	_ = json.NewDecoder(resp.Body).Decode(&refRes)
+	resp.Body.Close()
+	if refRes.UpdatedHoldings != 1 || refRes.UpdatedAccounts != 1 || refRes.RefreshedSymbols < 2 {
+		t.Fatalf("unexpected refresh result: %+v", refRes)
+	}
+
+	// 4. Benchmark comparison against ^GSPC.
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/benchmark?benchmark=%5EGSPC&range=1M", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("benchmark status=%d", resp.StatusCode)
+	}
+	var bench domain.PortfolioBenchmarkResponse
+	_ = json.NewDecoder(resp.Body).Decode(&bench)
+	resp.Body.Close()
+	if !bench.HasData || bench.AlphaPct <= 0 || len(bench.Series) < 2 {
+		t.Fatalf("expected positive alpha (VTI +20%% vs ^GSPC +10%%), got %+v", bench)
+	}
+
+	// 5. Holding detail returns cached price_history without outbound calls.
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/holding-detail?ticker=VTI&range=1M", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("holding-detail status=%d", resp.StatusCode)
+	}
+	var detail domain.HoldingDetail
+	_ = json.NewDecoder(resp.Body).Decode(&detail)
+	resp.Body.Close()
+	if len(detail.PriceHistory) < 2 {
+		t.Fatalf("expected price_history in holding-detail, got len=%d", len(detail.PriceHistory))
 	}
 }

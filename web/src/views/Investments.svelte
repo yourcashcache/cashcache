@@ -9,6 +9,7 @@
   import InvestmentIncomeTab from '../components/InvestmentIncomeTab.svelte';
   import MissingInfoBanner from '../components/MissingInfoBanner.svelte';
   import Modal from '../components/Modal.svelte';
+  import PortfolioBenchmarkCard from '../components/PortfolioBenchmarkCard.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -18,8 +19,7 @@
     compactDollarYAxis,
     dateXAxis,
     dollarTooltip,
-    scrollableLegend,
-    zoomedValueYAxis
+    scrollableLegend
   } from '../lib/charts';
   import { dollarsToCents, formatMoney, todayISO, trimInput } from '../lib/format';
   import {
@@ -192,30 +192,6 @@
     Object.values(data?.allocation_targets ?? {}).some((v) => v > 0)
   );
 
-  let historyOption = $derived.by((): EChartsCoreOption => {
-    const pts = data?.portfolio_history ?? [];
-    const ct = chartTheme();
-    const vals = pts.map((p) => p.balance_cents / 100);
-    return {
-      backgroundColor: 'transparent',
-      tooltip: dollarTooltip(ct, 'axis'),
-      grid: { top: 18, right: 12, bottom: 28, left: 8, containLabel: true },
-      xAxis: dateXAxis(ct, pts.map((p) => p.date)),
-      yAxis: zoomedValueYAxis(ct, vals),
-      series: [
-        {
-          name: 'Investment Balance',
-          type: 'line',
-          smooth: true,
-          showSymbol: false,
-          areaStyle: { opacity: 0.2 },
-          itemStyle: { color: '#10b981' },
-          data: vals
-        }
-      ]
-    };
-  });
-
   let showAddHolding = $state(false);
   let hAccID = $state('');
   let hTicker = $state('');
@@ -225,6 +201,47 @@
   let hShares = $state('10');
   let hValue = $state('1000.00');
   let hCost = $state('');
+  let hPriceMicros = $state<number | null>(null);
+  let hLookupBusy = $state(false);
+  let hLookupInfo = $state<{ price: number; changePct?: number; date: string } | null>(null);
+  let hLookupError = $state('');
+
+  async function handleLookupTicker() {
+    const sym = hTicker.trim().toUpperCase();
+    if (!sym) {
+      hLookupError = 'Enter a ticker symbol first.';
+      return;
+    }
+    hLookupBusy = true;
+    hLookupError = '';
+    try {
+      const q = await api.lookupQuote(sym);
+      hTicker = q.symbol;
+      hName = q.name;
+      if (q.security_type) hSecType = q.security_type;
+      if (q.asset_class && q.asset_class !== 'unclassified') hAssetClass = q.asset_class;
+      hPriceMicros = q.price_micros;
+      const unitPrice = q.price_micros / 1_000_000;
+      const sh = parseFloat(hShares || '0');
+      if (Number.isFinite(sh) && sh > 0) {
+        hValue = (sh * unitPrice).toFixed(2);
+      }
+      hLookupInfo = { price: unitPrice, changePct: q.day_change_pct, date: q.price_date };
+    } catch (err) {
+      hLookupInfo = null;
+      hLookupError = err instanceof Error ? err.message : 'Ticker lookup failed';
+    } finally {
+      hLookupBusy = false;
+    }
+  }
+
+  function handleSharesInput() {
+    if (hPriceMicros == null || hPriceMicros <= 0) return;
+    const sh = parseFloat(hShares || '0');
+    if (Number.isFinite(sh) && sh >= 0) {
+      hValue = ((sh * hPriceMicros) / 1_000_000).toFixed(2);
+    }
+  }
 
   let showAddTxn = $state(false);
   let tAccID = $state('');
@@ -423,6 +440,7 @@
         security_type: hSecType,
         asset_class: hAssetClass,
         quantity_micros: qtyMicros,
+        price_micros: hPriceMicros ?? 0,
         market_value_cents: dollarsToCents(hValue),
         cost_basis_cents: parsedCB.cents
       });
@@ -430,6 +448,9 @@
       hTicker = '';
       hName = '';
       hCost = '';
+      hPriceMicros = null;
+      hLookupInfo = null;
+      hLookupError = '';
       await load();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to save holding';
@@ -646,25 +667,14 @@
         </div>
       </div>
 
-      <!-- Portfolio Value Trend with Range Selector -->
-      {#if (data.portfolio_history?.length ?? 0) > 1}
-        <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold text-white">Portfolio Value Trend ({historyRange})</h3>
-            <SegmentedControl
-              options={[
-                { value: '3M', label: '3M' },
-                { value: '6M', label: '6M' },
-                { value: '1Y', label: '1Y' },
-                { value: 'ALL', label: 'ALL' }
-              ]}
-              value={historyRange}
-              onChange={changeHistoryRange}
-            />
-          </div>
-          <EChart option={historyOption} height="240px" />
-        </div>
-      {/if}
+      <!-- Portfolio Performance vs. Benchmark & Value Trend -->
+      <PortfolioBenchmarkCard
+        portfolioHistory={data.portfolio_history ?? []}
+        {historyRange}
+        onChangeHistoryRange={changeHistoryRange}
+        onQuotesRefreshed={() => void load()}
+        onSelectHolding={(opts) => (selectedHolding = opts)}
+      />
 
       <!-- Target Allocation & Rebalancing Drift -->
       <div id="target-allocation-section" class="min-w-0 scroll-mt-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
@@ -1191,16 +1201,54 @@
             {/each}
           </select>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label for="h-tick" class="mb-1 block text-xs text-slate-300">Ticker</label>
-            <input id="h-tick" bind:value={hTicker} placeholder="VTI" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm uppercase text-white" />
+            <div class="flex gap-1.5">
+              <input
+                id="h-tick"
+                bind:value={hTicker}
+                oninput={() => {
+                  hPriceMicros = null;
+                  hLookupInfo = null;
+                  hLookupError = '';
+                }}
+                placeholder="VTI"
+                class="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm uppercase text-white"
+              />
+              <button
+                type="button"
+                disabled={hLookupBusy}
+                onclick={() => void handleLookupTicker()}
+                class="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-medium text-emerald-300 hover:bg-slate-800 disabled:opacity-60"
+              >
+                {hLookupBusy ? '...' : 'Lookup'}
+              </button>
+            </div>
           </div>
-          <div class="col-span-2">
+          <div class="sm:col-span-2">
             <label for="h-name" class="mb-1 block text-xs text-slate-300">Security Name</label>
             <input id="h-name" required bind:value={hName} placeholder="Vanguard Total Stock Market" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
         </div>
+        {#if hLookupInfo}
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200 tabular-nums">
+            <span>
+              Quote: <strong>${hLookupInfo.price.toFixed(2)}</strong>
+              {#if hLookupInfo.changePct != null}
+                <span class={hLookupInfo.changePct >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                  ({hLookupInfo.changePct >= 0 ? '+' : ''}{hLookupInfo.changePct.toFixed(2)}%)
+                </span>
+              {/if}
+            </span>
+            <span class="text-emerald-300/80">as of {hLookupInfo.date}</span>
+          </div>
+        {/if}
+        {#if hLookupError}
+          <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-300">
+            {hLookupError}
+          </div>
+        {/if}
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="min-w-0">
             <label for="h-class" class="mb-1 block text-xs text-slate-300">Asset Class</label>
@@ -1227,7 +1275,7 @@
         <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
           <div class="min-w-0">
             <label for="h-sh" class="mb-1 block text-xs text-slate-300">Shares</label>
-            <input id="h-sh" required bind:value={hShares} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <input id="h-sh" required bind:value={hShares} oninput={handleSharesInput} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
           <div class="min-w-0">
             <label for="h-mv" class="mb-1 block text-xs text-slate-300">Market Value ($)</label>

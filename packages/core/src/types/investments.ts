@@ -362,6 +362,86 @@ export interface HoldingDetail {
   snapshots: HoldingSnapshotPoint[];
   activity: InvestmentTransactionView[];
   period_summary: InvestmentActivitySummary;
+  price_history?: MarketPricePoint[];
+}
+
+export interface MarketPricePoint {
+  symbol: string;
+  date: string;
+  close_micros: number;
+  adj_close_micros?: number | null;
+  currency: string;
+  source: string;
+  fetched_at: string;
+}
+
+export interface QuoteLookupResult {
+  symbol: string;
+  name: string;
+  security_type: string;
+  asset_class: string;
+  currency: string;
+  price_micros: number;
+  previous_close_micros?: number;
+  day_change_pct?: number;
+  price_date: string;
+  source: string;
+}
+
+export interface QuoteRefreshResult {
+  enabled: boolean;
+  refreshed_symbols: number;
+  updated_holdings: number;
+  updated_accounts: number;
+  failed_symbols?: string[];
+  fetched_at: string;
+  skipped_cooldown?: boolean;
+}
+
+export interface BenchmarkOption {
+  symbol: string;
+  label: string;
+}
+
+export interface BenchmarkSeriesPoint {
+  date: string;
+  portfolio_return_pct: number;
+  benchmark_return_pct: number;
+  portfolio_growth_10k: number;
+  benchmark_growth_10k: number;
+}
+
+export interface BenchmarkHoldingMover {
+  ticker: string;
+  security_name: string;
+  weight_pct: number;
+  period_return_pct: number;
+  price_date: string;
+}
+
+export interface PortfolioBenchmarkResponse {
+  benchmark_symbol: string;
+  benchmark_label: string;
+  range: string;
+  start_date: string;
+  end_date: string;
+  has_data: boolean;
+  portfolio_return_pct: number;
+  benchmark_return_pct: number;
+  alpha_pct: number;
+  portfolio_max_drawdown_pct: number;
+  benchmark_max_drawdown_pct: number;
+  portfolio_volatility_pct: number;
+  benchmark_volatility_pct: number;
+  priced_coverage_pct: number;
+  priced_holding_count: number;
+  unpriced_holding_count: number;
+  last_fetched_at?: string;
+  stale: boolean;
+  warning?: string;
+  available_benchmarks: BenchmarkOption[];
+  series: BenchmarkSeriesPoint[];
+  holdings_performance: BenchmarkHoldingMover[];
 }
 
 export interface InvestmentActivityResponse {

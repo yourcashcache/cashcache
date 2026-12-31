@@ -20,6 +20,7 @@ import {
   Fingerprint,
   LogOut,
   Moon,
+  RefreshCw,
   Server,
   Smartphone,
   Sun,
@@ -38,6 +39,7 @@ import {
 import type {
   DeviceTokenInfo,
   HoldingView,
+  PortfolioBenchmarkResponse,
   PortfolioSummary,
   ProjectionSummary,
 } from '@cashcache/core';
@@ -79,6 +81,8 @@ export default function MoreScreen() {
   } = useAuth();
 
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [benchmark, setBenchmark] = useState<PortfolioBenchmarkResponse | null>(null);
+  const [refreshingQuotes, setRefreshingQuotes] = useState(false);
   const [projection, setProjection] = useState<ProjectionSummary | null>(null);
   const [devices, setDevices] = useState<DeviceTokenInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,12 +104,14 @@ export default function MoreScreen() {
         setLoading(true);
       }
       try {
-        const [portRes, projRes, devRes] = await Promise.all([
+        const [portRes, benchRes, projRes, devRes] = await Promise.all([
           api.getPortfolio('6M').catch(() => null),
+          api.getPortfolioBenchmark({ benchmark: '^GSPC', range: '1Y' }).catch(() => null),
           api.projections(90).catch(() => null),
           api.listDevices().catch(() => ({ devices: [] })),
         ]);
         setPortfolio(portRes);
+        setBenchmark(benchRes);
         setProjection(projRes);
         setDevices(devRes.devices ?? []);
       } finally {
@@ -119,6 +125,29 @@ export default function MoreScreen() {
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  const handleRefreshQuotes = async () => {
+    setRefreshingQuotes(true);
+    try {
+      const res = await api.refreshMarketQuotes();
+      await load(true);
+      if (res.skipped_cooldown) {
+        Alert.alert('Quotes Up to Date', 'Quotes were refreshed recently. Try again in a minute.');
+      } else if (res.refreshed_symbols > 0) {
+        Alert.alert(
+          'Quotes Refreshed',
+          `Refreshed ${res.refreshed_symbols} symbol${res.refreshed_symbols === 1 ? '' : 's'} (${res.updated_holdings} manual holding${res.updated_holdings === 1 ? '' : 's'} updated).`
+        );
+      }
+    } catch (e) {
+      Alert.alert(
+        'Refresh Failed',
+        e instanceof Error ? e.message : 'Unable to refresh market quotes.'
+      );
+    } finally {
+      setRefreshingQuotes(false);
+    }
+  };
 
   const openCostBasisModal = (holding: HoldingView) => {
     setCbHolding(holding);
@@ -257,12 +286,62 @@ export default function MoreScreen() {
           { backgroundColor: colors.surface, borderColor: colors.border },
         ]}
       >
-        <View style={styles.sectionHeader}>
-          <TrendingUp size={18} color={colors.primaryBright} />
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            Investments & Holdings
-          </Text>
+        <View style={[styles.sectionHeader, { justifyContent: 'space-between' }]}>
+          <View style={styles.sectionHeader}>
+            <TrendingUp size={18} color={colors.primaryBright} />
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Investments & Holdings
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => void handleRefreshQuotes()}
+            disabled={refreshingQuotes}
+            style={[
+              styles.quoteBtn,
+              {
+                borderColor: colors.border,
+                backgroundColor: colors.surfaceAlt,
+                opacity: refreshingQuotes ? 0.6 : 1,
+              },
+            ]}
+          >
+            <RefreshCw size={12} color={colors.primaryBright} />
+            <Text style={[styles.micro, { color: colors.text }]}>
+              {refreshingQuotes ? 'Refreshing...' : 'Refresh Quotes'}
+            </Text>
+          </Pressable>
         </View>
+        {benchmark?.has_data ? (
+          <View
+            style={[
+              styles.benchPill,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.borderSubtle },
+            ]}
+          >
+            <Text style={[styles.micro, { color: colors.textMuted }]}>
+              1Y vs S&amp;P 500
+            </Text>
+            <Text
+              style={[
+                styles.micro,
+                {
+                  color:
+                    benchmark.portfolio_return_pct >= 0
+                      ? colors.primaryBright
+                      : colors.danger,
+                  fontWeight: '700',
+                },
+              ]}
+            >
+              {benchmark.portfolio_return_pct >= 0 ? '+' : ''}
+              {benchmark.portfolio_return_pct.toFixed(1)}%
+            </Text>
+            <Text style={[styles.micro, { color: colors.textSubtle }]}>
+              (Alpha {benchmark.alpha_pct >= 0 ? '+' : ''}
+              {benchmark.alpha_pct.toFixed(1)}%)
+            </Text>
+          </View>
+        ) : null}
         {loading && !portfolio ? (
           <ActivityIndicator color={colors.primaryBright} style={{ marginVertical: 12 }} />
         ) : portfolio ? (
@@ -885,4 +964,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   saveBtnText: { ...typography.captionBold, color: '#FFFFFF' },
+  quoteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  benchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+    marginTop: spacing.xs,
+  },
 });

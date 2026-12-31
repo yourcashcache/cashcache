@@ -14,6 +14,7 @@ import (
 
 	"cashcache/internal/auth"
 	"cashcache/internal/domain"
+	"cashcache/internal/marketdata"
 	"cashcache/internal/networth"
 	"cashcache/internal/providers"
 	"cashcache/internal/store"
@@ -710,7 +711,83 @@ func (s *Server) handleGetHoldingDetail(w http.ResponseWriter, r *http.Request) 
 		detail.WashSaleClearDate = ws.ClearDate
 	}
 
+	if ticker != "" {
+		if px, err := s.store.ListMarketPrices(ctx, ticker, startDate); err == nil && len(px) > 0 {
+			detail.PriceHistory = px
+		}
+	}
+
 	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) handleLookupQuote(w http.ResponseWriter, r *http.Request) {
+	ip := clientIPFromRequest(r)
+	if !s.quoteLookupLimiter.Allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many quote lookups; try again shortly")
+		return
+	}
+	sym := strings.TrimSpace(r.URL.Query().Get("symbol"))
+	if sym == "" {
+		writeError(w, http.StatusBadRequest, "symbol query parameter is required")
+		return
+	}
+	if _, ok := marketdata.NormalizeSymbol(sym); !ok {
+		writeError(w, http.StatusBadRequest, "invalid ticker symbol")
+		return
+	}
+	q, err := s.marketData.LookupQuote(r.Context(), sym)
+	if err != nil {
+		if errors.Is(err, marketdata.ErrSymbolNotFound) {
+			writeError(w, http.StatusNotFound, "ticker symbol not found")
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, q)
+}
+
+func (s *Server) handleRefreshQuotes(w http.ResponseWriter, r *http.Request) {
+	res, err := s.marketData.RefreshPortfolioAndBenchmarks(r.Context(), true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed refreshing market quotes")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGetPortfolioBenchmark(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	benchSym := strings.TrimSpace(q.Get("benchmark"))
+	rng := strings.TrimSpace(q.Get("range"))
+
+	accounts, err := s.store.ListAccounts(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load accounts")
+		return
+	}
+	invAccByID := make(map[string]domain.Account)
+	for _, a := range accounts {
+		if a.Type == "investment" {
+			invAccByID[a.ID] = a
+		}
+	}
+
+	holdings, err := s.store.ListLatestHoldings(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load holdings")
+		return
+	}
+	overrides := s.loadCostBasisOverrides(ctx)
+	enrichHoldings(holdings, overrides, nil, invAccByID)
+
+	res, err := s.marketData.ComputeBenchmark(ctx, holdings, benchSym, rng)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed computing benchmark comparison")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func pluralS(n int) string {
@@ -817,6 +894,9 @@ func (s *Server) handleCreateHolding(w http.ResponseWriter, r *http.Request) {
 	if req.CostBasisCents != nil && *req.CostBasisCents < 0 {
 		writeError(w, http.StatusBadRequest, "cost_basis_cents cannot be negative")
 		return
+	}
+	if req.MarketValueCents == 0 && req.PriceMicros > 0 && req.QuantityMicros > 0 {
+		req.MarketValueCents = int64(math.Round((float64(req.QuantityMicros) * float64(req.PriceMicros)) / 1e10))
 	}
 
 	h, err := s.store.CreateManualHolding(r.Context(), domain.HoldingView{

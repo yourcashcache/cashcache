@@ -360,6 +360,86 @@ type HoldingDetail struct {
 	Snapshots             []HoldingSnapshotPoint      `json:"snapshots"`
 	Activity              []InvestmentTransactionView `json:"activity"`
 	PeriodSummary         InvestmentActivitySummary   `json:"period_summary"`
+	PriceHistory          []MarketPricePoint          `json:"price_history,omitempty"`
+}
+
+type MarketPricePoint struct {
+	Symbol         string `json:"symbol"`
+	Date           string `json:"date"`
+	CloseMicros    int64  `json:"close_micros"`
+	AdjCloseMicros *int64 `json:"adj_close_micros,omitempty"`
+	Currency       string `json:"currency"`
+	Source         string `json:"source"`
+	FetchedAt      string `json:"fetched_at"`
+}
+
+type QuoteLookupResult struct {
+	Symbol              string  `json:"symbol"`
+	Name                string  `json:"name"`
+	SecurityType        string  `json:"security_type"`
+	AssetClass          string  `json:"asset_class"`
+	Currency            string  `json:"currency"`
+	PriceMicros         int64   `json:"price_micros"`
+	PreviousCloseMicros int64   `json:"previous_close_micros,omitempty"`
+	DayChangePct        float64 `json:"day_change_pct,omitempty"`
+	PriceDate           string  `json:"price_date"`
+	Source              string  `json:"source"`
+}
+
+type QuoteRefreshResult struct {
+	Enabled          bool     `json:"enabled"`
+	RefreshedSymbols int      `json:"refreshed_symbols"`
+	UpdatedHoldings  int      `json:"updated_holdings"`
+	UpdatedAccounts  int      `json:"updated_accounts"`
+	FailedSymbols    []string `json:"failed_symbols,omitempty"`
+	FetchedAt        string   `json:"fetched_at"`
+	SkippedCooldown  bool     `json:"skipped_cooldown,omitempty"`
+}
+
+type BenchmarkOption struct {
+	Symbol string `json:"symbol"`
+	Label  string `json:"label"`
+}
+
+type BenchmarkSeriesPoint struct {
+	Date               string  `json:"date"`
+	PortfolioReturnPct float64 `json:"portfolio_return_pct"`
+	BenchmarkReturnPct float64 `json:"benchmark_return_pct"`
+	PortfolioGrowth10k float64 `json:"portfolio_growth_10k"`
+	BenchmarkGrowth10k float64 `json:"benchmark_growth_10k"`
+}
+
+type BenchmarkHoldingMover struct {
+	Ticker          string  `json:"ticker"`
+	SecurityName    string  `json:"security_name"`
+	WeightPct       float64 `json:"weight_pct"`
+	PeriodReturnPct float64 `json:"period_return_pct"`
+	PriceDate       string  `json:"price_date"`
+}
+
+type PortfolioBenchmarkResponse struct {
+	BenchmarkSymbol         string                  `json:"benchmark_symbol"`
+	BenchmarkLabel          string                  `json:"benchmark_label"`
+	Range                   string                  `json:"range"`
+	StartDate               string                  `json:"start_date"`
+	EndDate                 string                  `json:"end_date"`
+	HasData                 bool                    `json:"has_data"`
+	PortfolioReturnPct      float64                 `json:"portfolio_return_pct"`
+	BenchmarkReturnPct      float64                 `json:"benchmark_return_pct"`
+	AlphaPct                float64                 `json:"alpha_pct"`
+	PortfolioMaxDrawdownPct float64                 `json:"portfolio_max_drawdown_pct"`
+	BenchmarkMaxDrawdownPct float64                 `json:"benchmark_max_drawdown_pct"`
+	PortfolioVolatilityPct  float64                 `json:"portfolio_volatility_pct"`
+	BenchmarkVolatilityPct  float64                 `json:"benchmark_volatility_pct"`
+	PricedCoveragePct       float64                 `json:"priced_coverage_pct"`
+	PricedHoldingCount      int                     `json:"priced_holding_count"`
+	UnpricedHoldingCount    int                     `json:"unpriced_holding_count"`
+	LastFetchedAt           string                  `json:"last_fetched_at,omitempty"`
+	Stale                   bool                    `json:"stale"`
+	Warning                 string                  `json:"warning,omitempty"`
+	AvailableBenchmarks     []BenchmarkOption       `json:"available_benchmarks"`
+	Series                  []BenchmarkSeriesPoint  `json:"series"`
+	HoldingsPerformance     []BenchmarkHoldingMover `json:"holdings_performance"`
 }
 
 type PortfolioSummary struct {

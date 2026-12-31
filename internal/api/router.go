@@ -18,6 +18,7 @@ import (
 	"cashcache/internal/auth"
 	"cashcache/internal/crypto"
 	"cashcache/internal/icons"
+	"cashcache/internal/marketdata"
 	"cashcache/internal/mortgage"
 	"cashcache/internal/providers/rentcast"
 	"cashcache/internal/push"
@@ -38,6 +39,7 @@ type ServerOptions struct {
 	Push               *push.Service
 	Icons              *icons.Service
 	Mortgage           *mortgage.Service
+	MarketData         *marketdata.Service
 }
 
 type cachedPlaidJWK struct {
@@ -55,6 +57,7 @@ type Server struct {
 	push               *push.Service
 	icons              *icons.Service
 	mortgage           *mortgage.Service
+	marketData         *marketdata.Service
 	cipher             *crypto.Cipher
 	dataDir            string
 	cookieSecure       bool
@@ -72,6 +75,7 @@ type Server struct {
 	totpLimiter         *rateLimiter
 	authActionLimiter   *rateLimiter
 	passkeyBeginLimiter *rateLimiter
+	quoteLookupLimiter  *rateLimiter
 
 	backupMu      sync.Mutex
 	lastBackupAt  time.Time
@@ -107,6 +111,7 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 		totpLimiter:         newRateLimiter(10, 5*time.Minute, 2048),
 		authActionLimiter:   newRateLimiter(15, 5*time.Minute, 2048),
 		passkeyBeginLimiter: newRateLimiter(30, time.Minute, 4096),
+		quoteLookupLimiter:  newRateLimiter(30, time.Minute, 4096),
 	}
 	if len(opts) > 0 {
 		s.cipher = opts[0].Cipher
@@ -118,11 +123,15 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 		s.push = opts[0].Push
 		s.icons = opts[0].Icons
 		s.mortgage = opts[0].Mortgage
+		s.marketData = opts[0].MarketData
 	} else if authSvc != nil {
 		s.cookieSecure = authSvc.CookieSecure()
 	}
 	if s.mortgage == nil {
 		s.mortgage = mortgage.NewService(st, logger)
+	}
+	if s.marketData == nil {
+		s.marketData = marketdata.NewService(st, logger, true)
 	}
 	if s.auth != nil {
 		s.auth.SetLockPrefsLoader(s.loadAppLockPrefs)
@@ -344,6 +353,9 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Get("/investments/portfolio", s.handleGetPortfolio)
 				priv.Get("/investments/holding-detail", s.handleGetHoldingDetail)
 				priv.Get("/investments/activity", s.handleGetInvestmentActivity)
+				priv.Get("/investments/quotes/lookup", s.handleLookupQuote)
+				priv.Post("/investments/quotes/refresh", s.handleRefreshQuotes)
+				priv.Get("/investments/benchmark", s.handleGetPortfolioBenchmark)
 				priv.Put("/investments/targets", s.handleSetAllocationTargets)
 				priv.Put("/investments/cost-basis", s.handleSetCostBasisOverride)
 				priv.Put("/investments/expense-ratio", s.handleSetExpenseRatioOverride)

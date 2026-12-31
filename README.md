@@ -14,7 +14,7 @@ A self-hosted personal finance Progressive Web App (PWA) shipped as a single sta
 - **Budgets, Ledger & Rules:** Category groups with monthly targets and deterministic Mint/Monarch-style rollovers, split transactions, tags, auto-categorization rules (with dry-run preview and retroactive apply), and an infinite-scroll transaction ledger.
 - **Recurring & Cash-Flow Projections:** Flexible recurring schedules (`daily`, `weekly`, `biweekly`, `semimonthly`, `monthly`, `quarterly`, `yearly`) with auto-post or projected-only modes, plus 90-day projected balance curves and low-water mark warnings.
 - **Net Worth, Real Estate & Mortgages:** Daily balance snapshots, partial ownership percentages, optional **RentCast** property valuation refreshes, linked mortgage equity tracking, and a mortgage rate/refinance evaluator.
-- **Investments & Tax Analytics:** Holdings snapshots, manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
+- **Investments & Tax Analytics:** Holdings snapshots, automated daily stock/ETF market quotes with ticker lookup, portfolio vs. benchmark comparison (S&P 500, VTI, QQQ, VT, BND), manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
 - **Long-Term Retirement Planner:** Monte Carlo simulator with optional logarithmic scale, partner & children expense modeling, Social Security estimator, healthcare bridge, glide path, and tax-advantage guidance.
 - **Reports & Completeness:** Cash flow, Sankey diagram, top merchants, category trends, financial health, net worth trends, and an actionable missing-info profile checker.
 - **Privacy & Mobile PWA:** Installable mobile/desktop PWA, Web Push alerts (large transactions, upcoming bills, low balances) with quiet hours and per-device lock-screen privacy mode, WebAuthn Passkeys (Face ID / Touch ID) sign-in, per-device App Lock with background privacy shield, one-click balance privacy mask, and light/dark themes.
@@ -62,6 +62,8 @@ All runtime configuration is supplied via environment variables parsed in [`inte
 | `WEBAUTHN_RP_ID` | Derived from request host | Recommended in production to pin WebAuthn relying-party ID (e.g., `cashcache.example.com`). |
 | `WEBAUTHN_ALLOWED_ORIGINS` | Derived from request host | Comma-separated allowed WebAuthn origins (e.g., `https://cashcache.example.com`). |
 | `SYNC_INTERVAL_HOURS` | `12` | Scheduled provider sync interval in hours (`0` disables scheduled sync). |
+| `MARKET_DATA_ENABLED` | `true` | Enables automated daily stock/ETF quotes and benchmark comparisons via Yahoo Finance chart API. |
+| `MARKET_DATA_INTERVAL_HOURS` | `6` | Scheduled market quote refresh interval in hours (`0` disables scheduled refreshes). |
 | `BACKUP_RETENTION_DAYS` | `14` | Daily SQLite `VACUUM INTO` backup retention in days (`0` disables scheduled backups). |
 | `PLAID_CLIENT_ID` | *(unset)* | Optional Plaid API client ID. |
 | `PLAID_SECRET` | *(unset)* | Optional Plaid API secret. |
@@ -141,10 +143,11 @@ make test
 
 If you run `go test ./...` before building the frontend, build `web/dist` once first so `//go:embed all:dist` in [`web/embed.go`](web/embed.go) has files to embed.
 
-## Architecture & Security
+## Architecture, Security & Roadmap
 
 - Architecture overview: [`docs/DESIGN.md`](docs/DESIGN.md)
 - Security architecture, production hardening, and vulnerability reporting: [`SECURITY.md`](SECURITY.md)
+- Upcoming priorities (multi-currency, non-US bank sync, multi-user households): [`ROADMAP.md`](ROADMAP.md)
 
 ## License
 

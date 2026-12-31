@@ -3930,6 +3930,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/investments/quotes/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a live daily market quote and inferred security metadata by ticker */
+        get: {
+            parameters: {
+                query: {
+                    symbol: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Quote lookup result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuoteLookupResult"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                502: components["responses"]["ErrorResponse"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/investments/quotes/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh daily market quotes for portfolio tickers and update manual holdings */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Refresh summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuoteRefreshResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/investments/benchmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare trailing portfolio return against a market benchmark */
+        get: {
+            parameters: {
+                query?: {
+                    benchmark?: string;
+                    range?: "1M" | "3M" | "6M" | "YTD" | "1Y";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Portfolio vs benchmark series and risk metrics */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PortfolioBenchmarkResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/investments/targets": {
         parameters: {
             query?: never;
@@ -5895,6 +6012,87 @@ export interface components {
             snapshots: Record<string, never>[];
             activity: components["schemas"]["InvestmentTransactionView"][];
             period_summary: components["schemas"]["InvestmentActivitySummary"];
+            price_history?: components["schemas"]["MarketPricePoint"][];
+        };
+        MarketPricePoint: {
+            symbol: string;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            close_micros: number;
+            /** Format: int64 */
+            adj_close_micros?: number | null;
+            currency: string;
+            source: string;
+            fetched_at: string;
+        };
+        QuoteLookupResult: {
+            symbol: string;
+            name: string;
+            security_type: string;
+            asset_class: string;
+            currency: string;
+            /** Format: int64 */
+            price_micros: number;
+            /** Format: int64 */
+            previous_close_micros?: number;
+            day_change_pct?: number;
+            /** Format: date */
+            price_date: string;
+            source: string;
+        };
+        QuoteRefreshResult: {
+            enabled: boolean;
+            refreshed_symbols: number;
+            updated_holdings: number;
+            updated_accounts: number;
+            failed_symbols?: string[];
+            fetched_at: string;
+            skipped_cooldown?: boolean;
+        };
+        BenchmarkOption: {
+            symbol: string;
+            label: string;
+        };
+        BenchmarkSeriesPoint: {
+            /** Format: date */
+            date: string;
+            portfolio_return_pct: number;
+            benchmark_return_pct: number;
+            portfolio_growth_10k: number;
+            benchmark_growth_10k: number;
+        };
+        BenchmarkHoldingMover: {
+            ticker: string;
+            security_name: string;
+            weight_pct: number;
+            period_return_pct: number;
+            /** Format: date */
+            price_date: string;
+        };
+        PortfolioBenchmarkResponse: {
+            benchmark_symbol: string;
+            benchmark_label: string;
+            range: string;
+            start_date: string;
+            end_date: string;
+            has_data: boolean;
+            portfolio_return_pct: number;
+            benchmark_return_pct: number;
+            alpha_pct: number;
+            portfolio_max_drawdown_pct: number;
+            benchmark_max_drawdown_pct: number;
+            portfolio_volatility_pct: number;
+            benchmark_volatility_pct: number;
+            priced_coverage_pct: number;
+            priced_holding_count: number;
+            unpriced_holding_count: number;
+            last_fetched_at?: string;
+            stale: boolean;
+            warning?: string;
+            available_benchmarks: components["schemas"]["BenchmarkOption"][];
+            series: components["schemas"]["BenchmarkSeriesPoint"][];
+            holdings_performance: components["schemas"]["BenchmarkHoldingMover"][];
         };
         PortfolioSummary: {
             /** Format: int64 */

@@ -21,6 +21,7 @@ import (
 	"cashcache/internal/crypto"
 	"cashcache/internal/domain"
 	"cashcache/internal/icons"
+	"cashcache/internal/marketdata"
 	"cashcache/internal/mortgage"
 	"cashcache/internal/providers/plaid"
 	"cashcache/internal/providers/rentcast"
@@ -300,6 +301,44 @@ func main() {
 			}
 		}()
 	}
+	marketSvc := marketdata.NewService(st, logger, cfg.MarketDataEnabled)
+	if cfg.MarketDataEnabled && cfg.MarketDataIntervalHours > 0 {
+		go func() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+			}
+			if res, err := marketSvc.RefreshPortfolioAndBenchmarks(ctx, false); err != nil {
+				logger.Warn("startup market quote refresh failed", "error", err)
+			} else if res.RefreshedSymbols > 0 {
+				logger.Info("refreshed market quotes",
+					"symbols", res.RefreshedSymbols,
+					"updated_holdings", res.UpdatedHoldings,
+					"updated_accounts", res.UpdatedAccounts,
+				)
+			}
+			ticker := time.NewTicker(time.Duration(cfg.MarketDataIntervalHours) * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if res, err := marketSvc.RefreshPortfolioAndBenchmarks(ctx, false); err != nil {
+						logger.Warn("scheduled market quote refresh failed", "error", err)
+					} else if res.RefreshedSymbols > 0 {
+						logger.Info("scheduled market quotes refreshed",
+							"symbols", res.RefreshedSymbols,
+							"updated_holdings", res.UpdatedHoldings,
+							"updated_accounts", res.UpdatedAccounts,
+						)
+					}
+				}
+			}
+		}()
+	}
+
 	apiSrv := api.NewServer(st, authSvc, syncSvc, logger, distFS, api.ServerOptions{
 		Cipher:             cipher,
 		DataDir:            cfg.DataDir,
@@ -310,6 +349,7 @@ func main() {
 		Push:               pushSvc,
 		Icons:              iconSvc,
 		Mortgage:           mortgage.NewService(st, logger),
+		MarketData:         marketSvc,
 	})
 
 	httpSrv := &http.Server{

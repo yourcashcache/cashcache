@@ -30,10 +30,13 @@ import type {
   PasskeyPubKeyCredParam,
   PasskeyStatusResponse,
   PasskeyUserVerification,
+  PortfolioBenchmarkResponse,
   PortfolioSummary,
   ProjectionSummary,
   ProviderConnection,
   PushSubscriptionInfo,
+  QuoteLookupResult,
+  QuoteRefreshResult,
   RecurringRule,
   RecurringSuggestion,
   ReportsAnalytics,
@@ -641,6 +644,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     getPortfolio: (range = '6M') =>
       request<PortfolioSummary>(`/investments/portfolio?range=${encodeURIComponent(range)}`),
+    lookupQuote: (symbol: string) =>
+      request<QuoteLookupResult>(`/investments/quotes/lookup?symbol=${encodeURIComponent(symbol)}`),
+    refreshMarketQuotes: () =>
+      request<QuoteRefreshResult>('/investments/quotes/refresh', {
+        method: 'POST'
+      }),
+    getPortfolioBenchmark: (params: { benchmark?: string; range?: string } = {}) => {
+      const qs = new URLSearchParams();
+      if (params.benchmark) qs.set('benchmark', params.benchmark);
+      if (params.range) qs.set('range', params.range);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<PortfolioBenchmarkResponse>(`/investments/benchmark${suffix}`);
+    },
     getHoldingDetail: (params: {
       security_id?: string;
       ticker?: string;

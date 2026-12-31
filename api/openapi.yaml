@@ -2357,6 +2357,62 @@ paths:
                   start_date: { type: string }
                   end_date: { type: string }
 
+  /api/v1/investments/quotes/lookup:
+    get:
+      tags: [Investments]
+      summary: Look up a live daily market quote and inferred security metadata by ticker
+      parameters:
+        - name: symbol
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Quote lookup result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteLookupResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/investments/quotes/refresh:
+    post:
+      tags: [Investments]
+      summary: Refresh daily market quotes for portfolio tickers and update manual holdings
+      responses:
+        "200":
+          description: Refresh summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteRefreshResult"
+
+  /api/v1/investments/benchmark:
+    get:
+      tags: [Investments]
+      summary: Compare trailing portfolio return against a market benchmark
+      parameters:
+        - name: benchmark
+          in: query
+          schema: { type: string, default: "^GSPC" }
+        - name: range
+          in: query
+          schema: { type: string, enum: [1M, 3M, 6M, YTD, 1Y], default: 1Y }
+      responses:
+        "200":
+          description: Portfolio vs benchmark series and risk metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioBenchmarkResponse"
+
   /api/v1/investments/targets:
     put:
       tags: [Investments]
@@ -4160,6 +4216,130 @@ components:
           type: array
           items: { $ref: "#/components/schemas/InvestmentTransactionView" }
         period_summary: { $ref: "#/components/schemas/InvestmentActivitySummary" }
+        price_history:
+          type: array
+          items: { $ref: "#/components/schemas/MarketPricePoint" }
+
+    MarketPricePoint:
+      type: object
+      required: [symbol, date, close_micros, currency, source, fetched_at]
+      properties:
+        symbol: { type: string }
+        date: { type: string, format: date }
+        close_micros: { type: integer, format: int64 }
+        adj_close_micros: { type: [integer, "null"], format: int64 }
+        currency: { type: string }
+        source: { type: string }
+        fetched_at: { type: string }
+
+    QuoteLookupResult:
+      type: object
+      required: [symbol, name, security_type, asset_class, currency, price_micros, price_date, source]
+      properties:
+        symbol: { type: string }
+        name: { type: string }
+        security_type: { type: string }
+        asset_class: { type: string }
+        currency: { type: string }
+        price_micros: { type: integer, format: int64 }
+        previous_close_micros: { type: integer, format: int64 }
+        day_change_pct: { type: number }
+        price_date: { type: string, format: date }
+        source: { type: string }
+
+    QuoteRefreshResult:
+      type: object
+      required: [enabled, refreshed_symbols, updated_holdings, updated_accounts, fetched_at]
+      properties:
+        enabled: { type: boolean }
+        refreshed_symbols: { type: integer }
+        updated_holdings: { type: integer }
+        updated_accounts: { type: integer }
+        failed_symbols:
+          type: array
+          items: { type: string }
+        fetched_at: { type: string }
+        skipped_cooldown: { type: boolean }
+
+    BenchmarkOption:
+      type: object
+      required: [symbol, label]
+      properties:
+        symbol: { type: string }
+        label: { type: string }
+
+    BenchmarkSeriesPoint:
+      type: object
+      required: [date, portfolio_return_pct, benchmark_return_pct, portfolio_growth_10k, benchmark_growth_10k]
+      properties:
+        date: { type: string, format: date }
+        portfolio_return_pct: { type: number }
+        benchmark_return_pct: { type: number }
+        portfolio_growth_10k: { type: number }
+        benchmark_growth_10k: { type: number }
+
+    BenchmarkHoldingMover:
+      type: object
+      required: [ticker, security_name, weight_pct, period_return_pct, price_date]
+      properties:
+        ticker: { type: string }
+        security_name: { type: string }
+        weight_pct: { type: number }
+        period_return_pct: { type: number }
+        price_date: { type: string, format: date }
+
+    PortfolioBenchmarkResponse:
+      type: object
+      required:
+        - benchmark_symbol
+        - benchmark_label
+        - range
+        - start_date
+        - end_date
+        - has_data
+        - portfolio_return_pct
+        - benchmark_return_pct
+        - alpha_pct
+        - portfolio_max_drawdown_pct
+        - benchmark_max_drawdown_pct
+        - portfolio_volatility_pct
+        - benchmark_volatility_pct
+        - priced_coverage_pct
+        - priced_holding_count
+        - unpriced_holding_count
+        - stale
+        - available_benchmarks
+        - series
+        - holdings_performance
+      properties:
+        benchmark_symbol: { type: string }
+        benchmark_label: { type: string }
+        range: { type: string }
+        start_date: { type: string }
+        end_date: { type: string }
+        has_data: { type: boolean }
+        portfolio_return_pct: { type: number }
+        benchmark_return_pct: { type: number }
+        alpha_pct: { type: number }
+        portfolio_max_drawdown_pct: { type: number }
+        benchmark_max_drawdown_pct: { type: number }
+        portfolio_volatility_pct: { type: number }
+        benchmark_volatility_pct: { type: number }
+        priced_coverage_pct: { type: number }
+        priced_holding_count: { type: integer }
+        unpriced_holding_count: { type: integer }
+        last_fetched_at: { type: string }
+        stale: { type: boolean }
+        warning: { type: string }
+        available_benchmarks:
+          type: array
+          items: { $ref: "#/components/schemas/BenchmarkOption" }
+        series:
+          type: array
+          items: { $ref: "#/components/schemas/BenchmarkSeriesPoint" }
+        holdings_performance:
+          type: array
+          items: { $ref: "#/components/schemas/BenchmarkHoldingMover" }
 
     PortfolioSummary:
       type: object

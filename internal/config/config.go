@@ -38,8 +38,10 @@ type Config struct {
 	PlaidWebhookSecret     crypto.RedactedString
 	RentCastAPIKey         crypto.RedactedString
 	VAPIDSubject           string
-	SyncIntervalHours      int
-	BackupRetentionDays    int
+	SyncIntervalHours       int
+	BackupRetentionDays     int
+	MarketDataEnabled       bool
+	MarketDataIntervalHours int
 }
 
 // Load reads environment variables and validates required settings.
@@ -99,6 +101,24 @@ func Load(logger *slog.Logger) (Config, error) {
 		backupRetention = parsed
 	}
 
+	marketDataEnabled := true
+	if raw := strings.TrimSpace(os.Getenv("MARKET_DATA_ENABLED")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid MARKET_DATA_ENABLED %q: %w", raw, err)
+		}
+		marketDataEnabled = parsed
+	}
+
+	marketDataInterval := 6
+	if raw := strings.TrimSpace(os.Getenv("MARKET_DATA_INTERVAL_HOURS")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			return Config{}, fmt.Errorf("invalid MARKET_DATA_INTERVAL_HOURS %q: expected non-negative integer", raw)
+		}
+		marketDataInterval = parsed
+	}
+
 	plaidSecret, err := loadSecretEnvOrFile("PLAID_SECRET", "PLAID_SECRET_FILE", logger)
 	if err != nil {
 		return Config{}, err
@@ -155,8 +175,10 @@ func Load(logger *slog.Logger) (Config, error) {
 		PlaidWebhookSecret:     plaidWebhookSecret,
 		RentCastAPIKey:         rentcastAPIKey,
 		VAPIDSubject:           vapidSubject,
-		SyncIntervalHours:      syncInterval,
-		BackupRetentionDays:    backupRetention,
+		SyncIntervalHours:       syncInterval,
+		BackupRetentionDays:     backupRetention,
+		MarketDataEnabled:       marketDataEnabled,
+		MarketDataIntervalHours: marketDataInterval,
 	}, nil
 }
 

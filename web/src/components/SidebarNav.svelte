@@ -10,9 +10,9 @@
     Plus,
     Search,
     Settings as SettingsIcon,
-    Sun,
-    Wallet
+    Sun
   } from 'lucide-svelte';
+  import BrandLogo from './BrandLogo.svelte';
   import { navGroups } from '../lib/nav';
   import type { User } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -47,7 +47,7 @@
 <aside class="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70 p-3.5 md:flex xl:w-60">
   <div class="mb-4 flex items-center gap-2.5 px-2">
     <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-      <Wallet class="h-5 w-5" />
+      <BrandLogo class="h-5 w-5" />
     </div>
     <div>
       <div class="text-sm font-semibold text-white">CashCache</div>

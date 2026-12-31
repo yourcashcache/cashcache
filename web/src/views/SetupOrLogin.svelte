@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Fingerprint, Lock, Wallet } from 'lucide-svelte';
+  import { Fingerprint, Lock } from 'lucide-svelte';
+  import BrandLogo from '../components/BrandLogo.svelte';
   import { api, ApiError } from '../lib/api';
   import type { User } from '../lib/types';
   import { isWebAuthnSupported, loginWithPasskey } from '../lib/webauthn';
@@ -68,7 +69,7 @@
   <div class="relative w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
     <div class="mb-6 flex items-center gap-3">
       <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-        <Wallet class="h-6 w-6" />
+        <BrandLogo class="h-7 w-7" />
       </div>
       <div>
         <h1 class="text-xl font-semibold tracking-tight text-white">CashCache</h1>

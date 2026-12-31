@@ -7,9 +7,9 @@
     Monitor,
     Moon,
     Sun,
-    Wallet,
     X
   } from 'lucide-svelte';
+  import BrandLogo from './BrandLogo.svelte';
   import { navGroups } from '../lib/nav';
   import type { User } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -69,7 +69,7 @@
       <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3.5">
         <div class="flex items-center gap-2.5">
           <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-            <Wallet class="h-4 w-4" />
+            <BrandLogo class="h-5 w-5" />
           </div>
           <div>
             <div class="text-sm font-semibold text-white">CashCache</div>

@@ -1,3 +1,7 @@
+<p>
+  <img src="web/public/favicon.svg" alt="CashCache logo" width="64" height="64" />
+</p>
+
 # CashCache
 
 A self-hosted personal finance Progressive Web App (PWA) shipped as a single static Go binary with an embedded Svelte 5 frontend, designed to run in a minimal distroless container behind HTTPS.

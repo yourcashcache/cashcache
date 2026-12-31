@@ -11,9 +11,9 @@
     Plus,
     Search,
     Settings as SettingsIcon,
-    Sun,
-    Wallet
+    Sun
   } from 'lucide-svelte';
+  import BrandLogo from './BrandLogo.svelte';
   import { TAB_SHORT_LABELS } from '../lib/nav';
   import type { User } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
@@ -92,7 +92,7 @@
       </button>
     {:else}
       <div class="flex min-h-[36px] min-w-0 items-center gap-1.5 pl-0.5">
-        <Wallet class="h-4 w-4 shrink-0 text-emerald-400" />
+        <BrandLogo class="h-5 w-5 shrink-0" />
         <span class="font-semibold text-white">CashCache</span>
         {#if viewLabel}
           <span class="text-slate-600">·</span>

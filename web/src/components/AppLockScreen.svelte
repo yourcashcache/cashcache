@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Fingerprint, KeyRound, LogOut, Wallet } from 'lucide-svelte';
+  import { Fingerprint, KeyRound, LogOut } from 'lucide-svelte';
+  import BrandLogo from './BrandLogo.svelte';
   import { api } from '../lib/api';
   import type { User } from '../lib/types';
   import { isWebAuthnSupported, unlockWithPasskey } from '../lib/webauthn';
@@ -60,7 +61,7 @@
 
   <div class="relative w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/95 p-7 text-center shadow-2xl">
     <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
-      <Wallet class="h-6 w-6" />
+      <BrandLogo class="h-7 w-7" />
     </div>
 
     <h1 class="text-xl font-semibold tracking-tight text-white">CashCache is Locked</h1>

@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { registerSW } from 'virtual:pwa-register';
-  import { ChevronRight, Wallet, WifiOff } from 'lucide-svelte';
+  import { ChevronRight, WifiOff } from 'lucide-svelte';
   import AppLockScreen from './components/AppLockScreen.svelte';
+  import BrandLogo from './components/BrandLogo.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import MobileNavDrawer from './components/MobileNavDrawer.svelte';
@@ -1148,7 +1149,7 @@
 {#if privacyShieldActive && user && !isLocked}
   <div class="fixed inset-0 z-[110] flex flex-col items-center justify-center gap-3 bg-slate-950">
     <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
-      <Wallet class="h-7 w-7" />
+      <BrandLogo class="h-8 w-8" />
     </div>
     <div class="text-base font-semibold tracking-tight text-white">CashCache</div>
   </div>

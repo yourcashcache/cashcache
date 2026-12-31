@@ -130,6 +130,9 @@ func (s *Server) takePendingTOTP(userID string, consume bool) (string, bool) {
 }
 
 func (s *Server) hasRecentAuth(r *http.Request) bool {
+	if _, hasDevice := auth.DeviceTokenFromContext(r.Context()); hasDevice {
+		return false
+	}
 	sess, ok := auth.SessionFromContext(r.Context())
 	if !ok || sess == nil {
 		// Trusted-header SSO mode has no local session cookie.
@@ -350,6 +353,172 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) handleDeviceLogin(w http.ResponseWriter, r *http.Request) {
+	ip := clientIPFromRequest(r)
+	if !s.loginIPLimiter.Allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many login attempts, please wait and try again")
+		return
+	}
+
+	var req struct {
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		TOTPCode   string `json:"totp_code"`
+		DeviceName string `json:"device_name"`
+		Platform   string `json:"platform"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	deviceName := strings.TrimSpace(req.DeviceName)
+	if deviceName == "" || len(deviceName) > 128 {
+		writeError(w, http.StatusBadRequest, "device_name must be between 1 and 128 characters")
+		return
+	}
+	platform := strings.ToLower(strings.TrimSpace(req.Platform))
+	switch platform {
+	case "ios", "android", "other":
+	default:
+		writeError(w, http.StatusBadRequest, "platform must be ios, android, or other")
+		return
+	}
+
+	username := strings.TrimSpace(req.Username)
+	if username == "" || len(username) > 64 || len(req.Password) > 1024 {
+		auth.VerifyDummyPassword(req.Password)
+		writeError(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+	if !s.loginUserLimiter.Allow(strings.ToLower(username)) {
+		writeError(w, http.StatusTooManyRequests, "too many login attempts for this account, please wait")
+		return
+	}
+
+	user, err := s.store.GetUserByUsername(r.Context(), username)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			auth.VerifyDummyPassword(req.Password)
+			s.auditLog(r, "auth.device_login_failed", "reason", "unknown_user")
+			writeError(w, http.StatusUnauthorized, "invalid username or password")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "login error")
+		return
+	}
+	if !auth.VerifyPassword(req.Password, user.PasswordHash) {
+		s.auditLog(r, "auth.device_login_failed", "user_id", user.ID, "reason", "bad_password")
+		writeError(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+
+	// Fail closed if TOTP is enabled on the account.
+	if user.TOTPEnabled {
+		if s.cipher == nil || user.TOTPSecretEncrypted == nil {
+			writeError(w, http.StatusServiceUnavailable, "two-factor authentication unavailable")
+			return
+		}
+		if strings.TrimSpace(req.TOTPCode) == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error":         "two-factor authentication code required",
+				"totp_required": true,
+			})
+			return
+		}
+		if !s.totpLimiter.Allow(user.ID) {
+			writeError(w, http.StatusTooManyRequests, "too many two-factor attempts, please wait")
+			return
+		}
+		if reason, errMsg := s.verifyAndConsumeTOTP(r.Context(), user, req.TOTPCode); reason != "" {
+			s.auditLog(r, "auth.device_login_failed", "user_id", user.ID, "reason", reason)
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error":         errMsg,
+				"totp_required": true,
+			})
+			return
+		}
+	}
+
+	token, dt, err := s.auth.CreateDeviceToken(r.Context(), user.ID, deviceName, platform)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create device token")
+		return
+	}
+	s.auditLog(r, "auth.device_login_success", "user_id", user.ID, "device_id", dt.ID, "platform", platform)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token":  token,
+		"device": dt.Summary(),
+		"user":   user,
+	})
+}
+
+func (s *Server) handleDeviceLogout(w http.ResponseWriter, r *http.Request) {
+	dt, ok := auth.DeviceTokenFromContext(r.Context())
+	if !ok || dt == nil {
+		writeError(w, http.StatusUnauthorized, "device bearer token required")
+		return
+	}
+	if err := s.auth.RevokeDeviceTokenByHash(r.Context(), dt.TokenHash); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to revoke device token")
+		return
+	}
+	s.auditLog(r, "auth.device_logout", "user_id", dt.UserID, "device_id", dt.ID)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	curDT, _ := auth.DeviceTokenFromContext(r.Context())
+	curID := ""
+	if curDT != nil {
+		curID = curDT.ID
+	}
+	devices, err := s.store.ListDeviceTokensByUserID(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list devices")
+		return
+	}
+	now := time.Now().UTC()
+	out := make([]domain.DeviceTokenSummary, 0, len(devices))
+	for _, dt := range devices {
+		if exp, pErr := time.Parse(time.RFC3339, dt.ExpiresAt); pErr == nil && now.After(exp) {
+			continue
+		}
+		summary := dt.Summary()
+		current := curID != "" && dt.ID == curID
+		summary.Current = &current
+		out = append(out, summary)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"devices": out})
+}
+
+func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "device id required")
+		return
+	}
+	if err := s.auth.RevokeDeviceTokenByID(r.Context(), user.ID, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to revoke device")
+		return
+	}
+	s.auditLog(r, "auth.device_revoked", "user_id", user.ID, "device_id", id)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
@@ -470,7 +639,8 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
-	// Revoke ALL sessions in DB and issue a fresh rotated session for the active caller.
+	// Revoke ALL sessions and device tokens in DB and issue a fresh rotated session for the active caller.
+	_ = s.auth.InvalidateUserDeviceTokens(r.Context(), user.ID)
 	if err := s.rotateAllUserSessions(r.Context(), w, user.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "password updated, but failed creating new session")
 		return
@@ -729,6 +899,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.auth.InvalidateUserSessions(r.Context(), targetID)
+	_ = s.auth.InvalidateUserDeviceTokens(r.Context(), targetID)
 	s.auditLog(r, "users.deleted", "actor_id", cur.ID, "target_user_id", targetID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

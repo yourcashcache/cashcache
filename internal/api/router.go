@@ -211,6 +211,10 @@ func (s *Server) buildRouter() http.Handler {
 
 		// Public healthcheck (used by distroless /money -healthcheck)
 		api.Get("/health", s.handleHealth)
+		// Public server metadata for mobile/client discovery
+		api.Get("/meta", s.handleMeta)
+		// Public mobile device-token login (JSON-only, rate-limited, no browser cookies)
+		api.Post("/auth/device/login", s.handleDeviceLogin)
 		// Public Plaid webhook (outside CSRF/session cookies; verified by shared secret header or Plaid-Verification ES256 JWT)
 		api.Post("/webhooks/plaid", s.handlePlaidWebhook)
 
@@ -240,6 +244,9 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Post("/auth/password", s.handleChangePassword)
 				priv.Get("/auth/sessions", s.handleListSessions)
 				priv.Post("/auth/sessions/revoke-others", s.handleRevokeOtherSessions)
+				priv.Post("/auth/device/logout", s.handleDeviceLogout)
+				priv.Get("/auth/devices", s.handleListDevices)
+				priv.Delete("/auth/devices/{id}", s.handleDeleteDevice)
 				priv.Post("/auth/totp/setup", s.handleTOTPSetup)
 				priv.Post("/auth/totp/enable", s.handleTOTPEnable)
 				priv.Post("/auth/totp/disable", s.handleTOTPDisable)

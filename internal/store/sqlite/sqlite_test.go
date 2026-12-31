@@ -2,10 +2,13 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"cashcache/internal/domain"
+	"cashcache/internal/store"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -131,5 +134,91 @@ func TestAccountBalanceSnapshotAndTransactions(t *testing.T) {
 	}
 	if inc != 500000 || exp != 4250 {
 		t.Fatalf("got income=%d expense=%d, want 500000/4250", inc, exp)
+	}
+}
+
+func TestDeviceTokenCRUD(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	u1 := &domain.User{Username: "alice", PasswordHash: "hash1", Role: "owner"}
+	u2 := &domain.User{Username: "bob", PasswordHash: "hash2", Role: "member"}
+	if err := st.CreateUser(ctx, u1); err != nil {
+		t.Fatalf("CreateUser u1: %v", err)
+	}
+	if err := st.CreateUser(ctx, u2); err != nil {
+		t.Fatalf("CreateUser u2: %v", err)
+	}
+
+	now := time.Now().UTC()
+	dt := &domain.DeviceToken{
+		UserID:     u1.ID,
+		DeviceName: "iPhone 16 Pro",
+		Platform:   "ios",
+		TokenHash:  "sha256-hash-1",
+		ExpiresAt:  now.Add(90 * 24 * time.Hour).Format(time.RFC3339),
+		CreatedAt:  now.Format(time.RFC3339),
+	}
+	if err := st.CreateDeviceToken(ctx, dt); err != nil {
+		t.Fatalf("CreateDeviceToken: %v", err)
+	}
+
+	// Duplicate hash rejected with ErrConflict.
+	dup := *dt
+	dup.ID = domain.NewID()
+	if err := st.CreateDeviceToken(ctx, &dup); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("expected ErrConflict on duplicate token_hash, got %v", err)
+	}
+
+	gotDT, gotU, err := st.GetDeviceTokenByHash(ctx, "sha256-hash-1")
+	if err != nil {
+		t.Fatalf("GetDeviceTokenByHash: %v", err)
+	}
+	if gotDT.ID != dt.ID || gotDT.DeviceName != "iPhone 16 Pro" || gotDT.Platform != "ios" || gotDT.LastUsedAt != nil {
+		t.Fatalf("unexpected device token: %+v", gotDT)
+	}
+	if gotU.ID != u1.ID || gotU.Username != "alice" {
+		t.Fatalf("unexpected user: %+v", gotU)
+	}
+
+	usedAt := now.Add(time.Minute).Format(time.RFC3339)
+	if err := st.TouchDeviceTokenLastUsed(ctx, "sha256-hash-1", usedAt); err != nil {
+		t.Fatalf("TouchDeviceTokenLastUsed: %v", err)
+	}
+	list, err := st.ListDeviceTokensByUserID(ctx, u1.ID)
+	if err != nil || len(list) != 1 || list[0].LastUsedAt == nil || *list[0].LastUsedAt != usedAt {
+		t.Fatalf("unexpected list after touch: len=%d err=%v", len(list), err)
+	}
+
+	// Wrong user cannot delete another user's token.
+	if err := st.DeleteDeviceTokenByIDForUser(ctx, u2.ID, dt.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound deleting another user's token, got %v", err)
+	}
+
+	// Owner can delete.
+	if err := st.DeleteDeviceTokenByIDForUser(ctx, u1.ID, dt.ID); err != nil {
+		t.Fatalf("DeleteDeviceTokenByIDForUser: %v", err)
+	}
+	if _, _, err := st.GetDeviceTokenByHash(ctx, "sha256-hash-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after delete, got %v", err)
+	}
+
+	// Expired token cleanup.
+	expDT := &domain.DeviceToken{
+		UserID:     u1.ID,
+		DeviceName: "Old Android",
+		Platform:   "android",
+		TokenHash:  "sha256-hash-expired",
+		ExpiresAt:  now.Add(-time.Hour).Format(time.RFC3339),
+		CreatedAt:  now.Add(-2 * time.Hour).Format(time.RFC3339),
+	}
+	if err := st.CreateDeviceToken(ctx, expDT); err != nil {
+		t.Fatalf("CreateDeviceToken expired: %v", err)
+	}
+	if err := st.DeleteExpiredDeviceTokens(ctx, now.Format(time.RFC3339)); err != nil {
+		t.Fatalf("DeleteExpiredDeviceTokens: %v", err)
+	}
+	if list, _ := st.ListDeviceTokensByUserID(ctx, u1.ID); len(list) != 0 {
+		t.Fatalf("expected expired token pruned, got %d", len(list))
 	}
 }

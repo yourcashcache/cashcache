@@ -77,6 +77,16 @@ type Store interface {
 	DeleteSessionsByUserIDExcept(ctx context.Context, userID, keepTokenHash string) error
 	DeleteExpiredSessions(ctx context.Context, nowRFC3339 string) error
 
+	// Mobile Device Tokens (Bearer auth)
+	CreateDeviceToken(ctx context.Context, dt *domain.DeviceToken) error
+	GetDeviceTokenByHash(ctx context.Context, tokenHash string) (*domain.DeviceToken, *domain.User, error)
+	ListDeviceTokensByUserID(ctx context.Context, userID string) ([]domain.DeviceToken, error)
+	TouchDeviceTokenLastUsed(ctx context.Context, tokenHash, lastUsedAt string) error
+	DeleteDeviceTokenByHash(ctx context.Context, tokenHash string) error
+	DeleteDeviceTokenByIDForUser(ctx context.Context, userID, id string) error
+	DeleteDeviceTokensByUserID(ctx context.Context, userID string) error
+	DeleteExpiredDeviceTokens(ctx context.Context, nowRFC3339 string) error
+
 	// WebAuthn Passkeys
 	CountPasskeys(ctx context.Context) (int, error)
 	ListPasskeysByUser(ctx context.Context, userID string) ([]domain.PasskeyCredential, error)

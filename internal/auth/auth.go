@@ -28,16 +28,19 @@ const (
 	SessionCookieName       = "cashcache_session"
 	legacySessionCookieName = "money_session"
 	SessionTTL              = 30 * 24 * time.Hour
-	SessionIdleTTL    = 7 * 24 * time.Hour
-	StepUpWindow      = 15 * time.Minute
+	SessionIdleTTL          = 7 * 24 * time.Hour
+	DeviceTokenTTL          = 90 * 24 * time.Hour
+	StepUpWindow            = 15 * time.Minute
 
-	argonTime       uint32 = 1
-	argonMemory     uint32 = 64 * 1024
-	argonThreads    uint8  = 4
-	argonKeyLen     uint32 = 32
-	argonSaltLen           = 16
-	sessionCacheTTL        = 30 * time.Second
-	sessionTouchGap        = 60 * time.Second
+	argonTime           uint32 = 1
+	argonMemory         uint32 = 64 * 1024
+	argonThreads        uint8  = 4
+	argonKeyLen         uint32 = 32
+	argonSaltLen               = 16
+	sessionCacheTTL            = 30 * time.Second
+	sessionTouchGap            = 60 * time.Second
+	deviceTokenCacheTTL        = 30 * time.Second
+	deviceTokenTouchGap        = 60 * time.Second
 )
 
 var (
@@ -53,8 +56,16 @@ type cachedSession struct {
 	cachedUntil time.Time
 }
 
+type cachedDeviceToken struct {
+	user        domain.User
+	device      domain.DeviceToken
+	expiresAt   time.Time
+	cachedUntil time.Time
+}
+
 type userCtxKey struct{}
 type sessionCtxKey struct{}
+type deviceTokenCtxKey struct{}
 
 // UserFromContext extracts the authenticated user from r.Context().
 func UserFromContext(ctx context.Context) (*domain.User, bool) {
@@ -62,10 +73,16 @@ func UserFromContext(ctx context.Context) (*domain.User, bool) {
 	return u, ok && u != nil
 }
 
-// SessionFromContext extracts the authenticated session from r.Context() (nil in trusted-header mode).
+// SessionFromContext extracts the authenticated session from r.Context() (nil in trusted-header or Bearer mode).
 func SessionFromContext(ctx context.Context) (*domain.Session, bool) {
 	sess, ok := ctx.Value(sessionCtxKey{}).(*domain.Session)
 	return sess, ok && sess != nil
+}
+
+// DeviceTokenFromContext extracts the authenticated mobile device token from r.Context() (nil unless Bearer auth).
+func DeviceTokenFromContext(ctx context.Context) (*domain.DeviceToken, bool) {
+	dt, ok := ctx.Value(deviceTokenCtxKey{}).(*domain.DeviceToken)
+	return dt, ok && dt != nil
 }
 
 // Service manages password hashing, sessions, trusted-proxy auth, WebAuthn challenges, and CSRF checks.
@@ -87,6 +104,10 @@ type Service struct {
 	sessionMu    sync.RWMutex
 	sessionCache map[string]cachedSession
 	cacheGen     uint64
+
+	deviceMu       sync.RWMutex
+	deviceCache    map[string]cachedDeviceToken
+	deviceCacheGen uint64
 }
 
 // NewService constructs an auth Service.
@@ -97,6 +118,7 @@ func NewService(st store.Store, cookieSecure bool, trustedHeader string) *Servic
 		trustedHeader: trustedHeader,
 		challenges:    make(map[string]WebAuthnChallenge),
 		sessionCache:  make(map[string]cachedSession),
+		deviceCache:   make(map[string]cachedDeviceToken),
 	}
 }
 
@@ -298,6 +320,150 @@ func sessionCookieValue(r *http.Request) (string, bool) {
 		return c.Value, true
 	}
 	return "", false
+}
+
+// BearerTokenFromRequest extracts the raw token from an "Authorization: Bearer <token>" header.
+func BearerTokenFromRequest(r *http.Request) (string, bool) {
+	h := strings.TrimSpace(r.Header.Get("Authorization"))
+	if h == "" {
+		return "", false
+	}
+	scheme, token, ok := strings.Cut(h, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	if token == "" || strings.ContainsAny(token, " \t\r\n") {
+		return "", false
+	}
+	return token, true
+}
+
+// CreateDeviceToken mints an opaque Bearer token with a 90-day TTL and persists only its SHA-256 hash.
+func (s *Service) CreateDeviceToken(ctx context.Context, userID, deviceName, platform string) (string, *domain.DeviceToken, error) {
+	raw := make([]byte, 32)
+	defer clear(raw)
+	if _, err := rand.Read(raw); err != nil {
+		return "", nil, fmt.Errorf("generate device token: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
+	expiresAt := now.Add(DeviceTokenTTL)
+
+	dt := &domain.DeviceToken{
+		ID:         domain.NewID(),
+		UserID:     userID,
+		DeviceName: deviceName,
+		Platform:   platform,
+		TokenHash:  HashToken(token),
+		LastUsedAt: nil,
+		ExpiresAt:  expiresAt.Format(time.RFC3339),
+		CreatedAt:  nowStr,
+	}
+	if err := s.store.CreateDeviceToken(ctx, dt); err != nil {
+		return "", nil, err
+	}
+	return token, dt, nil
+}
+
+func (s *Service) evictDeviceToken(tokenHash string) {
+	s.deviceMu.Lock()
+	s.deviceCacheGen++
+	delete(s.deviceCache, tokenHash)
+	s.deviceMu.Unlock()
+}
+
+// RevokeDeviceTokenByHash evicts and deletes a device token identified by its SHA-256 hash.
+func (s *Service) RevokeDeviceTokenByHash(ctx context.Context, tokenHash string) error {
+	s.evictDeviceToken(tokenHash)
+	return s.store.DeleteDeviceTokenByHash(ctx, tokenHash)
+}
+
+// RevokeDeviceTokenByID deletes a device token owned by userID and evicts any matching cache entry.
+func (s *Service) RevokeDeviceTokenByID(ctx context.Context, userID, id string) error {
+	if err := s.store.DeleteDeviceTokenByIDForUser(ctx, userID, id); err != nil {
+		return err
+	}
+	s.deviceMu.Lock()
+	s.deviceCacheGen++
+	for k, v := range s.deviceCache {
+		if v.user.ID == userID && v.device.ID == id {
+			delete(s.deviceCache, k)
+		}
+	}
+	s.deviceMu.Unlock()
+	return nil
+}
+
+// InvalidateUserDeviceTokens deletes all DB device tokens for userID and evicts matching cache entries.
+func (s *Service) InvalidateUserDeviceTokens(ctx context.Context, userID string) error {
+	err := s.store.DeleteDeviceTokensByUserID(ctx, userID)
+	s.deviceMu.Lock()
+	s.deviceCacheGen++
+	for k, v := range s.deviceCache {
+		if v.user.ID == userID {
+			delete(s.deviceCache, k)
+		}
+	}
+	s.deviceMu.Unlock()
+	return err
+}
+
+// CurrentDeviceToken resolves the authenticated mobile device token and user from Authorization: Bearer.
+func (s *Service) CurrentDeviceToken(r *http.Request) (*domain.DeviceToken, *domain.User, error) {
+	rawToken, ok := BearerTokenFromRequest(r)
+	if !ok {
+		return nil, nil, nil
+	}
+	tokenHash := HashToken(rawToken)
+	now := time.Now().UTC()
+
+	s.deviceMu.RLock()
+	gen := s.deviceCacheGen
+	if entry, found := s.deviceCache[tokenHash]; found && now.Before(entry.cachedUntil) && now.Before(entry.expiresAt) {
+		u := entry.user
+		dt := entry.device
+		s.deviceMu.RUnlock()
+		return &dt, &u, nil
+	}
+	s.deviceMu.RUnlock()
+
+	dt, user, err := s.store.GetDeviceTokenByHash(r.Context(), tokenHash)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	exp, err := time.Parse(time.RFC3339, dt.ExpiresAt)
+	if err != nil || now.After(exp) {
+		s.evictDeviceToken(tokenHash)
+		_ = s.store.DeleteDeviceTokenByHash(r.Context(), dt.TokenHash)
+		return nil, nil, nil
+	}
+
+	s.deviceMu.Lock()
+	if s.deviceCacheGen == gen {
+		if s.deviceCache == nil {
+			s.deviceCache = make(map[string]cachedDeviceToken)
+		}
+		if len(s.deviceCache) > 256 {
+			for k, v := range s.deviceCache {
+				if now.After(v.cachedUntil) || now.After(v.expiresAt) {
+					delete(s.deviceCache, k)
+				}
+			}
+		}
+		s.deviceCache[tokenHash] = cachedDeviceToken{
+			user:        *user,
+			device:      *dt,
+			expiresAt:   exp,
+			cachedUntil: now.Add(deviceTokenCacheTTL),
+		}
+	}
+	s.deviceMu.Unlock()
+	return dt, user, nil
 }
 
 // RotateSession deletes any existing session cookie from r before minting a fresh session for userID.
@@ -548,6 +714,42 @@ func (s *Service) CurrentUser(r *http.Request) (*domain.User, error) {
 func (s *Service) authMiddleware(allowLocked bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, hasBearer := BearerTokenFromRequest(r); hasBearer {
+				dt, user, err := s.CurrentDeviceToken(r)
+				if err != nil {
+					http.Error(w, `{"error":"authentication error"}`, http.StatusInternalServerError)
+					return
+				}
+				if dt == nil || user == nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+					return
+				}
+				now := time.Now().UTC()
+				needTouch := dt.LastUsedAt == nil || *dt.LastUsedAt == ""
+				if !needTouch {
+					if t, pErr := time.Parse(time.RFC3339, *dt.LastUsedAt); pErr == nil && now.Sub(t) >= deviceTokenTouchGap {
+						needTouch = true
+					}
+				}
+				if needTouch {
+					nowStr := now.Format(time.RFC3339)
+					_ = s.store.TouchDeviceTokenLastUsed(r.Context(), dt.TokenHash, nowStr)
+					dt.LastUsedAt = &nowStr
+					s.deviceMu.Lock()
+					if entry, ok := s.deviceCache[dt.TokenHash]; ok {
+						entry.device.LastUsedAt = &nowStr
+						s.deviceCache[dt.TokenHash] = entry
+					}
+					s.deviceMu.Unlock()
+				}
+				ctx := context.WithValue(r.Context(), userCtxKey{}, user)
+				ctx = context.WithValue(ctx, deviceTokenCtxKey{}, dt)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
 			sess, user, err := s.CurrentSession(r)
 			if err != nil {
 				http.Error(w, `{"error":"authentication error"}`, http.StatusInternalServerError)
@@ -636,10 +838,17 @@ func RequireOwner(next http.Handler) http.Handler {
 
 // RequireCSRF blocks cross-site state-changing requests by requiring X-Requested-With: fetch
 // and rejecting cross-site Sec-Fetch-Site headers when present.
+// When Authorization: Bearer <token> is present and no session cookie is sent, CSRF checks are skipped.
 func RequireCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			if _, hasBearer := BearerTokenFromRequest(r); hasBearer {
+				if _, hasCookie := sessionCookieValue(r); !hasCookie {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
 			if r.Header.Get("X-Requested-With") != "fetch" {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)

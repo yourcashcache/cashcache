@@ -62,3 +62,38 @@ type Session struct {
 	AuthAt     *string `json:"auth_at,omitempty"`
 	CreatedAt  string  `json:"created_at"`
 }
+
+// DeviceToken represents a persistent mobile Bearer device token stored hashed by SHA-256.
+type DeviceToken struct {
+	ID         string  `json:"id"`
+	UserID     string  `json:"user_id"`
+	DeviceName string  `json:"device_name"`
+	Platform   string  `json:"platform"`
+	TokenHash  string  `json:"-"`
+	LastUsedAt *string `json:"last_used_at"`
+	ExpiresAt  string  `json:"expires_at"`
+	CreatedAt  string  `json:"created_at"`
+}
+
+// DeviceTokenSummary is the safe public projection returned by device login/listing endpoints.
+type DeviceTokenSummary struct {
+	ID         string  `json:"id"`
+	DeviceName string  `json:"device_name"`
+	Platform   string  `json:"platform"`
+	LastUsedAt *string `json:"last_used_at"`
+	ExpiresAt  string  `json:"expires_at"`
+	CreatedAt  string  `json:"created_at"`
+	Current    *bool   `json:"current,omitempty"`
+}
+
+// Summary converts a stored DeviceToken into its safe public projection.
+func (d DeviceToken) Summary() DeviceTokenSummary {
+	return DeviceTokenSummary{
+		ID:         d.ID,
+		DeviceName: d.DeviceName,
+		Platform:   d.Platform,
+		LastUsedAt: d.LastUsedAt,
+		ExpiresAt:  d.ExpiresAt,
+		CreatedAt:  d.CreatedAt,
+	}
+}

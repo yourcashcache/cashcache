@@ -37,6 +37,23 @@ const (
 	webhookMaxAgeSecs = 300
 )
 
+func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"app":                "cashcache",
+		"api_version":        "v1",
+		"min_mobile_version": "0.1.0",
+		"features": []string{
+			"device_tokens",
+			"passkeys",
+			"push",
+			"investments",
+			"retirement",
+			"plaid",
+			"simplefin",
+		},
+	})
+}
+
 func setDownloadHeaders(w http.ResponseWriter, contentType, filename string) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store, private")

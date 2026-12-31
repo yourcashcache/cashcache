@@ -3368,3 +3368,336 @@ func TestInvestorAnalyticsAndTaxProfileAPI(t *testing.T) {
 		}
 	}
 }
+
+func doBearerReq(t *testing.T, client *http.Client, method, url, token string, body any) *http.Response {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, r)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("client.Do %s %s: %v", method, url, err)
+	}
+	return resp
+}
+
+func TestMetaAndDeviceTokenAuthFlow(t *testing.T) {
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "device_api.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SeedDefaultCategories(t.Context()); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x33}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:  cipher,
+		DataDir: t.TempDir(),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	plainClient := &http.Client{}
+	ownerJar, _ := cookiejar.New(nil)
+	ownerClient := &http.Client{Jar: ownerJar}
+	memberJar, _ := cookiejar.New(nil)
+	memberClient := &http.Client{Jar: memberJar}
+
+	// 1. GET /api/v1/meta is public and returns the exact contract.
+	resp := doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/meta", "", nil)
+	var meta struct {
+		App              string   `json:"app"`
+		APIVersion       string   `json:"api_version"`
+		MinMobileVersion string   `json:"min_mobile_version"`
+		Features         []string `json:"features"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil {
+		t.Fatalf("decode meta: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || meta.App != "cashcache" || meta.APIVersion != "v1" || meta.MinMobileVersion != "0.1.0" {
+		t.Fatalf("unexpected meta status=%d body=%+v", resp.StatusCode, meta)
+	}
+	wantFeatures := "device_tokens,passkeys,push,investments,retirement,plaid,simplefin"
+	if got := strings.Join(meta.Features, ","); got != wantFeatures {
+		t.Fatalf("meta features = %q, want %q", got, wantFeatures)
+	}
+
+	// 2. Setup owner and create member.
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "ownerpassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup owner status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/users", map[string]string{
+		"username": "member",
+		"password": "memberpassword123",
+		"role":     "member",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create member status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, memberClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "member",
+		"password": "memberpassword123",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login member status=%d", resp.StatusCode)
+	}
+
+	// 3. Validation errors on device login (no X-Requested-With header required).
+	resp = doBearerReq(t, plainClient, http.MethodPost, ts.URL+"/api/v1/auth/device/login", "", map[string]string{
+		"username":    "owner",
+		"password":    "ownerpassword123",
+		"device_name": "Bad Platform",
+		"platform":    "windows",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 invalid platform, got %d", resp.StatusCode)
+	}
+	resp = doBearerReq(t, plainClient, http.MethodPost, ts.URL+"/api/v1/auth/device/login", "", map[string]string{
+		"username":    "owner",
+		"password":    "wrong-password",
+		"device_name": "iPhone 16 Pro",
+		"platform":    "ios",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 bad password, got %d", resp.StatusCode)
+	}
+
+	// 4. Successful device login (no X-Requested-With, no cookies).
+	type deviceResp struct {
+		ID         string  `json:"id"`
+		DeviceName string  `json:"device_name"`
+		Platform   string  `json:"platform"`
+		LastUsedAt *string `json:"last_used_at"`
+		ExpiresAt  string  `json:"expires_at"`
+		CreatedAt  string  `json:"created_at"`
+		Current    bool    `json:"current"`
+	}
+	loginDevice := func(username, password, totp, name, platform string) (string, deviceResp, int, map[string]any) {
+		body := map[string]string{
+			"username":    username,
+			"password":    password,
+			"device_name": name,
+			"platform":    platform,
+		}
+		if totp != "" {
+			body["totp_code"] = totp
+		}
+		r := doBearerReq(t, plainClient, http.MethodPost, ts.URL+"/api/v1/auth/device/login", "", body)
+		defer r.Body.Close()
+		var raw map[string]any
+		rawBytes, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(rawBytes, &raw)
+		if r.StatusCode != http.StatusOK {
+			return "", deviceResp{}, r.StatusCode, raw
+		}
+		var parsed struct {
+			Token  string     `json:"token"`
+			Device deviceResp `json:"device"`
+		}
+		if err := json.Unmarshal(rawBytes, &parsed); err != nil {
+			t.Fatalf("unmarshal device login: %v", err)
+		}
+		return parsed.Token, parsed.Device, r.StatusCode, raw
+	}
+
+	tok1, dev1, status, raw1 := loginDevice("owner", "ownerpassword123", "", "iPhone 16 Pro", "ios")
+	if status != http.StatusOK || tok1 == "" || dev1.ID == "" || dev1.Platform != "ios" || dev1.DeviceName != "iPhone 16 Pro" {
+		t.Fatalf("device login 1 failed status=%d raw=%v", status, raw1)
+	}
+	if _, exists := raw1["device"].(map[string]any)["last_used_at"]; !exists || dev1.LastUsedAt != nil {
+		t.Fatalf("expected device.last_used_at to be JSON null on login, got %v", raw1["device"])
+	}
+
+	tok2, dev2, status, _ := loginDevice("owner", "ownerpassword123", "", "Pixel 9", "android")
+	if status != http.StatusOK || tok2 == "" || dev2.ID == "" {
+		t.Fatalf("device login 2 failed status=%d", status)
+	}
+
+	// 5. Mutating API call with Bearer token (and NO X-Requested-With) succeeds.
+	resp = doBearerReq(t, plainClient, http.MethodPost, ts.URL+"/api/v1/accounts", tok1, map[string]any{
+		"name":                  "Mobile Checking",
+		"type":                  "depository",
+		"subtype":               "checking",
+		"current_balance_cents": 100000,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 creating account via Bearer without CSRF header, got %d", resp.StatusCode)
+	}
+
+	// 6. GET /api/v1/auth/devices works with Bearer (marks current=true) and cookie (marks current=false).
+	resp = doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/auth/devices", tok1, nil)
+	var listRes struct {
+		Devices []deviceResp `json:"devices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listRes); err != nil {
+		t.Fatalf("decode devices: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(listRes.Devices) != 2 {
+		t.Fatalf("expected 2 devices, got status=%d len=%d", resp.StatusCode, len(listRes.Devices))
+	}
+	for _, d := range listRes.Devices {
+		if d.ID == dev1.ID {
+			if !d.Current || d.LastUsedAt == nil {
+				t.Fatalf("expected dev1 current=true and last_used_at populated, got %+v", d)
+			}
+		} else if d.ID == dev2.ID {
+			if d.Current {
+				t.Fatalf("expected dev2 current=false, got %+v", d)
+			}
+		}
+	}
+
+	resp = doReq(t, ownerClient, http.MethodGet, ts.URL+"/api/v1/auth/devices", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&listRes)
+	resp.Body.Close()
+	for _, d := range listRes.Devices {
+		if d.Current {
+			t.Fatalf("expected cookie caller to see current=false for all devices, got %+v", d)
+		}
+	}
+
+	// 7. Member cannot delete owner's device token.
+	resp = doReq(t, memberClient, http.MethodDelete, ts.URL+"/api/v1/auth/devices/"+dev1.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 deleting another user's device, got %d", resp.StatusCode)
+	}
+
+	// 8. Device logout rejects cookie-only (401), succeeds with Bearer (200), and immediately revokes token.
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/auth/device/logout", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on device/logout with cookie only, got %d", resp.StatusCode)
+	}
+	resp = doBearerReq(t, plainClient, http.MethodPost, ts.URL+"/api/v1/auth/device/logout", tok1, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on device/logout with Bearer, got %d", resp.StatusCode)
+	}
+	resp = doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/auth/me", tok1, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after device logout, got %d", resp.StatusCode)
+	}
+
+	// 9. Owner deletes dev2 via cookie session.
+	resp = doReq(t, ownerClient, http.MethodDelete, ts.URL+"/api/v1/auth/devices/"+dev2.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 deleting own device via cookie, got %d", resp.StatusCode)
+	}
+	resp = doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/auth/me", tok2, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after deleting device, got %d", resp.StatusCode)
+	}
+
+	// 10. TOTP-enabled user requires totp_code on device login.
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/auth/totp/setup", nil)
+	var totpSetup struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&totpSetup)
+	resp.Body.Close()
+	step := uint64(time.Now().UTC().Unix() / 30)
+	code, err := auth.ComputeTOTP(totpSetup.Secret, step)
+	if err != nil {
+		t.Fatalf("ComputeTOTP: %v", err)
+	}
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/auth/totp/enable", map[string]string{
+		"password": "ownerpassword123",
+		"code":     code,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enable TOTP status=%d", resp.StatusCode)
+	}
+
+	_, _, status, rawTOTP := loginDevice("owner", "ownerpassword123", "", "iPad", "ios")
+	if status != http.StatusUnauthorized || rawTOTP["totp_required"] != true || rawTOTP["error"] != "two-factor authentication code required" {
+		t.Fatalf("expected 401 totp_required=true, got status=%d raw=%v", status, rawTOTP)
+	}
+	nextCode, err := auth.ComputeTOTP(totpSetup.Secret, step+1)
+	if err != nil {
+		t.Fatalf("ComputeTOTP next: %v", err)
+	}
+	tok3, _, status, raw3 := loginDevice("owner", "ownerpassword123", nextCode, "iPad", "ios")
+	if status != http.StatusOK || tok3 == "" {
+		t.Fatalf("expected device login with TOTP to succeed, got status=%d raw=%v", status, raw3)
+	}
+
+	// 11. Password change revokes and evicts all user device tokens.
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/auth/password", map[string]string{
+		"current_password": "ownerpassword123",
+		"new_password":     "ownernewpass456",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("password change status=%d", resp.StatusCode)
+	}
+	resp = doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/auth/me", tok3, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on device token after password change, got %d", resp.StatusCode)
+	}
+
+	// 12. Deleting a user revokes and evicts their cached device token immediately.
+	memberUser, err := st.GetUserByUsername(t.Context(), "member")
+	if err != nil {
+		t.Fatalf("GetUserByUsername member: %v", err)
+	}
+	memberTok, _, status, _ := loginDevice("member", "memberpassword123", "", "Member Phone", "other")
+	if status != http.StatusOK || memberTok == "" {
+		t.Fatalf("member device login failed status=%d", status)
+	}
+	// Warm the in-memory device cache.
+	resp = doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/auth/me", memberTok, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 warming member device cache, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, ownerClient, http.MethodDelete, ts.URL+"/api/v1/users/"+memberUser.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete member status=%d", resp.StatusCode)
+	}
+	resp = doBearerReq(t, plainClient, http.MethodGet, ts.URL+"/api/v1/auth/me", memberTok, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on deleted user's cached device token, got %d", resp.StatusCode)
+	}
+}

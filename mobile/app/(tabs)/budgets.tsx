@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ChevronLeft,
   ChevronRight,
@@ -41,6 +42,7 @@ function formatMonthTitle(monthKey: string): string {
 
 export default function BudgetsScreen() {
   const { api, colors, privacyMask } = useAuth();
+  const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [summary, setSummary] = useState<MonthlyBudgetSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -133,7 +135,10 @@ export default function BudgetsScreen() {
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.lg },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -436,7 +441,6 @@ const styles = StyleSheet.create({
   monthTitle: { ...typography.heading },
   scrollContent: {
     padding: spacing.lg,
-    paddingBottom: spacing.xxxl,
     gap: spacing.md,
   },
   center: { paddingVertical: 80, alignItems: 'center' },

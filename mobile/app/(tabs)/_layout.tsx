@@ -1,85 +1,87 @@
-import React from 'react';
-import { Tabs } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ArrowLeftRight,
-  Home,
-  MoreHorizontal,
-  PieChart,
-  TrendingUp,
-} from 'lucide-react-native';
+import React, { useCallback, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Slot, useRouter, useSegments, type Href } from 'expo-router';
+import { MobileHeader } from '@/components/MobileHeader';
+import { NavDrawer, type NavRouteKey } from '@/components/NavDrawer';
 import { useAuth } from '@/context/AuthContext';
 
-export default function TabsLayout() {
+const ROUTE_TITLES: Record<NavRouteKey, string> = {
+  index: '',
+  transactions: 'Transactions',
+  budgets: 'Budgets',
+  recurring: 'Recurring',
+  networth: 'Net Worth',
+  investments: 'Investments',
+  settings: 'Settings',
+};
+
+const ROUTE_HREFS: Record<NavRouteKey, string> = {
+  index: '/(tabs)',
+  transactions: '/(tabs)/transactions',
+  budgets: '/(tabs)/budgets',
+  recurring: '/(tabs)/recurring',
+  networth: '/(tabs)/networth',
+  investments: '/(tabs)/investments',
+  settings: '/(tabs)/settings',
+};
+
+function resolveActiveKey(segments: readonly string[]): NavRouteKey {
+  const seg = segments[1];
+  if (
+    seg === 'transactions' ||
+    seg === 'budgets' ||
+    seg === 'recurring' ||
+    seg === 'networth' ||
+    seg === 'investments' ||
+    seg === 'settings'
+  ) {
+    return seg;
+  }
+  return 'index';
+}
+
+export default function AppShellLayout() {
   const { colors } = useAuth();
-  const insets = useSafeAreaInsets();
-  const bottomPad = Math.max(insets.bottom, 10);
+  const router = useRouter();
+  const segments = useSegments();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const activeKey = resolveActiveKey(segments);
+  const title = ROUTE_TITLES[activeKey];
+
+  const handleNavigate = useCallback(
+    (key: NavRouteKey) => {
+      if (key === activeKey) return;
+      router.replace(ROUTE_HREFS[key] as Href);
+    },
+    [activeKey, router]
+  );
 
   return (
-    <Tabs
-      screenOptions={{
-        headerStyle: {
-          backgroundColor: colors.bg,
-        },
-        headerShadowVisible: false,
-        headerTintColor: colors.text,
-        headerTitleStyle: {
-          fontWeight: '700',
-          fontSize: 18,
-        },
-        tabBarHideOnKeyboard: true,
-        tabBarStyle: {
-          backgroundColor: colors.tabBarBg,
-          borderTopColor: colors.tabBarBorder,
-          borderTopWidth: 1,
-          height: 54 + bottomPad,
-          paddingBottom: bottomPad,
-          paddingTop: 6,
-        },
-        tabBarActiveTintColor: colors.primaryBright,
-        tabBarInactiveTintColor: colors.textSubtle,
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          headerShown: false,
-          tabBarIcon: ({ color, size }) => <Home size={size - 1} color={typeof color === 'string' ? color : undefined} />,
-        }}
+    <View style={[styles.container, { backgroundColor: colors.bg }]}>
+      <MobileHeader
+        title={title}
+        onOpenDrawer={() => setDrawerOpen(true)}
+        onOpenSettings={() => handleNavigate('settings')}
       />
-      <Tabs.Screen
-        name="transactions"
-        options={{
-          title: 'Transactions',
-          tabBarIcon: ({ color, size }) => <ArrowLeftRight size={size - 1} color={typeof color === 'string' ? color : undefined} />,
-        }}
+      <View style={styles.content}>
+        <Slot />
+      </View>
+      <NavDrawer
+        open={drawerOpen}
+        activeKey={activeKey}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={handleNavigate}
       />
-      <Tabs.Screen
-        name="budgets"
-        options={{
-          title: 'Budgets',
-          tabBarIcon: ({ color, size }) => <PieChart size={size - 1} color={typeof color === 'string' ? color : undefined} />,
-        }}
-      />
-      <Tabs.Screen
-        name="networth"
-        options={{
-          title: 'Net Worth',
-          tabBarIcon: ({ color, size }) => <TrendingUp size={size - 1} color={typeof color === 'string' ? color : undefined} />,
-        }}
-      />
-      <Tabs.Screen
-        name="more"
-        options={{
-          title: 'More',
-          tabBarIcon: ({ color, size }) => <MoreHorizontal size={size - 1} color={typeof color === 'string' ? color : undefined} />,
-        }}
-      />
-    </Tabs>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  content: {
+    flex: 1,
+  },
+});

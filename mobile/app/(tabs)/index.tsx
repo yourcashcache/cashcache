@@ -8,13 +8,11 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   AlertCircle,
   ChevronRight,
-  Eye,
-  EyeOff,
   Tag,
   TrendingDown,
   TrendingUp,
@@ -35,8 +33,9 @@ function currentMonthKey(): string {
 }
 
 export default function HomeScreen() {
-  const { api, colors, privacyMask, setPrivacyMask, user } = useAuth();
+  const { api, colors, privacyMask, user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [budget, setBudget] = useState<MonthlyBudgetSummary | null>(null);
@@ -92,9 +91,12 @@ export default function HomeScreen() {
       : 0;
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top']}>
+    <View style={[styles.safe, { backgroundColor: colors.bg }]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.lg },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -103,27 +105,11 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Text style={[styles.greeting, { color: colors.textMuted }]} numberOfLines={1}>
-              {user ? `Welcome back, ${user.username}` : 'CashCache'}
-            </Text>
-            <Text style={[styles.screenTitle, { color: colors.text }]}>Overview</Text>
-          </View>
-          <Pressable
-            onPress={() => void setPrivacyMask(!privacyMask)}
-            style={[
-              styles.iconBtn,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            {privacyMask ? (
-              <EyeOff size={18} color={colors.primaryBright} />
-            ) : (
-              <Eye size={18} color={colors.textMuted} />
-            )}
-          </Pressable>
+        {/* Subtle greeting */}
+        <View style={styles.greetingRow}>
+          <Text style={[styles.greeting, { color: colors.textMuted }]} numberOfLines={1}>
+            {user ? `Welcome back, ${user.username}` : 'Overview'}
+          </Text>
         </View>
 
         {loading && !dashboard ? (
@@ -439,7 +425,7 @@ export default function HomeScreen() {
         onClose={() => setSelectedTxn(null)}
         onSelectCategory={handleCategorize}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -449,33 +435,13 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.lg,
-    paddingBottom: spacing.xxxl,
     gap: spacing.md,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  headerLeft: {
-    flex: 1,
-    minWidth: 0,
-    marginRight: spacing.md,
+  greetingRow: {
+    marginBottom: -spacing.xs,
   },
   greeting: {
-    ...typography.caption,
-  },
-  screenTitle: {
-    ...typography.title,
-  },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    ...typography.captionBold,
   },
   center: {
     paddingVertical: 80,

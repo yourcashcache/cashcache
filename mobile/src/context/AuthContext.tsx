@@ -52,6 +52,7 @@ interface AuthContextValue {
     deviceName?: string;
   }) => Promise<void>;
   signOut: () => Promise<void>;
+  lockNow: () => void;
   unlockWithBiometrics: () => Promise<boolean>;
   setLockEnabled: (enabled: boolean) => Promise<boolean>;
   setPrivacyMask: (masked: boolean) => Promise<void>;
@@ -310,6 +311,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clearAuthLocal();
   }, [clearAuthLocal]);
 
+  const lockNow = useCallback(() => {
+    if (tokenRef.current) {
+      setIsLocked(true);
+    }
+  }, []);
+
   const unlockWithBiometrics = useCallback(async (): Promise<boolean> => {
     try {
       const result = await LocalAuthentication.authenticateAsync({
@@ -385,6 +392,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       disconnectServer,
       signIn,
       signOut,
+      lockNow,
       unlockWithBiometrics,
       setLockEnabled,
       setPrivacyMask,
@@ -408,6 +416,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       disconnectServer,
       signIn,
       signOut,
+      lockNow,
       unlockWithBiometrics,
       setLockEnabled,
       setPrivacyMask,

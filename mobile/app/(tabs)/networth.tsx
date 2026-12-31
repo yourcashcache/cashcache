@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, X } from 'lucide-react-native';
 import {
   dollarsToCents,
@@ -30,6 +31,7 @@ type RangeKey = (typeof RANGES)[number];
 
 export default function NetWorthScreen() {
   const { api, colors, privacyMask } = useAuth();
+  const insets = useSafeAreaInsets();
   const [range, setRange] = useState<RangeKey>('6M');
   const [data, setData] = useState<NetWorthHistory | null>(null);
   const [loading, setLoading] = useState(true);
@@ -129,7 +131,10 @@ export default function NetWorthScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.bg }]}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[
+        styles.scrollContent,
+        { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.lg },
+      ]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -435,7 +440,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: {
     padding: spacing.lg,
-    paddingBottom: spacing.xxxl,
     gap: spacing.md,
   },
   center: { paddingVertical: 80, alignItems: 'center' },

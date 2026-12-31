@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, Search, Tag, X } from 'lucide-react-native';
 import { formatDateHeading, formatMoney, safeHexColor } from '@cashcache/core';
 import type { Account, CategoryGroup, Transaction } from '@cashcache/core';
@@ -33,6 +34,7 @@ const CHIPS: { id: FilterChip; label: string }[] = [
 
 export default function TransactionsScreen() {
   const { api, colors, privacyMask } = useAuth();
+  const insets = useSafeAreaInsets();
   const [items, setItems] = useState<Transaction[]>([]);
   const [total, setTotal] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -338,7 +340,7 @@ export default function TransactionsScreen() {
                 <ActivityIndicator size="small" color={colors.primaryBright} />
               </View>
             ) : (
-              <View style={styles.footerSpacer} />
+              <View style={{ height: 88 + Math.max(insets.bottom, spacing.md) }} />
             )
           }
         />
@@ -349,7 +351,11 @@ export default function TransactionsScreen() {
         onPress={() => setQuickAddOpen(true)}
         style={({ pressed }) => [
           styles.fab,
-          { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
+          {
+            bottom: Math.max(insets.bottom, spacing.md) + spacing.md,
+            backgroundColor: colors.primary,
+            opacity: pressed ? 0.85 : 1,
+          },
         ]}
       >
         <Plus size={26} color="#FFFFFF" />
@@ -381,7 +387,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   controlsWrap: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xs,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
     borderBottomWidth: 1,
     gap: spacing.sm,
@@ -496,13 +502,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
     alignItems: 'center',
   },
-  footerSpacer: {
-    height: 92,
-  },
   fab: {
     position: 'absolute',
     right: spacing.xl,
-    bottom: spacing.xl,
     width: 56,
     height: 56,
     borderRadius: 28,

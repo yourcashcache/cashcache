@@ -8,12 +8,15 @@ Shares API client logic, formatters, investment helpers, and TypeScript models w
 
 - **Server Setup & Device Auth**: Connects to any self-hosted CashCache instance (`https://cashcache.example.com` or local LAN/localhost in dev), verifies `GET /api/v1/meta`, and authenticates using Bearer device tokens (`POST /api/v1/auth/device/login`) stored in hardware-backed `expo-secure-store`.
 - **Security & Privacy**: Optional Face ID / Touch ID / Android Biometric unlock (`expo-local-authentication`), automatic privacy shield overlay when backgrounded, and global privacy mask (`••••`).
-- **5 Native Tabs**:
-  - **Home**: Net worth hero card, monthly cash flow & budget summary, missing-info items, recent transactions with tap-to-categorize sheet.
+- **Top Header & Slide-Over Hamburger Drawer**: Matches the mobile web app with CashCache's nested-C logo, screen title, quick privacy-mask toggle, avatar shortcut, and a grouped slide-over drawer containing Theme, Privacy Mask, Lock Now, and Sign Out.
+- **7 Native Screens**:
+  - **Overview**: Net worth hero card, monthly cash flow & budget summary, missing-info items, recent transactions with tap-to-categorize sheet.
   - **Transactions**: Infinite-scroll `FlatList`, search bar, type/status filter chips, quick-add FAB, tap-to-categorize sheet.
   - **Budgets**: Month selector, category groups with progress bars and rollover indicators, tap-to-edit monthly target modal.
+  - **Recurring & Forecast**: 30-day cash projection, 90-day low-water mark by account, and upcoming bills & income events.
   - **Net Worth**: Interactive `react-native-svg` area/line trend chart (`3M`, `6M`, `1Y`, `ALL`), grouped accounts list, manual balance snapshot modal.
-  - **More**: Investments & holdings summary with `$0`-capable cost basis override modal, recurring 90-day low-water mark summary, appearance/privacy/biometric settings, connected devices list with revoke, sign out.
+  - **Investments**: Portfolio totals with one-tap quote refresh, benchmark comparison (`^GSPC`, `VTI`, `QQQ`, `VT`, `BND`), and holdings list with `$0`-capable cost basis override modal.
+  - **Settings & Devices**: Appearance, privacy mask, Face ID / biometric lock, connected mobile devices with revoke, and account/server actions.
 
 ## Local Development
 

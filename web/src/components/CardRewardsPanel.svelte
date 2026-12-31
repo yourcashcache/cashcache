@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { CreditCard, Pencil, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';
@@ -13,11 +12,21 @@
   } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
+  type RewardsQuery = {
+    range?: '90d' | 'ytd' | '12m';
+    months?: number;
+    start_date?: string;
+    end_date?: string;
+  };
+
+  let { query }: { query?: RewardsQuery } = $props();
+
   let range = $state<'90d' | 'ytd' | '12m'>('90d');
   let report = $state<RewardsReport | null>(null);
   let catalog = $state<CardRewardsCatalog | null>(null);
   let loading = $state(true);
   let error = $state('');
+  let lastQueryKey = $state('');
 
   // Card profile edit modal state
   let editingCard = $state<CardSummary | null>(null);
@@ -60,12 +69,12 @@
     'Pets'
   ];
 
-  async function loadReport(nextRange = range) {
+  async function loadReport(nextParam: '90d' | 'ytd' | '12m' | RewardsQuery = query ?? range) {
     loading = true;
     error = '';
     try {
       const [rep, cat] = await Promise.all([
-        api.getCardRewardsReport(nextRange),
+        api.getCardRewardsReport(nextParam),
         catalog ? Promise.resolve(catalog) : api.getCardRewardsCatalog()
       ]);
       report = rep;
@@ -80,6 +89,11 @@
   function changeRange(r: '90d' | 'ytd' | '12m') {
     range = r;
     void loadReport(r);
+  }
+
+  function formatCatalogVersion(ver?: string): string {
+    if (!ver) return '—';
+    return /^\d/.test(ver) ? `v${ver}` : ver;
   }
 
   function formatRate(rate: number, currency: string): string {
@@ -213,8 +227,12 @@
     }
   }
 
-  onMount(() => {
-    void loadReport(range);
+  $effect(() => {
+    const q = query;
+    const key = q ? JSON.stringify(q) : `internal:${range}`;
+    if (key === lastQueryKey) return;
+    lastQueryKey = key;
+    void loadReport(q ?? range);
   });
 </script>
 
@@ -227,23 +245,25 @@
       </div>
       {#if report?.period_start && report?.period_end}
         <p class="mt-0.5 text-xs text-slate-400 tabular-nums">
-          Estimated from card rules ({report.period_start} → {report.period_end}) · Catalog v{report.catalog_version || '—'} ({report.catalog_source || 'builtin'})
+          Estimated from card rules ({report.period_start} → {report.period_end}) · Catalog {formatCatalogVersion(report.catalog_version)} ({report.catalog_source || 'builtin'})
         </p>
       {/if}
     </div>
-    <div class="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
-      {#each [['90d', '90D'], ['ytd', 'YTD'], ['12m', '12M']] as [val, label]}
-        <button
-          type="button"
-          onclick={() => changeRange(val as '90d' | 'ytd' | '12m')}
-          class="rounded-md px-3 py-1.5 font-medium transition {range === val
-            ? 'bg-emerald-500 text-slate-950'
-            : 'text-slate-400 hover:text-white'}"
-        >
-          {label}
-        </button>
-      {/each}
-    </div>
+    {#if !query}
+      <div class="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
+        {#each [['90d', '90D'], ['ytd', 'YTD'], ['12m', '12M']] as [val, label]}
+          <button
+            type="button"
+            onclick={() => changeRange(val as '90d' | 'ytd' | '12m')}
+            class="rounded-md px-3 py-1.5 font-medium transition {range === val
+              ? 'bg-emerald-500 text-slate-950'
+              : 'text-slate-400 hover:text-white'}"
+          >
+            {label}
+          </button>
+        {/each}
+      </div>
+    {/if}
   </div>
 
   {#if error}

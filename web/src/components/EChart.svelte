@@ -52,6 +52,19 @@
   let ready = $state(false);
   let chart: ECharts | null = null;
 
+  function withFastAnimation(opt: EChartsCoreOption): EChartsCoreOption {
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return {
+      animationDuration: reduced ? 0 : 180,
+      animationDurationUpdate: reduced ? 0 : 150,
+      animationEasing: 'cubicOut',
+      ...opt
+    };
+  }
+
   onMount(() => {
     let disposed = false;
     let ro: ResizeObserver | null = null;
@@ -60,7 +73,7 @@
       .then((echarts) => {
         if (disposed || !container) return;
         chart = echarts.init(container, undefined, { renderer: 'canvas' });
-        chart.setOption(option, true);
+        chart.setOption(withFastAnimation(option), true);
         ready = true;
 
         ro = new ResizeObserver(() => {
@@ -81,7 +94,7 @@
   $effect(() => {
     const nextOption = option;
     if (chart) {
-      chart.setOption(nextOption, true);
+      chart.setOption(withFastAnimation(nextOption), true);
     }
   });
 </script>

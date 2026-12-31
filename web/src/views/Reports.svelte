@@ -32,9 +32,15 @@
   let subTab = $state<'overview' | 'sankey' | 'budget' | 'health' | 'rewards'>('overview');
   let cardRewardsEnabled = $state(false);
   let months = $state(6);
+  let ytdMode = $state(false);
   let customMode = $state(false);
   let customStart = $state(new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10));
   let customEnd = $state(new Date().toISOString().slice(0, 10));
+  let rewardsQuery = $derived.by(() => {
+    if (customMode) return { start_date: customStart, end_date: customEnd };
+    if (ytdMode) return { range: 'ytd' as const };
+    return { months };
+  });
   let data = $state<CashFlowReport | null>(null);
   let analytics = $state<ReportsAnalytics | null>(null);
   let loading = $state(true);
@@ -286,7 +292,13 @@
   }
 
   async function load() {
-    const opts = customMode ? { start_date: customStart, end_date: customEnd } : months;
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const ytdStart = `${todayISO.slice(0, 4)}-01-01`;
+    const opts = customMode
+      ? { start_date: customStart, end_date: customEnd }
+      : ytdMode
+        ? { start_date: ytdStart, end_date: todayISO }
+        : months;
     const cached = getCachedApi<ReportsAnalytics>(`/reports/analytics?${buildReportsQuery(opts)}`);
     if (cached) {
       analytics = cached;
@@ -308,12 +320,20 @@
   }
 
   function selectMonths(m: number) {
+    ytdMode = false;
     customMode = false;
     months = m;
     void load();
   }
 
+  function selectYTD() {
+    customMode = false;
+    ytdMode = true;
+    void load();
+  }
+
   function toggleCustom() {
+    ytdMode = false;
     customMode = true;
     if (data?.period_start && data?.period_end) {
       customStart = data.period_start;
@@ -351,12 +371,14 @@
           { value: '1', label: '1M' },
           { value: '3', label: '3M' },
           { value: '6', label: '6M' },
+          { value: 'ytd', label: 'YTD' },
           { value: '12', label: '12M' },
           { value: 'custom', label: 'Custom' }
         ]}
-        value={customMode ? 'custom' : String(months)}
+        value={customMode ? 'custom' : ytdMode ? 'ytd' : String(months)}
         onChange={(v) => {
           if (v === 'custom') toggleCustom();
+          else if (v === 'ytd') selectYTD();
           else selectMonths(Number(v));
         }}
       />
@@ -418,7 +440,7 @@
   {/if}
 
   {#if subTab === 'rewards' && cardRewardsEnabled}
-    <CardRewardsPanel />
+    <CardRewardsPanel query={rewardsQuery} />
   {:else if loading && !data}
     <div class="h-64 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"></div>
   {:else if data}

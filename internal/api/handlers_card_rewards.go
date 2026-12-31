@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,13 +132,43 @@ func rewardsWindowForRange(rng string) (normRange, startDate, endDate string, da
 	}
 }
 
+func rewardsWindowForQuery(q url.Values) (normRange, startDate, endDate string, days int) {
+	rawStart := strings.TrimSpace(q.Get("start_date"))
+	rawEnd := strings.TrimSpace(q.Get("end_date"))
+	if rawStart != "" && rawEnd != "" {
+		if domain.ValidateDateISO(rawStart) == nil && domain.ValidateDateISO(rawEnd) == nil && rawStart <= rawEnd {
+			startT, errS := time.Parse("2006-01-02", rawStart)
+			endT, errE := time.Parse("2006-01-02", rawEnd)
+			if errS == nil && errE == nil {
+				days = int(endT.Sub(startT).Hours()/24) + 1
+				if days < 1 {
+					days = 1
+				}
+				return "custom", rawStart, rawEnd, days
+			}
+		}
+	}
+	if rawMonths := strings.TrimSpace(q.Get("months")); rawMonths != "" {
+		if m, err := strconv.Atoi(rawMonths); err == nil && m >= 1 && m <= 60 {
+			now := time.Now().UTC()
+			start := now.AddDate(0, -m, 0)
+			days = int(now.Sub(start).Hours()/24) + 1
+			if days < 1 {
+				days = 1
+			}
+			return fmt.Sprintf("%dm", m), start.Format("2006-01-02"), now.Format("2006-01-02"), days
+		}
+	}
+	return rewardsWindowForRange(q.Get("range"))
+}
+
 func (s *Server) handleGetCardRewardsReport(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	normRange, startDate, endDate, days := rewardsWindowForRange(r.URL.Query().Get("range"))
+	normRange, startDate, endDate, days := rewardsWindowForQuery(r.URL.Query())
 	settings, _, _ := store.GetSettingJSON[rewards.Settings](r.Context(), s.store, cardRewardsSettingsKeyPrefix+user.ID)
 	if !settings.Enabled {
 		writeJSON(w, http.StatusOK, rewards.RewardsReport{

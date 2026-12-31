@@ -1029,8 +1029,29 @@ export function createApiClient(options: ApiClientOptions = {}) {
       }),
     getCardRewardsCatalog: () =>
       request<CardRewardsCatalog>('/card-rewards/catalog'),
-    getCardRewardsReport: (range: '90d' | 'ytd' | '12m' = '90d') =>
-      request<RewardsReport>(`/card-rewards/report?range=${encodeURIComponent(range)}`),
+    getCardRewardsReport: (
+      params:
+        | '90d'
+        | 'ytd'
+        | '12m'
+        | { range?: '90d' | 'ytd' | '12m'; months?: number; start_date?: string; end_date?: string } = '90d'
+    ) => {
+      const qs = new URLSearchParams();
+      if (typeof params === 'string') {
+        qs.set('range', params);
+      } else {
+        if (params.start_date && params.end_date) {
+          qs.set('start_date', params.start_date);
+          qs.set('end_date', params.end_date);
+        } else if (params.months && params.months > 0) {
+          qs.set('months', String(params.months));
+        } else if (params.range) {
+          qs.set('range', params.range);
+        }
+      }
+      const q = qs.toString();
+      return request<RewardsReport>(`/card-rewards/report${q ? `?${q}` : ''}`);
+    },
     saveCardRewardsProfile: (accountId: string, profile: Partial<CardProfile>) =>
       request<CardProfile>(`/card-rewards/cards/${encodeURIComponent(accountId)}`, {
         method: 'PUT',

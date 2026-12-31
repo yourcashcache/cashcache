@@ -3675,6 +3675,23 @@ paths:
           schema:
             type: string
             enum: [90d, ytd, 12m]
+        - name: months
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: start_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
       responses:
         "200":
           description: Card rewards report (returns enabled=false when opted out)

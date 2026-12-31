@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { dollarsToCents, todayISO } from '@cashcache/core';
 import type { Account, CategoryGroup, Transaction } from '@cashcache/core';
+import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { radius, spacing, ThemeColors, typography } from '@/theme';
 
 interface QuickAddPayload {
@@ -219,8 +220,8 @@ export function QuickAddSheet({
 
             <View style={styles.row}>
               <View style={styles.flex1}>
-                <Text style={[styles.label, { color: colors.textMuted }]}>Amount ($)</Text>
-                <TextInput
+                <Text style={[styles.label, { color: colors.textMuted }]}>Amount</Text>
+                <MoneyTextInput
                   style={[
                     styles.input,
                     {
@@ -229,9 +230,11 @@ export function QuickAddSheet({
                       color: colors.text,
                     },
                   ]}
+                  prefix="$"
+                  prefixColor={colors.textSubtle}
+                  allowCents={true}
                   placeholder="0.00"
                   placeholderTextColor={colors.textSubtle}
-                  keyboardType="decimal-pad"
                   keyboardAppearance={colors.mode}
                   value={amount}
                   onChangeText={setAmount}

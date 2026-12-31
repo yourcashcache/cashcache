@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade, fly } from 'svelte/transition';
   import { X } from 'lucide-svelte';
+  import MoneyInput from './MoneyInput.svelte';
   import { api } from '../lib/api';
   import { dollarsToCents, todayISO } from '../lib/format';
   import type { Account, Category, CategoryGroup, Transaction } from '../lib/types';
@@ -152,15 +153,16 @@
 
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div class="min-w-0">
-            <label for="qa-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-            <input
+            <label for="qa-amt" class="mb-1 block text-xs text-slate-300">Amount</label>
+            <MoneyInput
               id="qa-amt"
               required
-              type="text"
-              inputmode="decimal"
+              prefix="$"
+              allowCents={true}
+              allowNegative={true}
               placeholder="0.00"
               bind:value={amount}
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-emerald-500"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
           <div class="min-w-0">

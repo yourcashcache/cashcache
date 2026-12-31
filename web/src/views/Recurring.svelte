@@ -4,6 +4,7 @@
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import Modal from '../components/Modal.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { chartTheme, dateXAxis, dollarTooltip, zoomedValueYAxis } from '../lib/charts';
   import { dollarsToCents, formatMoney, todayISO } from '../lib/format';
@@ -571,8 +572,8 @@
             </select>
           </div>
           <div class="min-w-0">
-            <label for="rec-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-            <input id="rec-amt" required bind:value={amount} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <label for="rec-amt" class="mb-1 block text-xs text-slate-300">Amount</label>
+            <MoneyInput id="rec-amt" required prefix="$" allowCents={true} allowNegative={true} bind:value={amount} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

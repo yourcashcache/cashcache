@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-svelte';
   import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Modal from '../components/Modal.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -666,13 +667,16 @@
         <div class="grid grid-cols-2 gap-3">
           <div class="min-w-0">
             <label for="acc-bal" class="mb-1 block text-xs text-slate-300">
-              {addOwnershipNum < 100 ? 'Full (100%) Value ($)' : 'Current Balance ($)'}
+              {addOwnershipNum < 100 ? 'Full (100%) Value' : 'Current Balance'}
             </label>
-            <input
+            <MoneyInput
               id="acc-bal"
               required
+              prefix="$"
+              allowCents={true}
+              allowNegative={true}
               bind:value={addBalance}
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
           <div class="min-w-0">
@@ -935,16 +939,16 @@
                 <input id="edit-loan-rate" type="number" step="0.05" min="0" max="30" placeholder="e.g. 6.25" bind:value={editLoanRate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
               </div>
               <div>
-                <label for="edit-loan-pi" class="mb-1 block text-[11px] text-slate-400">Monthly P&amp;I ($)</label>
-                <input id="edit-loan-pi" type="number" min="0" placeholder="Auto" bind:value={editLoanPI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                <label for="edit-loan-pi" class="mb-1 block text-[11px] text-slate-400">Monthly P&amp;I</label>
+                <MoneyInput id="edit-loan-pi" prefix="$" allowCents={true} placeholder="Auto" bind:value={editLoanPI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
               </div>
               <div>
-                <label for="edit-loan-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow ($)</label>
-                <input id="edit-loan-escrow" type="number" min="0" placeholder="Tax & Ins" bind:value={editLoanEscrow} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                <label for="edit-loan-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow</label>
+                <MoneyInput id="edit-loan-escrow" prefix="$" allowCents={true} placeholder="Tax & Ins" bind:value={editLoanEscrow} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
               </div>
               <div>
-                <label for="edit-loan-pmi" class="mb-1 block text-[11px] text-slate-400">Monthly PMI ($)</label>
-                <input id="edit-loan-pmi" type="number" min="0" placeholder="0" bind:value={editLoanPMI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                <label for="edit-loan-pmi" class="mb-1 block text-[11px] text-slate-400">Monthly PMI</label>
+                <MoneyInput id="edit-loan-pmi" prefix="$" allowCents={true} placeholder="0" bind:value={editLoanPMI} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
               </div>
               <div class="min-w-0">
                 <label for="edit-loan-orig" class="mb-1 block text-[11px] text-slate-400">Origination Date</label>
@@ -959,8 +963,8 @@
                 <input id="edit-loan-rem" type="number" min="0" max="600" placeholder="Auto" bind:value={editLoanRemMonths} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
               </div>
               <div>
-                <label for="edit-loan-extra" class="mb-1 block text-[11px] text-slate-400">Extra Principal / Mo ($)</label>
-                <input id="edit-loan-extra" type="number" min="0" placeholder="0" bind:value={editLoanExtra} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                <label for="edit-loan-extra" class="mb-1 block text-[11px] text-slate-400">Extra Principal / Mo</label>
+                <MoneyInput id="edit-loan-extra" prefix="$" allowCents={true} placeholder="0" bind:value={editLoanExtra} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
               </div>
             </div>
             <p class="text-[10px] text-slate-500">Shared automatically with the Mortgage Evaluator &amp; Retirement Planner.</p>

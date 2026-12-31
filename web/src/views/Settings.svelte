@@ -22,8 +22,10 @@
     Users
   } from 'lucide-svelte';
   import CategoriesManagerCard from '../components/CategoriesManagerCard.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import TaxProfileForm from '../components/TaxProfileForm.svelte';
   import { api, ApiError } from '../lib/api';
+  import { centsToMoneyInput, dollarsToCents } from '../lib/format';
   import type {
     AppLockPrefs,
     BackupInfo,
@@ -101,9 +103,9 @@
     timezone: 'UTC'
   });
 
-  // Dollar inputs bound to numeric fields
-  let largeTxnDollars = $state(500);
-  let lowBalanceDollars = $state(500);
+  // Dollar inputs bound to formatted money strings
+  let largeTxnDollars = $state('500');
+  let lowBalanceDollars = $state('500');
 
   let thisDeviceSubscribed = $derived(
     currentEndpoint !== '' && subscriptions.some((s) => s.endpoint === currentEndpoint)
@@ -330,8 +332,8 @@
             ? nRes.prefs.timezone
             : detectedTimezone
       };
-      largeTxnDollars = Math.round((prefs.large_transaction_cents || 0) / 100);
-      lowBalanceDollars = Math.round((prefs.low_balance_cents || 0) / 100);
+      largeTxnDollars = centsToMoneyInput(prefs.large_transaction_cents || 0, { allowCents: false });
+      lowBalanceDollars = centsToMoneyInput(prefs.low_balance_cents || 0, { allowCents: false });
     } catch {
       // Non-fatal if push service unavailable
     }
@@ -506,8 +508,8 @@
     try {
       const payload: NotificationPrefs = {
         ...prefs,
-        large_transaction_cents: Math.max(100, Math.round((Number(largeTxnDollars) || 0) * 100)),
-        low_balance_cents: Math.max(0, Math.round((Number(lowBalanceDollars) || 0) * 100)),
+        large_transaction_cents: Math.max(100, dollarsToCents(largeTxnDollars)),
+        low_balance_cents: Math.max(0, dollarsToCents(lowBalanceDollars)),
         low_balance_days: Math.min(90, Math.max(7, Math.round(Number(prefs.low_balance_days) || 30))),
         upcoming_bills_days: Math.min(14, Math.max(1, Math.round(Number(prefs.upcoming_bills_days) || 2))),
         uncategorized_min_count: Math.min(
@@ -520,8 +522,8 @@
       };
       const saved = await api.updateNotificationPrefs(payload);
       prefs = saved;
-      largeTxnDollars = Math.round(saved.large_transaction_cents / 100);
-      lowBalanceDollars = Math.round(saved.low_balance_cents / 100);
+      largeTxnDollars = centsToMoneyInput(saved.large_transaction_cents, { allowCents: false });
+      lowBalanceDollars = centsToMoneyInput(saved.low_balance_cents, { allowCents: false });
       notice = 'Notification settings saved.';
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed saving notification settings';
@@ -909,15 +911,14 @@
           </label>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div class="min-w-0">
-              <label for="notif-large-amt" class="mb-1 block text-[11px] text-slate-400">Threshold ($)</label>
-              <input
+              <label for="notif-large-amt" class="mb-1 block text-[11px] text-slate-400">Threshold</label>
+              <MoneyInput
                 id="notif-large-amt"
-                type="number"
-                min="1"
-                step="1"
+                prefix="$"
+                allowCents={false}
                 bind:value={largeTxnDollars}
                 disabled={!prefs.large_transaction_enabled}
-                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
               />
             </div>
             <div class="min-w-0">
@@ -943,15 +944,14 @@
           </label>
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label for="notif-low-bal" class="mb-1 block text-[11px] text-slate-400">Alert below ($)</label>
-              <input
+              <label for="notif-low-bal" class="mb-1 block text-[11px] text-slate-400">Alert below</label>
+              <MoneyInput
                 id="notif-low-bal"
-                type="number"
-                min="0"
-                step="1"
+                prefix="$"
+                allowCents={false}
                 bind:value={lowBalanceDollars}
                 disabled={!prefs.low_balance_enabled}
-                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums disabled:opacity-50"
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
               />
             </div>
             <div>

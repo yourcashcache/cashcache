@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import CategoryPacksModal from '../components/CategoryPacksModal.svelte';
   import Modal from '../components/Modal.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from 'lucide-svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney, safeHexColor } from '../lib/format';
@@ -407,9 +408,10 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 tabular-nums">
                   <div class="flex items-center gap-2">
                     {#if editingCatID === item.category.id}
-                      <input
+                      <MoneyInput
                         bind:value={editingValue}
-                        aria-label="Budgeted amount for {item.category.name}"
+                        allowCents={true}
+                        ariaLabel="Budgeted amount for {item.category.name}"
                         onblur={() => saveEdit(item)}
                         onkeydown={(e) => {
                           if (e.key === 'Enter') saveEdit(item);
@@ -492,9 +494,10 @@
 
                     <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">
                       {#if editingCatID === item.category.id}
-                        <input
+                        <MoneyInput
                           bind:value={editingValue}
-                          aria-label="Budgeted amount for {item.category.name}"
+                          allowCents={true}
+                          ariaLabel="Budgeted amount for {item.category.name}"
                           onblur={() => saveEdit(item)}
                           onkeydown={(e) => {
                             if (e.key === 'Enter') saveEdit(item);
@@ -557,8 +560,8 @@
           Allow negative (overspent) rollover carry-forward
         </label>
         <div>
-          <label for="roll-ov" class="mb-1 block text-xs text-slate-300">Manual carry-in override for {month} ($)</label>
-          <input id="roll-ov" bind:value={rolloverOverride} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white tabular-nums" />
+          <label for="roll-ov" class="mb-1 block text-xs text-slate-300">Manual carry-in override for {month}</label>
+          <MoneyInput id="roll-ov" prefix="$" allowCents={true} allowNegative={true} bind:value={rolloverOverride} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
         </div>
         <div class="flex justify-between gap-2 pt-2">
           <button onclick={() => saveRollover(true)} class="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300">Clear Override</button>

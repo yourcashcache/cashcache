@@ -3,6 +3,7 @@
   import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Modal from '../components/Modal.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import QuickCategorizeModal from '../components/QuickCategorizeModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatDateHeading, formatMoney, safeHexColor, todayISO } from '../lib/format';
@@ -265,8 +266,10 @@
     }
     const seq = ++fetchSeq;
     const nextOffset = append ? transactions.length : 0;
-    const minCents = filterMinAmt.trim() ? String(Math.round(Math.abs(Number(filterMinAmt)) * 100)) : '';
-    const maxCents = filterMaxAmt.trim() ? String(Math.round(Math.abs(Number(filterMaxAmt)) * 100)) : '';
+    const minCentsVal = filterMinAmt.trim() ? Math.abs(dollarsToCents(filterMinAmt)) : 0;
+    const maxCentsVal = filterMaxAmt.trim() ? Math.abs(dollarsToCents(filterMaxAmt)) : 0;
+    const minCents = filterMinAmt.trim() ? String(minCentsVal) : '';
+    const maxCents = filterMaxAmt.trim() ? String(maxCentsVal) : '';
     const params: Record<string, string> = {
       search,
       account_id: filterAccount,
@@ -934,30 +937,28 @@
           />
         </div>
         <div class="min-w-0">
-          <label for="txn-f-min" class="mb-1 block text-[11px] font-medium text-slate-400">Min Amount ($)</label>
-          <input
+          <label for="txn-f-min" class="mb-1 block text-[11px] font-medium text-slate-400">Min Amount</label>
+          <MoneyInput
             id="txn-f-min"
-            type="number"
-            min="0"
-            step="1"
+            prefix="$"
+            allowCents={false}
             bind:value={filterMinAmt}
-            onchange={() => loadTxns(false)}
+            oninput={() => void loadTxns(false)}
             placeholder="0"
-            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
+            class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           />
         </div>
         <div class="min-w-0">
-          <label for="txn-f-max" class="mb-1 block text-[11px] font-medium text-slate-400">Max Amount ($)</label>
+          <label for="txn-f-max" class="mb-1 block text-[11px] font-medium text-slate-400">Max Amount</label>
           <div class="flex gap-2">
-            <input
+            <MoneyInput
               id="txn-f-max"
-              type="number"
-              min="0"
-              step="1"
+              prefix="$"
+              allowCents={false}
               bind:value={filterMaxAmt}
-              onchange={() => loadTxns(false)}
+              oninput={() => void loadTxns(false)}
               placeholder="Any"
-              class="min-w-0 max-w-full flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white tabular-nums"
+              class="min-w-0 max-w-full flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
             />
             {#if activeFilterCount > 0}
               <button
@@ -1391,12 +1392,15 @@
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="min-w-0">
-            <label for="txn-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-            <input
+            <label for="txn-amt" class="mb-1 block text-xs text-slate-300">Amount</label>
+            <MoneyInput
               id="txn-amt"
               required
+              prefix="$"
+              allowCents={true}
+              allowNegative={true}
               bind:value={addAmount}
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
           <div class="min-w-0">
@@ -1641,7 +1645,7 @@
               {/each}
             </select>
             <div class="grid grid-cols-12 gap-2 sm:col-span-7 sm:grid-cols-7">
-              <input bind:value={row.amount} aria-label="Split row {idx + 1} amount" placeholder="0.00" class="col-span-5 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white tabular-nums sm:col-span-3" />
+              <MoneyInput bind:value={row.amount} allowCents={true} allowNegative={true} ariaLabel="Split row {idx + 1} amount" placeholder="0.00" class="col-span-5 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white sm:col-span-3" />
               <input bind:value={row.notes} aria-label="Split row {idx + 1} note" placeholder="Note" class="col-span-6 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white sm:col-span-3" />
               <button type="button" aria-label="Remove split row {idx + 1}" onclick={() => (splitRows = splitRows.filter((_, i) => i !== idx))} class="col-span-1 flex items-center justify-center text-slate-500 hover:text-rose-400">
                 <X class="h-4 w-4" />
@@ -1706,8 +1710,8 @@
             <input id="ed-date" type="date" required bind:value={editDate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white" />
           </div>
           <div class="min-w-0">
-            <label for="ed-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-            <input id="ed-amt" required bind:value={editAmount} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white tabular-nums" />
+            <label for="ed-amt" class="mb-1 block text-xs text-slate-300">Amount</label>
+            <MoneyInput id="ed-amt" required prefix="$" allowCents={true} allowNegative={true} bind:value={editAmount} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white" />
           </div>
           <div class="min-w-0">
             <label for="ed-type" class="mb-1 block text-xs text-slate-300">Type</label>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
-  import { dollarsToCents, formatMoney, todayISO } from '../lib/format';
+  import MoneyInput from './MoneyInput.svelte';
+  import { centsToMoneyInput, dollarsToCents, formatMoney, todayISO } from '../lib/format';
   import type { Account } from '../lib/types';
 
   let {
@@ -35,7 +36,7 @@
     if (id !== lastAccountID) {
       lastAccountID = id;
       if (account) {
-        value = (account.current_balance_cents / 100).toFixed(2);
+        value = centsToMoneyInput(account.current_balance_cents, { allowCents: true });
         date = todayISO();
       }
     }
@@ -61,11 +62,14 @@
         <label for="{idPrefix}-val" class="mb-1 block text-xs text-slate-300">
           {(account.ownership_pct ?? 100) < 100 ? fullValueLabel : valueLabel}
         </label>
-        <input
+        <MoneyInput
           id="{idPrefix}-val"
           required
+          prefix="$"
+          allowCents={true}
+          allowNegative={true}
           bind:value
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums"
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
         />
         {#if (account.ownership_pct ?? 100) < 100}
           <p class="mt-1 text-[11px] text-indigo-300">

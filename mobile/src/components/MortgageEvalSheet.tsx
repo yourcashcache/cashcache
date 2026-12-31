@@ -21,6 +21,7 @@ import type {
   MortgageProfile,
 } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
+import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 interface MortgageEvalSheetProps {
@@ -331,22 +332,26 @@ export function MortgageEvalSheet({ account, onClose }: MortgageEvalSheetProps) 
 
                 <View style={styles.twoCol}>
                   <View style={styles.flex1}>
-                    <Text style={[styles.label, { color: colors.textMuted }]}>Monthly P&I ($)</Text>
-                    <TextInput
+                    <Text style={[styles.label, { color: colors.textMuted }]}>Monthly P&amp;I</Text>
+                    <MoneyTextInput
                       style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={true}
                       placeholder="Auto"
                       placeholderTextColor={colors.textSubtle}
-                      keyboardType="decimal-pad"
                       keyboardAppearance={colors.mode}
                       value={monthlyPI}
                       onChangeText={setMonthlyPI}
                     />
                   </View>
                   <View style={styles.flex1}>
-                    <Text style={[styles.label, { color: colors.textMuted }]}>Monthly PMI ($)</Text>
-                    <TextInput
+                    <Text style={[styles.label, { color: colors.textMuted }]}>Monthly PMI</Text>
+                    <MoneyTextInput
                       style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={true}
                       keyboardAppearance={colors.mode}
                       value={monthlyPMI}
                       onChangeText={setMonthlyPMI}
@@ -356,10 +361,12 @@ export function MortgageEvalSheet({ account, onClose }: MortgageEvalSheetProps) 
 
                 <View style={styles.twoCol}>
                   <View style={styles.flex1}>
-                    <Text style={[styles.label, { color: colors.textMuted }]}>Extra / Mo ($)</Text>
-                    <TextInput
+                    <Text style={[styles.label, { color: colors.textMuted }]}>Extra / Mo</Text>
+                    <MoneyTextInput
                       style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={true}
                       keyboardAppearance={colors.mode}
                       value={extraMonthly}
                       onChangeText={setExtraMonthly}

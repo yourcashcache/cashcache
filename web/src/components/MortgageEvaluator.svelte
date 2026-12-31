@@ -9,6 +9,7 @@
     TrendingDown,
     TrendingUp
   } from 'lucide-svelte';
+  import MoneyInput from './MoneyInput.svelte';
   import Sparkline from './Sparkline.svelte';
   import { api } from '../lib/api';
   import { dollarsToCents, formatMoney, trimInput } from '../lib/format';
@@ -430,36 +431,36 @@
   <div class="space-y-3">
     <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-4">
       <div>
-        <label for="sim-bal" class="mb-1 block text-xs text-slate-400">Loan Balance (100% $)</label>
-        <input id="sim-bal" type="number" min="0" bind:value={simBalance} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+        <label for="sim-bal" class="mb-1 block text-xs text-slate-400">Loan Balance (100%)</label>
+        <MoneyInput id="sim-bal" prefix="$" allowCents={true} bind:value={simBalance} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
       </div>
       <div>
         <label for="sim-rate" class="mb-1 block text-xs text-slate-400">Current APR (%)</label>
         <input id="sim-rate" type="number" step="0.05" min="0" max="30" bind:value={simRate} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
       </div>
       <div>
-        <label for="sim-pmt" class="mb-1 block text-xs text-slate-400">Monthly P&amp;I ($ opt.)</label>
-        <input id="sim-pmt" type="number" min="0" placeholder="Auto from term" bind:value={simPayment} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+        <label for="sim-pmt" class="mb-1 block text-xs text-slate-400">Monthly P&amp;I (opt.)</label>
+        <MoneyInput id="sim-pmt" prefix="$" allowCents={true} placeholder="Auto from term" bind:value={simPayment} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
       </div>
       <div>
         <label for="sim-rem" class="mb-1 block text-xs text-slate-400">Remaining Months</label>
         <input id="sim-rem" type="number" min="1" max="600" bind:value={simRemMonths} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
       </div>
       <div>
-        <label for="sim-prop" class="mb-1 block text-xs text-slate-400">Home Value (100% $)</label>
-        <input id="sim-prop" type="number" min="0" bind:value={simPropValue} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+        <label for="sim-prop" class="mb-1 block text-xs text-slate-400">Home Value (100%)</label>
+        <MoneyInput id="sim-prop" prefix="$" allowCents={true} bind:value={simPropValue} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
       </div>
       <div>
-        <label for="sim-pmi" class="mb-1 block text-xs text-slate-400">Monthly PMI ($)</label>
-        <input id="sim-pmi" type="number" min="0" bind:value={simPMI} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+        <label for="sim-pmi" class="mb-1 block text-xs text-slate-400">Monthly PMI</label>
+        <MoneyInput id="sim-pmi" prefix="$" allowCents={true} bind:value={simPMI} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
       </div>
       <div>
         <label for="sim-stay" class="mb-1 block text-xs text-slate-400">Planned Stay (yrs)</label>
         <input id="sim-stay" type="number" min="1" max="40" bind:value={simStayYears} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
       </div>
       <div>
-        <label for="sim-extra" class="mb-1 block text-xs text-slate-400">Extra / Month ($)</label>
-        <input id="sim-extra" type="number" min="0" bind:value={simExtra} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+        <label for="sim-extra" class="mb-1 block text-xs text-slate-400">Extra / Month</label>
+        <MoneyInput id="sim-extra" prefix="$" allowCents={true} bind:value={simExtra} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
       </div>
     </div>
 
@@ -496,8 +497,8 @@
           <input id="sim-cc-pct" type="number" step="0.1" min="0" max="15" bind:value={simClosingPct} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
         </div>
         <div>
-          <label for="sim-cc-flat" class="mb-1 block text-[11px] text-slate-400">Flat Cost ($ ovr.)</label>
-          <input id="sim-cc-flat" type="number" min="0" placeholder="Optional" bind:value={simClosingFlat} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+          <label for="sim-cc-flat" class="mb-1 block text-[11px] text-slate-400">Flat Cost (ovr.)</label>
+          <MoneyInput id="sim-cc-flat" prefix="$" allowCents={true} placeholder="Optional" bind:value={simClosingFlat} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white" />
         </div>
         <div>
           <label for="sim-inv" class="mb-1 block text-[11px] text-slate-400">Invest Return (%)</label>
@@ -516,8 +517,8 @@
           <input id="sim-c15" type="number" step="0.05" min="0" max="30" placeholder="Market" bind:value={simCustom15} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
         </div>
         <div>
-          <label for="sim-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow ($)</label>
-          <input id="sim-escrow" type="number" min="0" placeholder="Tax & Ins" bind:value={simEscrow} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+          <label for="sim-escrow" class="mb-1 block text-[11px] text-slate-400">Monthly Escrow</label>
+          <MoneyInput id="sim-escrow" prefix="$" allowCents={true} placeholder="Tax & Ins" bind:value={simEscrow} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white" />
         </div>
         <div class="min-w-0">
           <label for="sim-orig-date" class="mb-1 block text-[11px] text-slate-400">Origination Date</label>

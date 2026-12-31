@@ -41,6 +41,7 @@ import type {
   MonthlyBudgetSummary,
 } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
+import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 function shiftMonth(monthKey: string, delta: number): string {
@@ -631,9 +632,9 @@ export default function BudgetsScreen() {
                 </Text>
 
                 <Text style={[styles.captionBold, { color: colors.textMuted, marginBottom: spacing.xs }]}>
-                  Monthly Target ($)
+                  Monthly Target
                 </Text>
-                <TextInput
+                <MoneyTextInput
                   style={[
                     styles.input,
                     {
@@ -642,7 +643,9 @@ export default function BudgetsScreen() {
                       color: colors.text,
                     },
                   ]}
-                  keyboardType="decimal-pad"
+                  prefix="$"
+                  prefixColor={colors.textSubtle}
+                  allowCents={true}
                   keyboardAppearance={colors.mode}
                   value={targetInput}
                   onChangeText={setTargetInput}
@@ -684,9 +687,9 @@ export default function BudgetsScreen() {
                 </View>
 
                 <Text style={[styles.captionBold, { color: colors.textMuted, marginBottom: spacing.xs, marginTop: spacing.sm }]}>
-                  Rollover Cap ($) — optional
+                  Rollover Cap — optional
                 </Text>
-                <TextInput
+                <MoneyTextInput
                   style={[
                     styles.input,
                     {
@@ -695,18 +698,20 @@ export default function BudgetsScreen() {
                       color: colors.text,
                     },
                   ]}
+                  prefix="$"
+                  prefixColor={colors.textSubtle}
+                  allowCents={true}
                   placeholder="No cap"
                   placeholderTextColor={colors.textSubtle}
-                  keyboardType="decimal-pad"
                   keyboardAppearance={colors.mode}
                   value={rolloverCapInput}
                   onChangeText={setRolloverCapInput}
                 />
 
                 <Text style={[styles.captionBold, { color: colors.textMuted, marginBottom: spacing.xs, marginTop: spacing.md }]}>
-                  This Month Rollover Override ($) — optional
+                  This Month Rollover Override — optional
                 </Text>
-                <TextInput
+                <MoneyTextInput
                   style={[
                     styles.input,
                     {
@@ -715,9 +720,12 @@ export default function BudgetsScreen() {
                       color: colors.text,
                     },
                   ]}
+                  prefix="$"
+                  prefixColor={colors.textSubtle}
+                  allowCents={true}
+                  allowNegative={true}
                   placeholder="Auto-calculated"
                   placeholderTextColor={colors.textSubtle}
-                  keyboardType="numbers-and-punctuation"
                   keyboardAppearance={colors.mode}
                   value={rolloverOverrideInput}
                   onChangeText={setRolloverOverrideInput}

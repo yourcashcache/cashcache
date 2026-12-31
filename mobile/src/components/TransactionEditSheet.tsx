@@ -18,6 +18,7 @@ import { Plus, Trash2, X } from 'lucide-react-native';
 import { dollarsToCents, formatMoney, safeHexColor } from '@cashcache/core';
 import type { CategoryGroup, Tag, Transaction, TransactionSplit } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
+import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const TXN_TYPES: Transaction['type'][] = ['expense', 'income', 'transfer', 'investment'];
@@ -353,10 +354,12 @@ export function TransactionEditSheet({
 
             <View style={styles.twoCol}>
               <View style={styles.flex1}>
-                <Text style={[styles.label, { color: colors.textMuted }]}>Amount ($)</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text, ...tabularNums }]}
-                  keyboardType="decimal-pad"
+                <Text style={[styles.label, { color: colors.textMuted }]}>Amount</Text>
+                <MoneyTextInput
+                  style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                  prefix="$"
+                  prefixColor={colors.textSubtle}
+                  allowCents={true}
                   keyboardAppearance={colors.mode}
                   value={amount}
                   onChangeText={setAmount}
@@ -605,11 +608,11 @@ export function TransactionEditSheet({
             </View>
             {splits.map((sp, idx) => (
               <View key={sp.key} style={[styles.splitRow, { borderColor: colors.borderSubtle }]}>
-                <TextInput
+                <MoneyTextInput
                   style={[styles.splitAmt, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                  allowCents={true}
                   placeholder="0.00"
                   placeholderTextColor={colors.textSubtle}
-                  keyboardType="decimal-pad"
                   keyboardAppearance={colors.mode}
                   value={sp.amount}
                   onChangeText={(v) =>

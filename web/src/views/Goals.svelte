@@ -8,6 +8,7 @@
     Trash2
   } from 'lucide-svelte';
   import Modal from '../components/Modal.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import MortgageEvaluator, { type HomeEquityPair } from '../components/MortgageEvaluator.svelte';
   import RetirementPlanner from '../components/RetirementPlanner.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -386,12 +387,12 @@
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="g-target" class="mb-1 block text-xs text-slate-300">Target ($)</label>
-            <input id="g-target" required bind:value={gTarget} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <label for="g-target" class="mb-1 block text-xs text-slate-300">Target</label>
+            <MoneyInput id="g-target" required prefix="$" allowCents={true} bind:value={gTarget} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
           <div>
-            <label for="g-curr" class="mb-1 block text-xs text-slate-300">Saved So Far ($)</label>
-            <input id="g-curr" disabled={Boolean(gAccountID)} bind:value={gCurrent} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums disabled:opacity-50" />
+            <label for="g-curr" class="mb-1 block text-xs text-slate-300">Saved So Far</label>
+            <MoneyInput id="g-curr" prefix="$" allowCents={true} disabled={Boolean(gAccountID)} bind:value={gCurrent} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white disabled:opacity-50" />
           </div>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

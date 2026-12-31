@@ -88,13 +88,178 @@ export function trimInput(v: string | number | null | undefined): string {
   return v == null ? '' : String(v).trim();
 }
 
-export function dollarsToCents(input: string | number | null | undefined): number {
+export interface MoneyInputOptions {
+  allowCents?: boolean;
+  allowNegative?: boolean;
+  fixedCents?: boolean;
+  locale?: string;
+}
+
+export function getLocaleNumberSeparators(locale?: string): { group: string; decimal: string } {
+  try {
+    const parts = new Intl.NumberFormat(locale).formatToParts(12345.67);
+    const group = parts.find((p) => p.type === 'group')?.value ?? ',';
+    const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.';
+    return { group, decimal };
+  } catch {
+    return { group: ',', decimal: '.' };
+  }
+}
+
+function normalizeNumericString(raw: string, locale?: string): string {
+  const cleaned = raw.replace(/[$€£¥\s\u00a0\u202f']/g, '').trim();
+  if (!cleaned) return '';
+  const neg = cleaned.startsWith('-');
+  const abs = cleaned.replace(/-/g, '');
+  if (!abs) return neg ? '-' : '';
+
+  const hasComma = abs.includes(',');
+  const hasDot = abs.includes('.');
+  const sep = getLocaleNumberSeparators(locale);
+
+  let normalized = abs;
+  if (hasComma && hasDot) {
+    if (abs.lastIndexOf(',') > abs.lastIndexOf('.')) {
+      // European style: 1.250,50
+      normalized = abs.replace(/\./g, '').replace(/,/g, '.');
+    } else {
+      // US/UK/IN style: 1,250.50
+      normalized = abs.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const commaCount = (abs.match(/,/g) ?? []).length;
+    const afterComma = abs.slice(abs.lastIndexOf(',') + 1);
+    if (commaCount > 1 || afterComma.length === 3) {
+      normalized = abs.replace(/,/g, '');
+    } else if (sep.decimal === ',' && afterComma.length <= 2) {
+      normalized = abs.replace(/,/g, '.');
+    } else {
+      normalized = abs.replace(/,/g, '');
+    }
+  } else if (hasDot) {
+    const dotCount = (abs.match(/\./g) ?? []).length;
+    const afterDot = abs.slice(abs.lastIndexOf('.') + 1);
+    if (dotCount > 1 || (sep.decimal === ',' && afterDot.length === 3)) {
+      normalized = abs.replace(/\./g, '');
+    }
+  }
+  return neg ? `-${normalized}` : normalized;
+}
+
+function groupIntegerDigits(intDigits: string, sepGroup: string, locale?: string): string {
+  if (!intDigits) return '';
+  const stripped = intDigits.replace(/^0+(?=\d)/, '');
+  if (stripped.length <= 15) {
+    try {
+      return new Intl.NumberFormat(locale, {
+        useGrouping: true,
+        maximumFractionDigits: 0
+      }).format(BigInt(stripped));
+    } catch {
+      // Fall through to regex grouping
+    }
+  }
+  return stripped.replace(/\B(?=(\d{3})+(?!\d))/g, sepGroup);
+}
+
+export function formatMoneyInput(
+  raw: string | number | null | undefined,
+  opts?: MoneyInputOptions
+): string {
+  if (raw == null) return '';
+  const allowCents = opts?.allowCents !== false;
+  const allowNegative = Boolean(opts?.allowNegative);
+  const fixedCents = Boolean(opts?.fixedCents);
+  const locale = opts?.locale;
+  const sep = getLocaleNumberSeparators(locale);
+
+  let str: string;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return '';
+    str = allowCents ? (fixedCents ? raw.toFixed(2) : String(raw)) : String(Math.round(raw));
+  } else {
+    str = String(raw);
+  }
+
+  const cleaned = str.replace(/[$€£¥\s\u00a0\u202f']/g, '');
+  if (!cleaned) return '';
+
+  const neg = allowNegative && cleaned.startsWith('-');
+  const abs = cleaned.replace(/-/g, '');
+  if (!abs) return neg ? '-' : '';
+
+  let decIdx = -1;
+  if (typeof raw === 'number') {
+    decIdx = abs.lastIndexOf('.');
+  } else if (sep.decimal !== '.') {
+    if (abs.includes(sep.decimal)) {
+      decIdx = abs.lastIndexOf(sep.decimal);
+    } else if (abs.includes('.')) {
+      const dotCount = (abs.match(/\./g) ?? []).length;
+      const fracLen = abs.length - abs.indexOf('.') - 1;
+      if (dotCount === 1 && fracLen <= 2) {
+        decIdx = abs.indexOf('.');
+      }
+    }
+  } else if (abs.includes('.')) {
+    decIdx = abs.lastIndexOf('.');
+  }
+
+  const intRaw = decIdx === -1 ? abs : abs.slice(0, decIdx);
+  const fracRaw = decIdx === -1 ? '' : abs.slice(decIdx + 1);
+  const intDigits = intRaw.replace(/\D/g, '');
+  const fracDigits = fracRaw.replace(/\D/g, '').slice(0, 2);
+
+  if (!intDigits && !fracDigits && decIdx === -1) {
+    return neg ? '-' : '';
+  }
+
+  const sign = neg ? '-' : '';
+  const formattedInt = intDigits ? groupIntegerDigits(intDigits, sep.group, locale) : '';
+
+  if (!allowCents) {
+    return formattedInt ? `${sign}${formattedInt}` : sign;
+  }
+  if (fixedCents) {
+    if (!intDigits && !fracDigits) return '';
+    return `${sign}${formattedInt || '0'}${sep.decimal}${fracDigits.padEnd(2, '0')}`;
+  }
+  if (decIdx !== -1) {
+    return `${sign}${formattedInt || '0'}${sep.decimal}${fracDigits}`;
+  }
+  return `${sign}${formattedInt}`;
+}
+
+export function centsToMoneyInput(
+  cents: number,
+  opts?: { allowCents?: boolean; locale?: string }
+): string {
+  if (!Number.isFinite(cents)) return '';
+  if (opts?.allowCents === false) {
+    return formatMoneyInput(Math.round(cents / 100), {
+      allowCents: false,
+      allowNegative: true,
+      locale: opts?.locale
+    });
+  }
+  return formatMoneyInput((cents / 100).toFixed(2), {
+    allowCents: true,
+    allowNegative: true,
+    fixedCents: true,
+    locale: opts?.locale
+  });
+}
+
+export function dollarsToCents(
+  input: string | number | null | undefined,
+  locale?: string
+): number {
   if (input == null) return 0;
   if (typeof input === 'number') {
     return Number.isFinite(input) ? Math.round(input * 100) : 0;
   }
-  const cleaned = String(input).replace(/[$,\s]/g, '').trim();
-  if (!cleaned) return 0;
+  const cleaned = normalizeNumericString(String(input), locale);
+  if (!cleaned || cleaned === '-') return 0;
   const neg = cleaned.startsWith('-');
   const absStr = neg ? cleaned.slice(1) : cleaned;
   const [dollarsPart, fracPart = ''] = absStr.split('.');
@@ -108,17 +273,18 @@ export function dollarsToCents(input: string | number | null | undefined): numbe
 }
 
 export function parseOptionalNonNegativeCents(
-  raw: string
+  raw: string,
+  locale?: string
 ): { ok: true; cents: number | null } | { ok: false; error: string } {
-  const cleaned = trimInput(raw).replace(/[$,\s]/g, '');
+  const cleaned = normalizeNumericString(trimInput(raw), locale);
   if (!cleaned) return { ok: true, cents: null };
   if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(cleaned)) {
     return {
       ok: false,
-      error: 'Enter a non-negative dollar amount (for example 0 or 125000.00).'
+      error: 'Enter a non-negative dollar amount (for example 0 or 125,000.00).'
     };
   }
-  return { ok: true, cents: dollarsToCents(cleaned) };
+  return { ok: true, cents: dollarsToCents(cleaned, locale) };
 }
 
 export function todayISO(): string {

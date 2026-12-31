@@ -9,6 +9,7 @@
   import InvestmentIncomeTab from '../components/InvestmentIncomeTab.svelte';
   import MissingInfoBanner from '../components/MissingInfoBanner.svelte';
   import Modal from '../components/Modal.svelte';
+  import MoneyInput from '../components/MoneyInput.svelte';
   import PortfolioBenchmarkCard from '../components/PortfolioBenchmarkCard.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import TaxProfileModal from '../components/TaxProfileModal.svelte';
@@ -1279,12 +1280,12 @@
             <input id="h-sh" required bind:value={hShares} oninput={handleSharesInput} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
           <div class="min-w-0">
-            <label for="h-mv" class="mb-1 block text-xs text-slate-300">Market Value ($)</label>
-            <input id="h-mv" required bind:value={hValue} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <label for="h-mv" class="mb-1 block text-xs text-slate-300">Market Value</label>
+            <MoneyInput id="h-mv" required prefix="$" allowCents={true} bind:value={hValue} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
           <div class="min-w-0">
-            <label for="h-cb" class="mb-1 block text-xs text-slate-300">Cost Basis ($)</label>
-            <input id="h-cb" bind:value={hCost} placeholder="Optional" class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+            <label for="h-cb" class="mb-1 block text-xs text-slate-300">Cost Basis</label>
+            <MoneyInput id="h-cb" prefix="$" allowCents={true} bind:value={hCost} placeholder="Optional" class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
@@ -1327,8 +1328,8 @@
           <input id="it-desc" required bind:value={tDesc} placeholder="VTI Quarterly Dividend" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
         </div>
         <div>
-          <label for="it-amt" class="mb-1 block text-xs text-slate-300">Amount ($)</label>
-          <input id="it-amt" required bind:value={tAmount} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
+          <label for="it-amt" class="mb-1 block text-xs text-slate-300">Amount</label>
+          <MoneyInput id="it-amt" required prefix="$" allowCents={true} allowNegative={true} bind:value={tAmount} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick={() => (showAddTxn = false)} class="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Cancel</button>

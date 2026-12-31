@@ -93,6 +93,17 @@
 
   // Healthcare, Children & Milestones
   let fPreMedHealthcare = $state('0');
+  let fHCMode = $state<'manual' | 'auto'>('manual');
+  let fHCMetal = $state<'bronze' | 'silver' | 'gold'>('silver');
+  let fHCIncludeOOP = $state(true);
+  let fHCOOPAnnual = $state('');
+  let fHCExcessInfl = $state('1.5');
+  let fHCZip = $state('');
+  let fHCEmployerPartner = $state(false);
+  let hcQuoteBusy = $state(false);
+  let hcQuoteMsg = $state('');
+  let hcQuoteErr = $state('');
+  let hcSummary = $derived(plan?.pre_medicare_healthcare ?? null);
   let fAdjustChildSavings = $state(true);
   let fChildren = $state<
     Array<{
@@ -180,6 +191,16 @@
     fPartnerSSAge = String(p.partner_social_security_start_age || 67);
 
     fPreMedHealthcare = centsToMoneyInput(p.pre_medicare_healthcare_monthly_cents ?? 0, { allowCents: false });
+    fHCMode = p.pre_medicare_healthcare_mode === 'auto' ? 'auto' : 'manual';
+    fHCMetal = p.pre_medicare_metal_tier === 'bronze' || p.pre_medicare_metal_tier === 'gold' ? p.pre_medicare_metal_tier : 'silver';
+    fHCIncludeOOP = p.pre_medicare_include_oop !== false;
+    fHCOOPAnnual =
+      p.pre_medicare_oop_annual_cents && p.pre_medicare_oop_annual_cents > 0
+        ? centsToMoneyInput(p.pre_medicare_oop_annual_cents, { allowCents: false })
+        : '';
+    fHCExcessInfl = String(p.pre_medicare_excess_inflation_pct ?? 1.5);
+    fHCZip = p.pre_medicare_zip_code ?? '';
+    fHCEmployerPartner = Boolean(p.pre_medicare_employer_coverage_until_partner_retires);
     fAdjustChildSavings = p.adjust_savings_for_child_changes !== false;
     fChildren = (p.children ?? []).map((c) => ({
       id: c.id,
@@ -344,6 +365,13 @@
       contrib_growth_pct: num(fContribGrowth, 2.5, -5, 20),
       annual_retirement_spend_cents: cents(fRetireSpend),
       pre_medicare_healthcare_monthly_cents: cents(fPreMedHealthcare),
+      pre_medicare_healthcare_mode: fHCMode,
+      pre_medicare_metal_tier: fHCMetal,
+      pre_medicare_include_oop: fHCIncludeOOP,
+      pre_medicare_oop_annual_cents: trimInput(fHCOOPAnnual) ? cents(fHCOOPAnnual) : 0,
+      pre_medicare_excess_inflation_pct: num(fHCExcessInfl, 1.5, 0, 8),
+      pre_medicare_zip_code: trimInput(fHCZip),
+      pre_medicare_employer_coverage_until_partner_retires: fHCEmployerPartner,
       drop_mortgage_at_payoff: fDropMortgage,
       redirect_paid_off_mortgage_to_savings: fRedirectMortgage,
       safe_withdrawal_rate_pct: num(fSWR, 4, 1, 15),
@@ -442,6 +470,31 @@
       evalError = err instanceof Error ? err.message : 'Failed to save retirement plan';
     } finally {
       saveBusy = false;
+    }
+  }
+
+  async function handleFetchHealthcareQuote() {
+    const zip = trimInput(fHCZip);
+    if (!/^\d{5}$/.test(zip)) {
+      hcQuoteErr = 'Enter a valid 5-digit US ZIP code.';
+      hcQuoteMsg = '';
+      return;
+    }
+    hcQuoteBusy = true;
+    hcQuoteErr = '';
+    hcQuoteMsg = '';
+    try {
+      const res = await api.lookupHealthcareQuote(zip, true);
+      if (res.quote.source === 'cms_live') {
+        hcQuoteMsg = `Fetched ${res.quote.plan_year} live rates for ${res.quote.county_name}, ${res.quote.state_code} (Age-40 Silver ${formatCompactDollars(res.quote.age40_silver_monthly_cents / 100)}/mo).`;
+      } else {
+        hcQuoteMsg = res.quote.note || `Using 2026 benchmark for ${res.quote.state_name || 'US'}.`;
+      }
+      await runEvaluate();
+    } catch (err) {
+      hcQuoteErr = err instanceof Error ? err.message : 'Failed to look up healthcare quote';
+    } finally {
+      hcQuoteBusy = false;
     }
   }
 
@@ -1344,23 +1397,179 @@
           </div>
 
           <!-- Pre-Medicare Healthcare Bridge -->
-          <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <label for="ret-hc-mo" class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white">
-                  <HeartPulse class="h-3.5 w-3.5 text-rose-400" />
-                  Pre-Medicare Healthcare / mo
-                </label>
-                <MoneyInput id="ret-hc-mo" prefix="$" allowCents={false} placeholder="e.g. 1,200" bind:value={fPreMedHealthcare} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
-                <p class="mt-1 text-[10px] text-slate-500">
-                  {#if pre65Years > 0}
-                    Applies for {pre65Years} yr{pre65Years === 1 ? '' : 's'} (age {retireAgeNum} → 65) before Medicare.
-                  {:else}
-                    Retiring at 65+ (Medicare eligible).
-                  {/if}
-                </p>
+          <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <HeartPulse class="h-3.5 w-3.5 text-rose-400" />
+                Pre-Medicare Healthcare Bridge
+                {#if hcSummary?.location_label}
+                  <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-normal text-slate-300">{hcSummary.location_label}</span>
+                {/if}
               </div>
+              <SegmentedControl
+                size="xs"
+                ariaLabel="Pre-Medicare healthcare mode"
+                options={[
+                  { value: 'auto', label: 'Auto (Market)' },
+                  { value: 'manual', label: 'Manual' }
+                ]}
+                value={fHCMode}
+                onChange={(v) => {
+                  fHCMode = v === 'auto' ? 'auto' : 'manual';
+                  scheduleEvaluate();
+                }}
+              />
             </div>
+
+            <!-- ZIP Lookup Row -->
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div class="w-full sm:w-40">
+                <label for="ret-hc-zip" class="mb-1 block text-[11px] text-slate-400">ZIP Code (optional)</label>
+                <input
+                  id="ret-hc-zip"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="5"
+                  placeholder="e.g. 27360"
+                  bind:value={fHCZip}
+                  oninput={scheduleEvaluate}
+                  class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums"
+                />
+              </div>
+              <button
+                type="button"
+                onclick={handleFetchHealthcareQuote}
+                disabled={hcQuoteBusy || !/^\d{5}$/.test(trimInput(fHCZip))}
+                class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              >
+                {hcQuoteBusy ? 'Fetching…' : 'Fetch Live Quote'}
+              </button>
+              {#if !snapshot?.cms_marketplace_active}
+                <p class="text-[10px] text-slate-500">
+                  Add a free CMS API key in Settings (Owner) for live county rates; using 2026 state benchmarks.
+                </p>
+              {/if}
+            </div>
+            {#if hcQuoteMsg}
+              <p class="text-[11px] text-emerald-300">{hcQuoteMsg}</p>
+            {/if}
+            {#if hcQuoteErr}
+              <p class="text-[11px] text-rose-300">{hcQuoteErr}</p>
+            {/if}
+
+            {#if fHCMode === 'auto'}
+              <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label for="ret-hc-metal" class="mb-1 block text-[11px] text-slate-400">ACA Metal Tier</label>
+                  <select id="ret-hc-metal" bind:value={fHCMetal} onchange={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white">
+                    <option value="bronze">Bronze (~0.78× Silver)</option>
+                    <option value="silver">Silver (Benchmark SLCSP)</option>
+                    <option value="gold">Gold (~1.15× Silver)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="ret-hc-infl" class="mb-1 block text-[11px] text-slate-400">Excess Med Inflation (%)</label>
+                  <input id="ret-hc-infl" type="number" step="0.1" min="0" max="8" bind:value={fHCExcessInfl} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                </div>
+                <div>
+                  <label for="ret-hc-oop" class="mb-1 block text-[11px] text-slate-400">OOP Buffer / yr (Auto)</label>
+                  <MoneyInput id="ret-hc-oop" prefix="$" allowCents={false} placeholder="Tier default" disabled={!fHCIncludeOOP} bind:value={fHCOOPAnnual} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white disabled:opacity-40" />
+                </div>
+                <div class="flex flex-col justify-end gap-1.5 pb-1">
+                  <label class="inline-flex items-center gap-2 text-[11px] text-slate-300">
+                    <input type="checkbox" bind:checked={fHCIncludeOOP} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                    Include OOP buffer
+                  </label>
+                  {#if fHasPartner && fPartnerWorking}
+                    <label class="inline-flex items-center gap-2 text-[11px] text-slate-300">
+                      <input type="checkbox" bind:checked={fHCEmployerPartner} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                      Partner employer plan until retired
+                    </label>
+                  {/if}
+                </div>
+              </div>
+              {#if hcSummary?.applicable}
+                <div class="grid grid-cols-2 gap-2 text-[11px] tabular-nums sm:grid-cols-4">
+                  <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+                    <div class="text-[10px] text-slate-400">Start / mo (age {hcSummary.first_year_age})</div>
+                    <div class="font-semibold text-white">{formatCompactDollars(hcSummary.first_year_total_monthly_real_cents / 100)}</div>
+                    <div class="text-[10px] text-slate-500">
+                      Prem {formatCompactDollars(hcSummary.first_year_monthly_premium_real_cents / 100)}{hcSummary.first_year_monthly_oop_real_cents > 0 ? ` + OOP ${formatCompactDollars(hcSummary.first_year_monthly_oop_real_cents / 100)}` : ''}
+                    </div>
+                  </div>
+                  <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+                    <div class="text-[10px] text-slate-400">Peak / mo</div>
+                    <div class="font-semibold text-white">{formatCompactDollars(hcSummary.peak_monthly_real_cents / 100)}</div>
+                    <div class="text-[10px] text-slate-500">3:1 age curve + med infl</div>
+                  </div>
+                  <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+                    <div class="text-[10px] text-slate-400">Total Pre-65 Bridge</div>
+                    <div class="font-semibold text-white">{formatCompactDollars(hcSummary.total_bridge_cost_real_cents / 100)}</div>
+                    <div class="text-[10px] text-slate-500">{hcSummary.bridge_years} yr{hcSummary.bridge_years === 1 ? '' : 's'}</div>
+                  </div>
+                  <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+                    <div class="text-[10px] text-slate-400">Covered Household</div>
+                    <div class="font-semibold text-white">{hcSummary.first_year_household_size} {hcSummary.first_year_household_size === 1 ? 'person' : 'people'}</div>
+                    <div class="text-[10px] text-slate-500">{hcSummary.metal_tier.toUpperCase()} tier</div>
+                  </div>
+                </div>
+              {:else}
+                <p class="text-[11px] text-slate-500">No pre-Medicare ACA gap (Medicare eligible at 65+ or covered by partner's employer).</p>
+              {/if}
+            {:else}
+              <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label for="ret-hc-mo" class="mb-1 flex items-center justify-between gap-2 text-xs font-semibold text-white">
+                    <span>Manual Monthly Cost</span>
+                    {#if hcSummary?.applicable && hcSummary.first_year_total_monthly_real_cents > 0}
+                      <button
+                        type="button"
+                        onclick={() => {
+                          fPreMedHealthcare = centsToMoneyInput(hcSummary!.first_year_total_monthly_real_cents, { allowCents: false });
+                          scheduleEvaluate();
+                        }}
+                        class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/25 tabular-nums"
+                      >
+                        Est {formatCompactDollars(hcSummary.first_year_total_monthly_real_cents / 100)}/mo
+                      </button>
+                    {/if}
+                  </label>
+                  <MoneyInput id="ret-hc-mo" prefix="$" allowCents={false} placeholder="e.g. 1,200" bind:value={fPreMedHealthcare} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+                  <p class="mt-1 text-[10px] text-slate-500">
+                    {#if pre65Years > 0}
+                      Applies for {pre65Years} yr{pre65Years === 1 ? '' : 's'} (age {retireAgeNum} → 65) before Medicare.
+                    {:else}
+                      Retiring at 65+ (Medicare eligible).
+                    {/if}
+                  </p>
+                </div>
+              </div>
+            {/if}
+
+            {#if hcSummary?.applicable}
+              <div class="rounded-lg border p-2.5 text-[11px] {hcSummary.over_fpl_cliff ? 'border-amber-500/40 bg-amber-500/10' : 'border-slate-800 bg-slate-900/60'}">
+                <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                  <span class="font-semibold {hcSummary.over_fpl_cliff ? 'text-amber-200' : 'text-slate-200'}">
+                    2026 ACA Subsidy &amp; 400% FPL Check ({hcSummary.estimated_fpl_pct.toFixed(0)}% FPL)
+                  </span>
+                  <span class="text-slate-300">
+                    MAGI {formatCompactDollars(hcSummary.projected_pre65_magi_real_cents / 100)} vs 400% cliff {formatCompactDollars(hcSummary.fpl_400_threshold_real_cents / 100)}
+                  </span>
+                </div>
+                <div class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] tabular-nums text-slate-300">
+                  <span>Sticker: <strong>{formatCompactDollars(hcSummary.first_year_total_monthly_real_cents / 100)}/mo</strong></span>
+                  <span>Est. APTC: <strong class="text-emerald-300">{formatCompactDollars(hcSummary.estimated_monthly_aptc_real_cents / 100)}/mo</strong></span>
+                  <span>Est. Net: <strong>{formatCompactDollars(hcSummary.estimated_net_monthly_after_aptc_real_cents / 100)}/mo</strong></span>
+                </div>
+                {#if hcSummary.guidance && hcSummary.guidance.length > 0}
+                  <ul class="mt-1.5 list-disc space-y-0.5 pl-4 text-[10px] leading-relaxed text-slate-300">
+                    {#each hcSummary.guidance as tip}
+                      <li>{tip}</li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+            {/if}
           </div>
 
           <!-- Children & College Estimator -->

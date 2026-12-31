@@ -20,6 +20,7 @@ import (
 	"cashcache/internal/config"
 	"cashcache/internal/crypto"
 	"cashcache/internal/domain"
+	"cashcache/internal/healthcare"
 	"cashcache/internal/icons"
 	"cashcache/internal/marketdata"
 	"cashcache/internal/mortgage"
@@ -348,6 +349,7 @@ func main() {
 		}()
 	}
 
+	hcSvc := healthcare.NewService(st, cipher, cfg.CMSMarketplaceAPIKey, logger)
 	apiSrv := api.NewServer(st, authSvc, syncSvc, logger, distFS, api.ServerOptions{
 		Cipher:             cipher,
 		DataDir:            cfg.DataDir,
@@ -359,6 +361,7 @@ func main() {
 		Icons:              iconSvc,
 		Mortgage:           mortgage.NewService(st, logger),
 		MarketData:         marketSvc,
+		Healthcare:         hcSvc,
 	})
 
 	httpSrv := &http.Server{
@@ -502,6 +505,17 @@ func rotateMasterKEK(ctx context.Context, st store.Store, oldMaster, newMaster *
 		plan.VAPIDJSON = &rotatedVAPID
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return 0, fmt.Errorf("load vapid_keys: %w", err)
+	}
+
+	// Re-encrypt UI-saved CMS Marketplace API key under the new system subkey.
+	if rawCMS, err := st.GetAppSetting(ctx, healthcare.SettingCMSAPIKey); err == nil && strings.TrimSpace(rawCMS) != "" {
+		rotatedCMS, err := healthcare.ReencryptAPIKeySetting(oldMaster, newMaster, rawCMS)
+		if err != nil {
+			return 0, fmt.Errorf("rotate %s: %w", healthcare.SettingCMSAPIKey, err)
+		}
+		plan.CMSAPIKeyJSON = &rotatedCMS
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return 0, fmt.Errorf("load %s: %w", healthcare.SettingCMSAPIKey, err)
 	}
 
 	// Re-encrypt all Web Push subscription keys under the new system subkey.

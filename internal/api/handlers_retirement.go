@@ -10,6 +10,7 @@ import (
 
 	"cashcache/internal/auth"
 	"cashcache/internal/domain"
+	"cashcache/internal/healthcare"
 	"cashcache/internal/mortgage"
 	"cashcache/internal/retirement"
 	"cashcache/internal/store"
@@ -26,13 +27,18 @@ func (s *Server) handleGetRetirementPlan(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 
-	snap, err := s.buildRetirementSnapshot(ctx)
+	snap, err := s.buildRetirementSnapshot(ctx, user.ID, "")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load financial snapshot for retirement plan")
 		return
 	}
 
 	profile, saved := s.loadRetirementProfile(ctx, user.ID, snap)
+	if saved && s.healthcare != nil && healthcare.ValidateZipCode(profile.PreMedicareZipCode) {
+		if q, ok := s.healthcare.GetCachedQuote(ctx, profile.PreMedicareZipCode); ok {
+			snap.HealthcareQuote = q
+		}
+	}
 	plan := retirement.Evaluate(snap, profile)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -73,7 +79,8 @@ func (s *Server) handleSaveRetirementProfile(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleEvaluateRetirement(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFromContext(r.Context()); !ok {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
@@ -87,7 +94,7 @@ func (s *Server) handleEvaluateRetirement(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	snap, err := s.buildRetirementSnapshot(r.Context())
+	snap, err := s.buildRetirementSnapshot(r.Context(), user.ID, req.PreMedicareZipCode)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load financial snapshot for retirement evaluation")
 		return
@@ -142,7 +149,7 @@ func (s *Server) loadRetirementProfile(ctx context.Context, userID string, snap 
 	return p, true
 }
 
-func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapshot, error) {
+func (s *Server) buildRetirementSnapshot(ctx context.Context, userID, zipCode string) (retirement.Snapshot, error) {
 	now := time.Now().UTC()
 	oneYearAgo := now.AddDate(-1, 0, 0).Format("2006-01-02")
 	today := now.Format("2006-01-02")
@@ -436,6 +443,23 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context) (retirement.Snapsh
 			}
 		}
 		snap.Mortgages = append(snap.Mortgages, ms)
+	}
+
+	// Tax state & cached ACA Marketplace quote context (no outbound network calls during evaluate)
+	if userID != "" {
+		if tp, ok := s.loadTaxProfile(ctx, userID); ok {
+			res := taxprofile.Resolve(tp)
+			snap.StateCode = res.StateCode
+			snap.StateName = res.StateName
+		}
+	}
+	if s.healthcare != nil {
+		snap.CMSMarketplaceActive = s.healthcare.GetKeyStatus(ctx).Configured
+		if healthcare.ValidateZipCode(zipCode) {
+			if q, ok := s.healthcare.GetCachedQuote(ctx, zipCode); ok {
+				snap.HealthcareQuote = q
+			}
+		}
 	}
 
 	return snap, nil

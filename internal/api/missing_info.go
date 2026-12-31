@@ -63,8 +63,8 @@ func (s *Server) buildDashboardMissingInfo(ctx context.Context, userID string, a
 				ID:          "missing_state",
 				Severity:    "high",
 				Title:       "US state not set",
-				Detail:      "Add your US state to calculate accurate state tax savings on cash sweeps, taxable bonds, tax-loss harvesting, YTD investment taxes, and retirement projections.",
-				Impacts:     "Cash Sweep · Bonds · TLH · YTD Tax · Retirement",
+				Detail:      "Add your US state to calculate accurate state tax savings on cash sweeps, taxable bonds, tax-loss harvesting, YTD investment taxes, retirement projections, and pre-Medicare ACA premiums.",
+				Impacts:     "Cash Sweep · Bonds · TLH · YTD Tax · Retirement · Pre-Medicare ACA",
 				ActionLabel: "Set State",
 				ActionKind:  "tax_profile",
 			})

@@ -7,6 +7,7 @@ import type {
   CashFlowReport,
   Category,
   CategoryGroup,
+  CMSIntegrationStatus,
   ConnectionsResponse,
   CSVImportResult,
   DashboardSummary,
@@ -14,6 +15,7 @@ import type {
   DeviceLoginResponse,
   DeviceTokenInfo,
   Goal,
+  HealthcareQuoteResponse,
   HoldingDetail,
   InvestmentActivityResponse,
   MonthlyBudgetSummary,
@@ -808,6 +810,26 @@ export function createApiClient(options: ApiClientOptions = {}) {
       request<{ snapshot: RetirementSnapshot; plan: RetirementPlanResult }>('/retirement/evaluate', {
         method: 'POST',
         body: JSON.stringify(profile)
+      }),
+    lookupHealthcareQuote: (zipCode: string, forceRefresh = true) =>
+      request<HealthcareQuoteResponse>('/retirement/healthcare-quote', {
+        method: 'POST',
+        body: JSON.stringify({ zip_code: zipCode, force_refresh: forceRefresh })
+      }),
+    getCMSIntegration: () => request<CMSIntegrationStatus>('/system/integrations/cms-marketplace'),
+    saveCMSIntegration: (apiKey: string) =>
+      request<CMSIntegrationStatus>('/system/integrations/cms-marketplace', {
+        method: 'PUT',
+        body: JSON.stringify({ api_key: apiKey })
+      }),
+    deleteCMSIntegration: () =>
+      request<CMSIntegrationStatus>('/system/integrations/cms-marketplace', {
+        method: 'DELETE'
+      }),
+    testCMSIntegration: (apiKey?: string) =>
+      request<{ ok: boolean; sample_county: string }>('/system/integrations/cms-marketplace/test', {
+        method: 'POST',
+        body: JSON.stringify(apiKey ? { api_key: apiKey } : {})
       })
   };
 }

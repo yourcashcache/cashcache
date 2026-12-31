@@ -419,3 +419,92 @@ func TestZeroTaxableCostBasisNotTreatedAsDefault(t *testing.T) {
 			resZero.Years[1].EstimatedTaxCents, resDefault.Years[1].EstimatedTaxCents)
 	}
 }
+
+func TestPreMedicareACAAutoAndManualSummary(t *testing.T) {
+	snap := Snapshot{
+		TaxableInvestmentCents: 200_000_00,
+		TaxDeferredCents:       900_000_00,
+		HSACents:               50_000_00,
+		StateCode:              "NC",
+		StateName:              "North Carolina",
+	}
+
+	// 1. Auto mode: age-indexed rising cost 55 -> 64, drops to 0 at 65, partner employer bridge skips 55-57
+	p := DefaultProfile(snap)
+	p.CurrentAge = 50
+	p.RetirementAge = 55
+	p.LifeExpectancyAge = 80
+	p.FilingStatus = "mfj"
+	p.HasPartner = true
+	p.PartnerCurrentAge = 50
+	p.PartnerWorking = true
+	p.PartnerRetirementAge = 58
+	p.PreMedicareHealthcareMode = "auto"
+	p.PreMedicareMetalTier = "silver"
+	p.PreMedicareExcessInflationPct = 1.5
+	p.PreMedicareEmployerCoverageUntilPartnerRetires = true
+	p.AnnualRetirementSpendCents = 110_000_00
+
+	if msg := ValidateProfile(p); msg != "" {
+		t.Fatalf("expected valid auto healthcare profile, got: %s", msg)
+	}
+	res := Evaluate(snap, p)
+	hc := res.PreMedicareHealthcare
+	if hc == nil || !hc.Applicable || hc.Mode != "auto" || hc.Source != "state_2026" {
+		t.Fatalf("unexpected auto healthcare summary: %+v", hc)
+	}
+	if hc.FirstYearAge != 58 {
+		t.Fatalf("expected employer coverage to defer bridge until age 58, got %d", hc.FirstYearAge)
+	}
+	if hc.BridgeYears != 7 { // ages 58..64
+		t.Fatalf("expected 7 bridge years (58..64), got %d", hc.BridgeYears)
+	}
+	if hc.PeakMonthlyRealCents <= hc.FirstYearTotalMonthlyRealCents {
+		t.Fatalf("expected peak monthly (%d) > start monthly (%d) due to age curve + excess inflation", hc.PeakMonthlyRealCents, hc.FirstYearTotalMonthlyRealCents)
+	}
+
+	var hcReal57, hcReal58, hcReal64, hcReal65 float64
+	for _, yr := range res.Years {
+		switch yr.Age {
+		case 57:
+			hcReal57 = float64(yr.HealthcareCents) / yr.Deflator
+		case 58:
+			hcReal58 = float64(yr.HealthcareCents) / yr.Deflator
+		case 64:
+			hcReal64 = float64(yr.HealthcareCents) / yr.Deflator
+		case 65:
+			hcReal65 = float64(yr.HealthcareCents) / yr.Deflator
+		}
+	}
+	if hcReal57 != 0 || hcReal58 <= 0 || hcReal64 <= hcReal58 || hcReal65 != 0 {
+		t.Fatalf("unexpected healthcare curve: age57=%.0f age58=%.0f age64=%.0f age65=%.0f", hcReal57, hcReal58, hcReal64, hcReal65)
+	}
+
+	// 2. Manual mode keeps flat manual cost in simulation while still providing market summary & FPL cliff info
+	pm := p
+	pm.PreMedicareHealthcareMode = "manual"
+	pm.PreMedicareEmployerCoverageUntilPartnerRetires = false
+	pm.PreMedicareHealthcareMonthlyCents = 100_000 // $1,000/mo
+	resM := Evaluate(snap, pm)
+	if resM.PreMedicareHealthcare == nil || !resM.PreMedicareHealthcare.Applicable || resM.PreMedicareHealthcare.Mode != "manual" {
+		t.Fatalf("expected manual healthcare summary to remain applicable: %+v", resM.PreMedicareHealthcare)
+	}
+	if resM.PreMedicareHealthcare.FPL400ThresholdRealCents <= 0 {
+		t.Fatalf("expected FPL 400%% threshold populated: %+v", resM.PreMedicareHealthcare)
+	}
+	for _, yr := range resM.Years {
+		if yr.Age == 56 {
+			gotReal := float64(yr.HealthcareCents) / yr.Deflator
+			if math.Abs(gotReal-1_200_000) > 100 {
+				t.Fatalf("expected manual flat $12,000/yr real at age 56, got %.0f", gotReal)
+			}
+		}
+	}
+
+	// 3. Invalid ZIP code fails validation
+	badZip := p
+	badZip.PreMedicareZipCode = "2736"
+	if ValidateProfile(badZip) == "" {
+		t.Fatal("expected validation error for 4-digit ZIP")
+	}
+}

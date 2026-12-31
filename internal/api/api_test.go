@@ -26,6 +26,7 @@ import (
 	"cashcache/internal/auth"
 	"cashcache/internal/crypto"
 	"cashcache/internal/domain"
+	"cashcache/internal/healthcare"
 	"cashcache/internal/marketdata"
 	"cashcache/internal/mortgage"
 	"cashcache/internal/providers"
@@ -3865,5 +3866,197 @@ func TestMarketQuotesAndBenchmarkAPI(t *testing.T) {
 	resp.Body.Close()
 	if len(detail.PriceHistory) < 2 {
 		t.Fatalf("expected price_history in holding-detail, got len=%d", len(detail.PriceHistory))
+	}
+}
+
+func TestCMSMarketplaceIntegrationAndHealthcareQuote(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+
+	const expectedKey = "cms-owner-api-key-9876"
+	mockCMS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("apikey") != expectedKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/counties/by/zip/27360":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"counties": []map[string]any{
+					{"fips": "37057", "name": "Davidson County", "state": "NC"},
+				},
+			})
+		case "/api/v1/plans/search":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"plans": []map[string]any{
+					{"metal_level": "Bronze", "premium": 420.0},
+					{"metal_level": "Silver", "premium": 580.0},
+					{"metal_level": "Silver", "premium": 610.0, "deductibles": []map[string]any{{"amount": 4500}}, "moops": []map[string]any{{"amount": 8700}}},
+					{"metal_level": "Gold", "premium": 700.0},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockCMS.Close()
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	hcSvc := healthcare.NewService(st, cipher, "", nil)
+	hcSvc.SetBaseURL(mockCMS.URL)
+	hcSvc.SetHTTPClient(mockCMS.Client())
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{
+		Cipher:     cipher,
+		DataDir:    t.TempDir(),
+		Healthcare: hcSvc,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	ownerJar, _ := cookiejar.New(nil)
+	ownerClient := &http.Client{Jar: ownerJar}
+	resp := doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Create a non-owner household member
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/users", map[string]string{
+		"username": "member",
+		"password": "securepassword123",
+		"role":     "member",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create member status=%d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	memberJar, _ := cookiejar.New(nil)
+	memberClient := &http.Client{Jar: memberJar}
+	resp = doReq(t, memberClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "member",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// 1. Member is forbidden (403) on all owner integration routes
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/system/integrations/cms-marketplace"},
+		{http.MethodPut, "/api/v1/system/integrations/cms-marketplace"},
+		{http.MethodDelete, "/api/v1/system/integrations/cms-marketplace"},
+		{http.MethodPost, "/api/v1/system/integrations/cms-marketplace/test"},
+	} {
+		resp = doReq(t, memberClient, tc.method, ts.URL+tc.path, map[string]string{"api_key": expectedKey})
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("expected 403 for member on %s %s, got %d", tc.method, tc.path, resp.StatusCode)
+		}
+	}
+
+	// 2. Owner saves API key -> stored encrypted (sys1:), raw key never exposed
+	resp = doReq(t, ownerClient, http.MethodPut, ts.URL+"/api/v1/system/integrations/cms-marketplace", map[string]string{
+		"api_key": expectedKey,
+	})
+	var ks healthcare.KeyStatus
+	_ = json.NewDecoder(resp.Body).Decode(&ks)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !ks.Configured || ks.Source != "ui" || ks.MaskedHint != "••••9876" {
+		t.Fatalf("unexpected save key response: status=%d ks=%+v", resp.StatusCode, ks)
+	}
+	rawSetting, err := st.GetAppSetting(ctx, healthcare.SettingCMSAPIKey)
+	if err != nil {
+		t.Fatalf("GetAppSetting: %v", err)
+	}
+	if strings.Contains(rawSetting, expectedKey) || !strings.Contains(rawSetting, crypto.SystemPrefix) {
+		t.Fatalf("expected sys1: encrypted key without plaintext, got %q", rawSetting)
+	}
+
+	resp = doReq(t, ownerClient, http.MethodGet, ts.URL+"/api/v1/system/integrations/cms-marketplace", nil)
+	rawGet, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(rawGet), expectedKey) {
+		t.Fatalf("GET status=%d leaked key or failed: %s", resp.StatusCode, string(rawGet))
+	}
+
+	// 3. Test endpoint verifies saved key
+	resp = doReq(t, ownerClient, http.MethodPost, ts.URL+"/api/v1/system/integrations/cms-marketplace/test", map[string]string{})
+	var testRes struct {
+		OK           bool   `json:"ok"`
+		SampleCounty string `json:"sample_county"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&testRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !testRes.OK || !strings.Contains(testRes.SampleCounty, "Davidson County") {
+		t.Fatalf("unexpected test response: status=%d res=%+v", resp.StatusCode, testRes)
+	}
+
+	// 4. Member can look up quote using the owner-configured key (and it caches for evaluate)
+	resp = doReq(t, memberClient, http.MethodPost, ts.URL+"/api/v1/retirement/healthcare-quote", map[string]any{
+		"zip_code":      "27360",
+		"force_refresh": true,
+	})
+	var qRes struct {
+		Quote            healthcare.MarketQuote `json:"quote"`
+		CMSAPIConfigured bool                   `json:"cms_api_configured"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&qRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !qRes.CMSAPIConfigured || qRes.Quote.Source != "cms_live" || qRes.Quote.Age40SilverMonthlyCents != 61000 {
+		t.Fatalf("unexpected quote response: status=%d res=%+v", resp.StatusCode, qRes)
+	}
+
+	// 5. Evaluate picks up the cached CMS live quote cleanly
+	resp = doReq(t, memberClient, http.MethodPost, ts.URL+"/api/v1/retirement/evaluate", map[string]any{
+		"current_age":                        50,
+		"retirement_age":                     55,
+		"life_expectancy_age":                85,
+		"filing_status":                      "single",
+		"annual_gross_income_cents":          12000000,
+		"annual_retirement_spend_cents":      8000000,
+		"safe_withdrawal_rate_pct":           4,
+		"social_security_start_age":          67,
+		"inflation_pct":                      2.5,
+		"custom_return_pct":                  8,
+		"custom_volatility_pct":              13.5,
+		"pre_medicare_healthcare_mode":       "auto",
+		"pre_medicare_metal_tier":            "silver",
+		"pre_medicare_excess_inflation_pct":  1.5,
+		"pre_medicare_zip_code":              "27360",
+	})
+	var evalRes struct {
+		Snapshot struct {
+			CMSMarketplaceActive bool `json:"cms_marketplace_active"`
+		} `json:"snapshot"`
+		Plan struct {
+			PreMedicareHealthcare struct {
+				Applicable    bool   `json:"applicable"`
+				Source        string `json:"source"`
+				LocationLabel string `json:"location_label"`
+			} `json:"pre_medicare_healthcare"`
+		} `json:"plan"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&evalRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !evalRes.Snapshot.CMSMarketplaceActive || !evalRes.Plan.PreMedicareHealthcare.Applicable || evalRes.Plan.PreMedicareHealthcare.Source != "cms_live" {
+		t.Fatalf("unexpected evaluate response: status=%d res=%+v", resp.StatusCode, evalRes)
+	}
+
+	// 6. Owner deletes key
+	resp = doReq(t, ownerClient, http.MethodDelete, ts.URL+"/api/v1/system/integrations/cms-marketplace", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&ks)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || ks.Configured || ks.Source != "none" {
+		t.Fatalf("unexpected delete response: status=%d ks=%+v", resp.StatusCode, ks)
 	}
 }

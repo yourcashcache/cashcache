@@ -37,6 +37,7 @@ type Config struct {
 	PlaidWebhookURL        string
 	PlaidWebhookSecret     crypto.RedactedString
 	RentCastAPIKey         crypto.RedactedString
+	CMSMarketplaceAPIKey   crypto.RedactedString
 	VAPIDSubject           string
 	SyncIntervalHours       int
 	BackupRetentionDays     int
@@ -131,6 +132,10 @@ func Load(logger *slog.Logger) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	cmsAPIKey, err := loadSecretEnvOrFile("CMS_MARKETPLACE_API_KEY", "CMS_MARKETPLACE_API_KEY_FILE", logger)
+	if err != nil {
+		return Config{}, err
+	}
 
 	authTrustedHeader := strings.TrimSpace(os.Getenv("AUTH_TRUSTED_HEADER"))
 	trustedCIDRs, trustedExplicit, err := parseTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS"))
@@ -174,6 +179,7 @@ func Load(logger *slog.Logger) (Config, error) {
 		PlaidWebhookURL:        strings.TrimSpace(os.Getenv("PLAID_WEBHOOK_URL")),
 		PlaidWebhookSecret:     plaidWebhookSecret,
 		RentCastAPIKey:         rentcastAPIKey,
+		CMSMarketplaceAPIKey:   cmsAPIKey,
 		VAPIDSubject:           vapidSubject,
 		SyncIntervalHours:       syncInterval,
 		BackupRetentionDays:     backupRetention,

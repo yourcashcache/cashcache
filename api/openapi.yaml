@@ -2999,6 +2999,115 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
 
+  /api/v1/retirement/healthcare-quote:
+    post:
+      tags: [Retirement]
+      summary: Look up county-level ACA benchmark quote by ZIP code via CMS Marketplace API (with 2026 state fallback)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [zip_code]
+              properties:
+                zip_code: { type: string }
+                force_refresh: { type: boolean }
+      responses:
+        "200":
+          description: Healthcare market benchmark quote
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quote, cms_api_configured]
+                properties:
+                  quote: { type: object }
+                  cms_api_configured: { type: boolean }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/system/integrations/cms-marketplace:
+    get:
+      tags: [System]
+      summary: Get CMS Marketplace API key configuration status (owner only)
+      responses:
+        "200":
+          description: Key configuration status (raw key is never returned)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [configured, source]
+                properties:
+                  configured: { type: boolean }
+                  source: { type: string, enum: [ui, env, none] }
+                  masked_hint: { type: string }
+                  updated_at: { type: string }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [System]
+      summary: Save encrypted CMS Marketplace API key (owner only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key]
+              properties:
+                api_key: { type: string }
+      responses:
+        "200":
+          description: Saved key configuration status
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [System]
+      summary: Remove UI-saved CMS Marketplace API key (owner only)
+      responses:
+        "200":
+          description: Updated key configuration status
+          content:
+            application/json:
+              schema: { type: object }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/system/integrations/cms-marketplace/test:
+    post:
+      tags: [System]
+      summary: Verify CMS Marketplace API key against public county lookup (owner only)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                api_key: { type: string }
+      responses:
+        "200":
+          description: API key verification succeeded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, sample_county]
+                properties:
+                  ok: { type: boolean }
+                  sample_county: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
 components:
   securitySchemes:
     BearerAuth:

@@ -29,6 +29,7 @@
   import type {
     AppLockPrefs,
     BackupInfo,
+    CMSIntegrationStatus,
     DeviceTokenInfo,
     NotificationPrefs,
     PasskeyInfo,
@@ -125,6 +126,13 @@
   let newUserPass = $state('');
   let newUserRole = $state('member');
   let backingUp = $state(false);
+
+  // Owner-only CMS Marketplace API integration state
+  let cmsStatus = $state<CMSIntegrationStatus>({ configured: false, source: 'none' });
+  let cmsKeyInput = $state('');
+  let cmsBusy = $state(false);
+  let cmsMessage = $state('');
+  let cmsError = $state('');
 
   // Passkey & App Lock state
   let passkeySupported = $state(false);
@@ -541,6 +549,11 @@
         backups = bRes.backups;
         const uRes = await api.listUsers();
         household = uRes.users;
+        try {
+          cmsStatus = await api.getCMSIntegration();
+        } catch {
+          // Non-fatal
+        }
       }
       await loadNotifications();
       await loadPasskeys();
@@ -555,6 +568,61 @@
       }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed loading settings';
+    }
+  }
+
+  async function handleSaveCMSKey(e: SubmitEvent) {
+    e.preventDefault();
+    if (!cmsKeyInput.trim()) return;
+    cmsBusy = true;
+    cmsError = '';
+    cmsMessage = '';
+    try {
+      cmsStatus = await api.saveCMSIntegration(cmsKeyInput.trim());
+      cmsKeyInput = '';
+      cmsMessage = 'CMS Marketplace API key saved and encrypted at rest.';
+      ui.toast.success('CMS Marketplace API key saved');
+    } catch (err) {
+      cmsError = err instanceof Error ? err.message : 'Failed to save CMS API key';
+    } finally {
+      cmsBusy = false;
+    }
+  }
+
+  async function handleTestCMSKey() {
+    cmsBusy = true;
+    cmsError = '';
+    cmsMessage = '';
+    try {
+      const res = await api.testCMSIntegration(cmsKeyInput.trim() || undefined);
+      cmsMessage = `Verified against CMS API (${res.sample_county}).`;
+      ui.toast.success(`CMS API verified: ${res.sample_county}`);
+    } catch (err) {
+      cmsError = err instanceof Error ? err.message : 'CMS API verification failed';
+    } finally {
+      cmsBusy = false;
+    }
+  }
+
+  async function handleRemoveCMSKey() {
+    const ok = await ui.confirmDialog({
+      title: 'Remove CMS Marketplace API key',
+      message: 'Remove the UI-saved CMS Marketplace API key? Healthcare estimates will fall back to 2026 state averages (or an environment variable key, if configured).',
+      confirmLabel: 'Remove',
+      destructive: true
+    });
+    if (!ok) return;
+    cmsBusy = true;
+    cmsError = '';
+    cmsMessage = '';
+    try {
+      cmsStatus = await api.deleteCMSIntegration();
+      cmsMessage = 'UI-saved CMS Marketplace API key removed.';
+      ui.toast.success('CMS API key removed');
+    } catch (err) {
+      cmsError = err instanceof Error ? err.message : 'Failed to remove CMS API key';
+    } finally {
+      cmsBusy = false;
     }
   }
 
@@ -1454,6 +1522,70 @@
         </div>
         <button type="submit" class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Add Member</button>
       </form>
+    </div>
+
+    <!-- External Integrations (owner only) -->
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-sm font-semibold text-white">
+          <KeyRound class="h-4 w-4 text-emerald-400" />
+          External Integrations — CMS Marketplace API
+        </div>
+        {#if cmsStatus.configured && cmsStatus.source === 'ui'}
+          <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+            Configured (UI){cmsStatus.masked_hint ? ` · ${cmsStatus.masked_hint}` : ''}
+          </span>
+        {:else if cmsStatus.configured && cmsStatus.source === 'env'}
+          <span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
+            Configured (Env){cmsStatus.masked_hint ? ` · ${cmsStatus.masked_hint}` : ''}
+          </span>
+        {:else}
+          <span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
+            Not configured
+          </span>
+        {/if}
+      </div>
+      <p class="mb-3 text-xs leading-relaxed text-slate-400">
+        Optional free API key from
+        <a href="https://developer.cms.gov/marketplace-api/key-request.html" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:underline">CMS HealthCare.gov</a>
+        for live county/ZIP ACA Silver benchmark lookups in the retirement planner. Stored encrypted at rest (AES-256-GCM). Only 5-digit ZIP codes are queried — no personal income or family data leaves your server.
+        {#if cmsStatus.updated_at}
+          <span class="text-slate-500"> Updated {cmsStatus.updated_at.slice(0, 10)}.</span>
+        {/if}
+      </p>
+      <form onsubmit={handleSaveCMSKey} class="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div class="min-w-0 flex-1">
+          <label for="cms-api-key" class="mb-1 block text-[11px] font-medium text-slate-400">CMS Marketplace API Key</label>
+          <input
+            id="cms-api-key"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder={cmsStatus.configured ? 'Enter new key to replace current key' : 'Paste CMS Marketplace API key'}
+            bind:value={cmsKeyInput}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          />
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" disabled={cmsBusy || !cmsKeyInput.trim()} class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">
+            Save Key
+          </button>
+          <button type="button" onclick={handleTestCMSKey} disabled={cmsBusy || (!cmsKeyInput.trim() && !cmsStatus.configured)} class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50">
+            Test Key
+          </button>
+          {#if cmsStatus.source === 'ui'}
+            <button type="button" onclick={handleRemoveCMSKey} disabled={cmsBusy} class="rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10 disabled:opacity-50">
+              Remove
+            </button>
+          {/if}
+        </div>
+      </form>
+      {#if cmsMessage}
+        <p class="mt-2 text-xs text-emerald-300">{cmsMessage}</p>
+      {/if}
+      {#if cmsError}
+        <p class="mt-2 text-xs text-rose-300">{cmsError}</p>
+      {/if}
     </div>
   {/if}
 

@@ -67,16 +67,25 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 	retEffTax = clampFloat(retEffTax, 0, 0.50)
 
 	childByYear, childSummary := computeChildrenSchedule(p, baseYear)
+	healthcareByYear, hcSummary, hcMeta := computeHealthcareSchedule(p, snap, baseYear, partnerEffAge)
 	mortLines := resolveMortgageLines(snap)
 	ssFactor := 1.0 - clampFloat(p.SocialSecurityHaircutPct, 0, 100)/100.0
 
 	// Run deterministic bucket-by-bucket simulation
-	years, firstRMDReal, firstRMDNom, peakRMDReal, retireBuckets := runDeterministic(
-		p, baseYear, partnerEffAge, mortLines, childByYear, ssFactor,
+	years, firstRMDReal, firstRMDNom, peakRMDReal, retireBuckets, bridgeMAGIReal := runDeterministic(
+		p, baseYear, partnerEffAge, mortLines, childByYear, healthcareByYear, hcMeta.firstBridgeYearIndex, ssFactor,
 		startTaxable, startDeferred, startRoth, startHSA, startBasis,
 		nomPct/100.0, volPct/100.0, taxDragPct/100.0, p.InflationPct/100.0,
 		taxProfile.ltcgRatePct/100.0, retEffTax, rmdStartAge,
 	)
+	if hcSummary.Applicable {
+		magi := safeInt64(bridgeMAGIReal)
+		if magi <= 0 && hcMeta.firstBridgeYearIndex == 0 {
+			// Already retired & under 65 right now: approximate annual taxable draw from target spend.
+			magi = safeInt64(float64(p.AnnualRetirementSpendCents) * 0.70)
+		}
+		finalizeHealthcareSummary(hcSummary, hcMeta, snap, magi)
+	}
 
 	// Retirement targets & milestones (today's real dollars)
 	infl := p.InflationPct / 100.0
@@ -157,7 +166,7 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 
 	// Main Monte Carlo (1,000 paths, deterministic seed)
 	mcSummary, mcBands := runMonteCarlo(
-		snap, p, partnerEffAge, mortLines, childByYear, ssFactor,
+		snap, p, partnerEffAge, mortLines, childByYear, healthcareByYear, ssFactor,
 		startTotal,
 		nomPct/100.0, volPct/100.0, taxDragPct/100.0, infl, retEffTax,
 		mainMonteCarloRuns, 0x9E3779B97F4A7C15,
@@ -172,7 +181,7 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 		}
 	}
 
-	sensitivities := buildSensitivities(snap, p, partnerEffAge, mortLines, childByYear, ssFactor, startTotal, nomPct, volPct, taxDragPct, infl, retEffTax, mcSummary)
+	sensitivities := buildSensitivities(snap, p, baseYear, partnerEffAge, mortLines, childByYear, healthcareByYear, ssFactor, startTotal, nomPct, volPct, taxDragPct, infl, retEffTax, mcSummary)
 
 	taxGuidance := buildTaxGuidance(
 		snap, p, baseYear, irsCatchupAge, partnerCatchupAge,
@@ -210,6 +219,7 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 		TaxGuidance:                    taxGuidance,
 		EarlyRetirementBridge:          earlyBridge,
 		ChildrenSummary:                childSummary,
+		PreMedicareHealthcare:          hcSummary,
 	}
 }
 
@@ -224,11 +234,13 @@ func runDeterministic(
 	baseYear, partnerStartAge int,
 	mortLines []activeMortgageLine,
 	childByYear []int64,
+	healthcareByYear []float64,
+	firstBridgeIdx int,
 	ssFactor float64,
 	taxable, deferred, roth, hsa, taxableBasis float64,
 	nomReturn, vol, taxDrag, infl, ltcgRate, retEffTax float64,
 	rmdStartAge int,
-) (years []ProjectionYear, firstRMDReal, firstRMDNom, peakRMDReal int64, retireBuckets bucketMixAtRetire) {
+) (years []ProjectionYear, firstRMDReal, firstRMDNom, peakRMDReal int64, retireBuckets bucketMixAtRetire, firstBridgeMAGIReal float64) {
 	totalYears := p.LifeExpectancyAge - p.CurrentAge
 	years = make([]ProjectionYear, 0, totalYears+1)
 
@@ -340,7 +352,9 @@ func runDeterministic(
 				}
 
 				// Pre-Medicare healthcare bridge (<65)
-				hcNom = healthcareAnnualReal(p, age, partnerAge, true) * deflator
+				if t < len(healthcareByYear) {
+					hcNom = healthcareByYear[t] * deflator
+				}
 				targetSpend += hcNom
 
 				// Children / college expenses continuing into retirement
@@ -395,6 +409,7 @@ func runDeterministic(
 				}
 
 				// Drawdown order: Taxable -> Tax-Deferred -> HSA -> Roth
+				var taxableGainDraw, deferredDraw float64
 				if need > 0 && taxable > 0 {
 					gainRatio := 0.0
 					if taxable > taxableBasis {
@@ -403,6 +418,7 @@ func runDeterministic(
 					effCapRate := gainRatio * ltcgRate
 					grossNeeded := need / math.Max(0.5, 1.0-effCapRate)
 					take := math.Min(taxable, grossNeeded)
+					taxableGainDraw = take * gainRatio
 					taxPaid := take * effCapRate
 					netUsed := take - taxPaid
 					ratioRemaining := 0.0
@@ -418,12 +434,16 @@ func runDeterministic(
 				if need > 0 && deferred > 0 {
 					grossNeeded := need / math.Max(0.5, 1.0-retEffTax)
 					take := math.Min(deferred, grossNeeded)
+					deferredDraw = take
 					taxPaid := take * retEffTax
 					netUsed := take - taxPaid
 					deferred -= take
 					withdrawalNom += take
 					estTaxNom += taxPaid
 					need = math.Max(0, need-netUsed)
+				}
+				if t == firstBridgeIdx || (firstBridgeIdx == 0 && t == 1) {
+					firstBridgeMAGIReal = (otherInc + ssInc*0.85 + partnerSSInc*0.85 + taxableGainDraw + deferredDraw + rmdNom) / deflator
 				}
 				if need > 0 && hsa > 0 {
 					take := math.Min(hsa, need)
@@ -541,6 +561,7 @@ func runMonteCarlo(
 	partnerStartAge int,
 	mortLines []activeMortgageLine,
 	childByYear []int64,
+	healthcareByYear []float64,
 	ssFactor float64,
 	startTotal float64,
 	nomReturn, vol, taxDrag, infl, retEffTax float64,
@@ -638,7 +659,9 @@ func runMonteCarlo(
 				} else {
 					sp = baseSpend * def
 				}
-				sp += healthcareAnnualReal(p, age, partnerAge, true) * def
+				if t < len(healthcareByYear) {
+					sp += healthcareByYear[t] * def
+				}
 				sp += curChildReal * def
 				if mNet < 0 {
 					sp += -mNet
@@ -723,9 +746,10 @@ func runMonteCarlo(
 func buildSensitivities(
 	snap Snapshot,
 	baseProfile Profile,
-	partnerStartAge int,
+	baseYear, partnerStartAge int,
 	mortLines []activeMortgageLine,
 	childByYear []int64,
+	baseHealthcareByYear []float64,
 	ssFactor float64,
 	startTotal, nomPct, volPct, taxDragPct, infl, retEffTax float64,
 	baseMC MonteCarloSummary,
@@ -733,8 +757,8 @@ func buildSensitivities(
 	const seed uint64 = 0x517CC1B727220A95
 	out := make([]SensitivityScenario, 0, 5)
 
-	add := func(key, label, desc string, mod Profile, modNomPct float64) {
-		mc, _ := runMonteCarlo(snap, mod, partnerStartAge, mortLines, childByYear, ssFactor, startTotal, modNomPct/100.0, volPct/100.0, taxDragPct/100.0, infl, retEffTax, whatIfMonteCarloRuns, seed)
+	add := func(key, label, desc string, mod Profile, modNomPct float64, hcByYear []float64) {
+		mc, _ := runMonteCarlo(snap, mod, partnerStartAge, mortLines, childByYear, hcByYear, ssFactor, startTotal, modNomPct/100.0, volPct/100.0, taxDragPct/100.0, infl, retEffTax, whatIfMonteCarloRuns, seed)
 		out = append(out, SensitivityScenario{
 			Key:                         key,
 			Label:                       label,
@@ -749,19 +773,21 @@ func buildSensitivities(
 	if baseProfile.RetirementAge+2 <= 95 && baseProfile.RetirementAge+2 < baseProfile.LifeExpectancyAge {
 		p2 := baseProfile
 		p2.RetirementAge += 2
-		add("retire_later", "Retire +2 Years", fmt.Sprintf("Work until age %d", p2.RetirementAge), p2, nomPct)
+		hc2, _, _ := computeHealthcareSchedule(p2, snap, baseYear, partnerStartAge)
+		add("retire_later", "Retire +2 Years", fmt.Sprintf("Work until age %d", p2.RetirementAge), p2, nomPct, hc2)
 	}
 	if baseProfile.RetirementAge-2 >= baseProfile.CurrentAge {
 		p2 := baseProfile
 		p2.RetirementAge -= 2
-		add("retire_earlier", "Retire -2 Years", fmt.Sprintf("Stop working at age %d", p2.RetirementAge), p2, nomPct)
+		hc2, _, _ := computeHealthcareSchedule(p2, snap, baseYear, partnerStartAge)
+		add("retire_earlier", "Retire -2 Years", fmt.Sprintf("Stop working at age %d", p2.RetirementAge), p2, nomPct, hc2)
 	}
 
 	pSave := baseProfile
 	pSave.AnnualTaxableContribCents += 600_000
-	add("save_more", "Save +$500/mo", "Add $6,000/yr invested", pSave, nomPct)
+	add("save_more", "Save +$500/mo", "Add $6,000/yr invested", pSave, nomPct, baseHealthcareByYear)
 
-	add("lower_returns", "Return -1.0%", fmt.Sprintf("%.2f%% nominal vs %.2f%%", nomPct-1.0, nomPct), baseProfile, nomPct-1.0)
+	add("lower_returns", "Return -1.0%", fmt.Sprintf("%.2f%% nominal vs %.2f%%", nomPct-1.0, nomPct), baseProfile, nomPct-1.0, baseHealthcareByYear)
 
 	if baseProfile.SocialSecurityMonthlyCents > 0 {
 		pSS := baseProfile
@@ -771,13 +797,13 @@ func buildSensitivities(
 			newMult := ssClaimFactor(70, birthYr)
 			pSS.SocialSecurityStartAge = 70
 			pSS.SocialSecurityMonthlyCents = safeInt64(float64(baseProfile.SocialSecurityMonthlyCents) * (newMult / oldMult))
-			add("delay_ss", "Delay SS to 70", "+8%/yr delayed credit vs FRA", pSS, nomPct)
+			add("delay_ss", "Delay SS to 70", "+8%/yr delayed credit vs FRA", pSS, nomPct, baseHealthcareByYear)
 		} else {
 			oldMult := ssClaimFactor(70, birthYr)
 			newMult := ssClaimFactor(62, birthYr)
 			pSS.SocialSecurityStartAge = 62
 			pSS.SocialSecurityMonthlyCents = safeInt64(float64(baseProfile.SocialSecurityMonthlyCents) * (newMult / oldMult))
-			add("delay_ss", "Claim SS at 62", "Early benefit reduction vs FRA", pSS, nomPct)
+			add("delay_ss", "Claim SS at 62", "Early benefit reduction vs FRA", pSS, nomPct, baseHealthcareByYear)
 		}
 	}
 

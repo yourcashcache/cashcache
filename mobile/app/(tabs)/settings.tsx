@@ -39,6 +39,7 @@ import {
 } from 'lucide-react-native';
 import type {
   BackupInfo,
+  CMSIntegrationStatus,
   DeviceTokenInfo,
   NotificationPrefs,
   TaxProfileResponse,
@@ -183,6 +184,16 @@ export default function SettingsScreen() {
   const [addingUser, setAddingUser] = useState(false);
   const [addUserError, setAddUserError] = useState<string | null>(null);
 
+  // CMS Marketplace API key (owner only)
+  const [cmsStatus, setCmsStatus] = useState<CMSIntegrationStatus>({
+    configured: false,
+    source: 'none',
+  });
+  const [cmsKeyInput, setCmsKeyInput] = useState('');
+  const [cmsBusy, setCmsBusy] = useState(false);
+  const [cmsMsg, setCmsMsg] = useState<string | null>(null);
+  const [cmsErr, setCmsErr] = useState<string | null>(null);
+
   useEffect(() => {
     setTotpEnabled(Boolean(user?.totp_enabled));
   }, [user?.totp_enabled]);
@@ -246,7 +257,11 @@ export default function SettingsScreen() {
               .then((res) => setHousehold(res.users ?? []))
               .catch((e) => {
                 setAdminError(e instanceof Error ? e.message : 'Unable to load users.');
-              })
+              }),
+            api
+              .getCMSIntegration()
+              .then((res) => setCmsStatus(res))
+              .catch(() => {})
           );
         }
 
@@ -441,6 +456,68 @@ export default function SettingsScreen() {
     } finally {
       setCreatingBackup(false);
     }
+  };
+
+  const handleSaveCMSKey = async () => {
+    const trimmed = cmsKeyInput.trim();
+    if (!trimmed) return;
+    setCmsBusy(true);
+    setCmsErr(null);
+    setCmsMsg(null);
+    try {
+      const next = await api.saveCMSIntegration(trimmed);
+      setCmsStatus(next);
+      setCmsKeyInput('');
+      setCmsMsg('CMS Marketplace API key saved and encrypted.');
+    } catch (e) {
+      setCmsErr(e instanceof Error ? e.message : 'Failed to save CMS API key.');
+    } finally {
+      setCmsBusy(false);
+    }
+  };
+
+  const handleTestCMSKey = async () => {
+    setCmsBusy(true);
+    setCmsErr(null);
+    setCmsMsg(null);
+    try {
+      const res = await api.testCMSIntegration(cmsKeyInput.trim() || undefined);
+      setCmsMsg(`Verified against CMS API (${res.sample_county}).`);
+    } catch (e) {
+      setCmsErr(e instanceof Error ? e.message : 'CMS API verification failed.');
+    } finally {
+      setCmsBusy(false);
+    }
+  };
+
+  const handleRemoveCMSKey = () => {
+    Alert.alert(
+      'Remove CMS API Key',
+      'Remove the UI-saved CMS Marketplace API key? Healthcare estimates will fall back to 2026 state benchmarks.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setCmsBusy(true);
+              setCmsErr(null);
+              setCmsMsg(null);
+              try {
+                const next = await api.deleteCMSIntegration();
+                setCmsStatus(next);
+                setCmsMsg('UI-saved CMS Marketplace API key removed.');
+              } catch (e) {
+                setCmsErr(e instanceof Error ? e.message : 'Failed to remove key.');
+              } finally {
+                setCmsBusy(false);
+              }
+            })();
+          },
+        },
+      ]
+    );
   };
 
   const handleOpenAddUser = () => {
@@ -1379,6 +1456,141 @@ export default function SettingsScreen() {
                   ))}
                 </View>
               )}
+            </View>
+
+            {/* Household Users */}
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.sectionHeaderBetween}>
+                <View style={styles.sectionHeaderInline}>
+                  <KeyRound size={18} color={colors.primary} />
+                  <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
+                    CMS Marketplace API
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    paddingHorizontal: spacing.sm,
+                    paddingVertical: 3,
+                    borderRadius: radius.full,
+                    backgroundColor: cmsStatus.configured
+                      ? cmsStatus.source === 'ui'
+                        ? colors.primaryMuted
+                        : colors.infoMuted
+                      : colors.bgElevated,
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.micro,
+                      {
+                        color: cmsStatus.configured
+                          ? cmsStatus.source === 'ui'
+                            ? colors.primary
+                            : colors.info
+                          : colors.textMuted,
+                        fontWeight: '600',
+                      },
+                    ]}
+                  >
+                    {cmsStatus.configured
+                      ? `${cmsStatus.source === 'ui' ? 'UI' : 'Env'}${cmsStatus.masked_hint ? ` · ${cmsStatus.masked_hint}` : ''}`
+                      : 'Not set'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.caption, { color: colors.textMuted, marginTop: spacing.xs }]}>
+                Optional HealthCare.gov API key for live county/ZIP ACA Silver benchmarks. Encrypted
+                at rest; only 5-digit ZIP codes are sent.
+              </Text>
+              <TextInput
+                value={cmsKeyInput}
+                onChangeText={setCmsKeyInput}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder={
+                  cmsStatus.configured ? 'Enter new key to replace' : 'Paste CMS Marketplace API key'
+                }
+                placeholderTextColor={colors.textSubtle}
+                keyboardAppearance={colors.mode}
+                style={[
+                  styles.input,
+                  {
+                    marginTop: spacing.sm,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: spacing.xs,
+                  marginTop: spacing.sm,
+                }}
+              >
+                <Pressable
+                  disabled={cmsBusy || !cmsKeyInput.trim()}
+                  onPress={() => void handleSaveCMSKey()}
+                  style={[
+                    styles.compactHeaderBtn,
+                    {
+                      backgroundColor: colors.primary,
+                      borderColor: colors.primary,
+                      opacity: cmsBusy || !cmsKeyInput.trim() ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.captionBold, { color: '#FFFFFF' }]}>Save Key</Text>
+                </Pressable>
+                <Pressable
+                  disabled={cmsBusy || (!cmsKeyInput.trim() && !cmsStatus.configured)}
+                  onPress={() => void handleTestCMSKey()}
+                  style={[
+                    styles.compactHeaderBtn,
+                    {
+                      backgroundColor: colors.bgElevated,
+                      borderColor: colors.border,
+                      opacity: cmsBusy || (!cmsKeyInput.trim() && !cmsStatus.configured) ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.captionBold, { color: colors.text }]}>Test</Text>
+                </Pressable>
+                {cmsStatus.source === 'ui' ? (
+                  <Pressable
+                    disabled={cmsBusy}
+                    onPress={handleRemoveCMSKey}
+                    style={[
+                      styles.compactHeaderBtn,
+                      {
+                        backgroundColor: colors.dangerMuted,
+                        borderColor: colors.danger,
+                        opacity: cmsBusy ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.captionBold, { color: colors.danger }]}>Remove</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {cmsMsg ? (
+                <Text style={[styles.caption, { color: colors.primary, marginTop: spacing.xs }]}>
+                  {cmsMsg}
+                </Text>
+              ) : null}
+              {cmsErr ? (
+                <Text style={[styles.caption, { color: colors.danger, marginTop: spacing.xs }]}>
+                  {cmsErr}
+                </Text>
+              ) : null}
             </View>
 
             {/* Household Users */}

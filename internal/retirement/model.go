@@ -1,5 +1,7 @@
 package retirement
 
+import "cashcache/internal/healthcare"
+
 // MilestoneEvent represents a one-time windfall (+cents) or large expense (-cents)
 // at a specific primary age, expressed in today's dollars.
 type MilestoneEvent struct {
@@ -97,9 +99,16 @@ type Profile struct {
 	ContribGrowthPct          float64 `json:"contrib_growth_pct"`
 
 	// Retirement spending, healthcare, mortgages & guaranteed income (today's dollars)
-	AnnualRetirementSpendCents         int64   `json:"annual_retirement_spend_cents"`
-	PreMedicareHealthcareMonthlyCents  int64   `json:"pre_medicare_healthcare_monthly_cents"`
-	DropMortgageAtPayoff               bool    `json:"drop_mortgage_at_payoff"`
+	AnnualRetirementSpendCents                     int64   `json:"annual_retirement_spend_cents"`
+	PreMedicareHealthcareMonthlyCents              int64   `json:"pre_medicare_healthcare_monthly_cents"`
+	PreMedicareHealthcareMode                      string  `json:"pre_medicare_healthcare_mode,omitempty"` // "" | "manual" | "auto"
+	PreMedicareMetalTier                           string  `json:"pre_medicare_metal_tier,omitempty"`      // "" | "bronze" | "silver" | "gold"
+	PreMedicareIncludeOOP                          *bool   `json:"pre_medicare_include_oop,omitempty"`     // nil/true = include OOP allowance in auto mode
+	PreMedicareOOPAnnualCents                      int64   `json:"pre_medicare_oop_annual_cents"`          // 0 = tier/household default
+	PreMedicareExcessInflationPct                  float64 `json:"pre_medicare_excess_inflation_pct"`      // % above general CPI
+	PreMedicareZipCode                             string  `json:"pre_medicare_zip_code,omitempty"`
+	PreMedicareEmployerCoverageUntilPartnerRetires bool    `json:"pre_medicare_employer_coverage_until_partner_retires"`
+	DropMortgageAtPayoff                           bool    `json:"drop_mortgage_at_payoff"`
 	RedirectPaidOffMortgageToSavings   bool    `json:"redirect_paid_off_mortgage_to_savings"`
 	SafeWithdrawalRatePct              float64 `json:"safe_withdrawal_rate_pct"`
 	SocialSecurityMonthlyCents         int64   `json:"social_security_monthly_cents"`
@@ -191,6 +200,39 @@ type Snapshot struct {
 	MortgagePayoffYears    int               `json:"mortgage_payoff_years"`
 	MortgageAccountName    string            `json:"mortgage_account_name,omitempty"`
 	Mortgages              []MortgageSummary `json:"mortgages,omitempty"`
+
+	// Healthcare / ACA market context
+	StateCode            string                  `json:"state_code,omitempty"`
+	StateName            string                  `json:"state_name,omitempty"`
+	HealthcareQuote      *healthcare.MarketQuote `json:"healthcare_quote,omitempty"`
+	CMSMarketplaceActive bool                    `json:"cms_marketplace_active"`
+}
+
+// PreMedicareHealthcareSummary summarizes estimated ACA Marketplace coverage costs
+// and 2026 400% FPL subsidy cliff analysis across the pre-65 retirement bridge.
+type PreMedicareHealthcareSummary struct {
+	Applicable                            bool     `json:"applicable"`
+	Mode                                  string   `json:"mode"`   // "auto" | "manual"
+	Source                                string   `json:"source"` // "cms_live" | "state_2026" | "national_2026"
+	LocationLabel                         string   `json:"location_label"`
+	MetalTier                             string   `json:"metal_tier"`
+	BridgeYears                           int      `json:"bridge_years"`
+	FirstYearAge                          int      `json:"first_year_age"`
+	FirstYearHouseholdSize                int      `json:"first_year_household_size"`
+	FirstYearMonthlyPremiumRealCents      int64    `json:"first_year_monthly_premium_real_cents"`
+	FirstYearMonthlyOOPRealCents          int64    `json:"first_year_monthly_oop_real_cents"`
+	FirstYearTotalMonthlyRealCents        int64    `json:"first_year_total_monthly_real_cents"`
+	PeakMonthlyRealCents                  int64    `json:"peak_monthly_real_cents"`
+	TotalBridgeCostRealCents              int64    `json:"total_bridge_cost_real_cents"`
+	FPL400ThresholdRealCents              int64    `json:"fpl_400_threshold_real_cents"`
+	ProjectedPre65MAGIRealCents           int64    `json:"projected_pre65_magi_real_cents"`
+	EstimatedFPLPct                       float64  `json:"estimated_fpl_pct"`
+	OverFPLCliff                          bool     `json:"over_fpl_cliff"`
+	EstimatedMonthlyAPTCRealCents         int64    `json:"estimated_monthly_aptc_real_cents"`
+	EstimatedNetMonthlyAfterAPTCRealCents int64    `json:"estimated_net_monthly_after_aptc_real_cents"`
+	MaxAnnualSubsidyAtCliffRealCents      int64    `json:"max_annual_subsidy_at_cliff_real_cents"`
+	Note                                  string   `json:"note,omitempty"`
+	Guidance                              []string `json:"guidance,omitempty"`
 }
 
 // ProjectionYear describes balances, cash flows, and Monte Carlo percentiles for one year.
@@ -361,6 +403,7 @@ type PlanResult struct {
 	MonteCarlo            MonteCarloSummary       `json:"monte_carlo"`
 	Sensitivities         []SensitivityScenario   `json:"sensitivities"`
 	TaxGuidance           TaxGuidance             `json:"tax_guidance"`
-	EarlyRetirementBridge *EarlyRetirementBridge  `json:"early_retirement_bridge,omitempty"`
-	ChildrenSummary       *ChildrenExpenseSummary `json:"children_summary,omitempty"`
+	EarlyRetirementBridge *EarlyRetirementBridge        `json:"early_retirement_bridge,omitempty"`
+	ChildrenSummary       *ChildrenExpenseSummary       `json:"children_summary,omitempty"`
+	PreMedicareHealthcare *PreMedicareHealthcareSummary `json:"pre_medicare_healthcare,omitempty"`
 }

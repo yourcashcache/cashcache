@@ -81,6 +81,13 @@ export interface RetirementProfile {
   contrib_growth_pct: number;
   annual_retirement_spend_cents: number;
   pre_medicare_healthcare_monthly_cents: number;
+  pre_medicare_healthcare_mode?: 'manual' | 'auto';
+  pre_medicare_metal_tier?: 'bronze' | 'silver' | 'gold';
+  pre_medicare_include_oop?: boolean;
+  pre_medicare_oop_annual_cents?: number;
+  pre_medicare_excess_inflation_pct?: number;
+  pre_medicare_zip_code?: string;
+  pre_medicare_employer_coverage_until_partner_retires?: boolean;
   drop_mortgage_at_payoff: boolean;
   redirect_paid_off_mortgage_to_savings: boolean;
   safe_withdrawal_rate_pct: number;
@@ -157,6 +164,64 @@ export interface RetirementSnapshot {
   mortgage_payoff_years: number;
   mortgage_account_name?: string;
   mortgages?: RetirementMortgageSummary[];
+  state_code?: string;
+  state_name?: string;
+  healthcare_quote?: HealthcareMarketQuote;
+  cms_marketplace_active?: boolean;
+}
+
+export interface HealthcareMarketQuote {
+  source: 'cms_live' | 'state_2026' | 'national_2026';
+  state_code?: string;
+  state_name?: string;
+  county_name?: string;
+  county_fips?: string;
+  zip_code?: string;
+  plan_year: number;
+  age40_silver_monthly_cents: number;
+  age40_bronze_monthly_cents: number;
+  age40_gold_monthly_cents: number;
+  typical_silver_deductible_cents?: number;
+  typical_silver_moop_cents?: number;
+  fetched_at?: string;
+  note?: string;
+}
+
+export interface PreMedicareHealthcareSummary {
+  applicable: boolean;
+  mode: 'auto' | 'manual';
+  source: 'cms_live' | 'state_2026' | 'national_2026';
+  location_label: string;
+  metal_tier: 'bronze' | 'silver' | 'gold';
+  bridge_years: number;
+  first_year_age: number;
+  first_year_household_size: number;
+  first_year_monthly_premium_real_cents: number;
+  first_year_monthly_oop_real_cents: number;
+  first_year_total_monthly_real_cents: number;
+  peak_monthly_real_cents: number;
+  total_bridge_cost_real_cents: number;
+  fpl_400_threshold_real_cents: number;
+  projected_pre65_magi_real_cents: number;
+  estimated_fpl_pct: number;
+  over_fpl_cliff: boolean;
+  estimated_monthly_aptc_real_cents: number;
+  estimated_net_monthly_after_aptc_real_cents: number;
+  max_annual_subsidy_at_cliff_real_cents: number;
+  note?: string;
+  guidance?: string[];
+}
+
+export interface CMSIntegrationStatus {
+  configured: boolean;
+  source: 'ui' | 'env' | 'none';
+  masked_hint?: string;
+  updated_at?: string;
+}
+
+export interface HealthcareQuoteResponse {
+  quote: HealthcareMarketQuote;
+  cms_api_configured: boolean;
 }
 
 export interface RetirementProjectionYear {
@@ -306,6 +371,7 @@ export interface RetirementPlanResult {
   tax_guidance: RetirementTaxGuidance;
   early_retirement_bridge?: RetirementEarlyBridge;
   children_summary?: RetirementChildrenSummary;
+  pre_medicare_healthcare?: PreMedicareHealthcareSummary;
 }
 
 export interface RetirementPlanResponse {

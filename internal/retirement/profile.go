@@ -5,7 +5,11 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"cashcache/internal/healthcare"
 )
+
+func boolPtr(v bool) *bool { return &v }
 
 const (
 	defaultTaxYear        = 2026
@@ -89,6 +93,10 @@ func DefaultProfile(snap Snapshot) Profile {
 		ContribGrowthPct:                  2.5,
 		AnnualRetirementSpendCents:        spend,
 		PreMedicareHealthcareMonthlyCents: 0,
+		PreMedicareHealthcareMode:         "manual",
+		PreMedicareMetalTier:              "silver",
+		PreMedicareIncludeOOP:             boolPtr(true),
+		PreMedicareExcessInflationPct:     1.5,
 		DropMortgageAtPayoff:              hasSavedMort,
 		RedirectPaidOffMortgageToSavings:  true,
 		SafeWithdrawalRatePct:             4.0,
@@ -334,6 +342,25 @@ func ValidateProfile(p Profile) string {
 	if p.PreMedicareHealthcareMonthlyCents < 0 || p.PreMedicareHealthcareMonthlyCents > 5_000_000 {
 		return "pre_medicare_healthcare_monthly_cents must be between 0 and $50,000"
 	}
+	switch strings.ToLower(strings.TrimSpace(p.PreMedicareHealthcareMode)) {
+	case "", "manual", "auto":
+	default:
+		return "pre_medicare_healthcare_mode must be manual or auto"
+	}
+	switch strings.ToLower(strings.TrimSpace(p.PreMedicareMetalTier)) {
+	case "", "bronze", "silver", "gold":
+	default:
+		return "pre_medicare_metal_tier must be bronze, silver, or gold"
+	}
+	if p.PreMedicareOOPAnnualCents < 0 || p.PreMedicareOOPAnnualCents > 10_000_000 {
+		return "pre_medicare_oop_annual_cents must be between 0 and $100,000"
+	}
+	if errMsg := checkRate("pre_medicare_excess_inflation_pct", p.PreMedicareExcessInflationPct, 0, 8); errMsg != "" {
+		return errMsg
+	}
+	if strings.TrimSpace(p.PreMedicareZipCode) != "" && !healthcare.ValidateZipCode(p.PreMedicareZipCode) {
+		return "pre_medicare_zip_code must be a 5-digit US ZIP code"
+	}
 	if errMsg := checkRate("social_security_haircut_pct", p.SocialSecurityHaircutPct, 0, 100); errMsg != "" {
 		return errMsg
 	}
@@ -462,6 +489,17 @@ func normalizeProfile(p Profile, now time.Time) Profile {
 	if p.DisplayDollars == "" {
 		p.DisplayDollars = "real"
 	}
+	switch strings.ToLower(strings.TrimSpace(p.PreMedicareHealthcareMode)) {
+	case "auto":
+		p.PreMedicareHealthcareMode = "auto"
+	default:
+		p.PreMedicareHealthcareMode = "manual"
+	}
+	p.PreMedicareMetalTier = healthcare.NormalizeMetalTier(p.PreMedicareMetalTier)
+	if p.PreMedicareIncludeOOP == nil {
+		p.PreMedicareIncludeOOP = boolPtr(true)
+	}
+	p.PreMedicareZipCode = strings.TrimSpace(p.PreMedicareZipCode)
 	if p.SafeWithdrawalRatePct <= 0 {
 		p.SafeWithdrawalRatePct = 4.0
 	}

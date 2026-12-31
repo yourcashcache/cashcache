@@ -17,6 +17,7 @@ import (
 
 	"cashcache/internal/auth"
 	"cashcache/internal/crypto"
+	"cashcache/internal/healthcare"
 	"cashcache/internal/icons"
 	"cashcache/internal/marketdata"
 	"cashcache/internal/mortgage"
@@ -40,6 +41,7 @@ type ServerOptions struct {
 	Icons              *icons.Service
 	Mortgage           *mortgage.Service
 	MarketData         *marketdata.Service
+	Healthcare         *healthcare.Service
 }
 
 type cachedPlaidJWK struct {
@@ -58,6 +60,7 @@ type Server struct {
 	icons              *icons.Service
 	mortgage           *mortgage.Service
 	marketData         *marketdata.Service
+	healthcare         *healthcare.Service
 	cipher             *crypto.Cipher
 	dataDir            string
 	cookieSecure       bool
@@ -74,8 +77,9 @@ type Server struct {
 	setupLimiter        *rateLimiter
 	totpLimiter         *rateLimiter
 	authActionLimiter   *rateLimiter
-	passkeyBeginLimiter *rateLimiter
-	quoteLookupLimiter  *rateLimiter
+	passkeyBeginLimiter     *rateLimiter
+	quoteLookupLimiter      *rateLimiter
+	healthcareLookupLimiter *rateLimiter
 
 	backupMu      sync.Mutex
 	lastBackupAt  time.Time
@@ -110,8 +114,9 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 		setupLimiter:        newRateLimiter(10, 10*time.Minute, 1024),
 		totpLimiter:         newRateLimiter(10, 5*time.Minute, 2048),
 		authActionLimiter:   newRateLimiter(15, 5*time.Minute, 2048),
-		passkeyBeginLimiter: newRateLimiter(30, time.Minute, 4096),
-		quoteLookupLimiter:  newRateLimiter(30, time.Minute, 4096),
+		passkeyBeginLimiter:     newRateLimiter(30, time.Minute, 4096),
+		quoteLookupLimiter:      newRateLimiter(30, time.Minute, 4096),
+		healthcareLookupLimiter: newRateLimiter(15, time.Minute, 2048),
 	}
 	if len(opts) > 0 {
 		s.cipher = opts[0].Cipher
@@ -124,6 +129,7 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 		s.icons = opts[0].Icons
 		s.mortgage = opts[0].Mortgage
 		s.marketData = opts[0].MarketData
+		s.healthcare = opts[0].Healthcare
 	} else if authSvc != nil {
 		s.cookieSecure = authSvc.CookieSecure()
 	}
@@ -132,6 +138,9 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 	}
 	if s.marketData == nil {
 		s.marketData = marketdata.NewService(st, logger, true)
+	}
+	if s.healthcare == nil {
+		s.healthcare = healthcare.NewService(st, s.cipher, "", logger)
 	}
 	if s.auth != nil {
 		s.auth.SetLockPrefsLoader(s.loadAppLockPrefs)
@@ -278,6 +287,11 @@ func (s *Server) buildRouter() http.Handler {
 
 					admin.Post("/icons/refresh", s.handleRefreshIcons)
 					admin.Post("/accounts/{id}/valuation/refresh", s.handleRefreshAccountValuation)
+
+					admin.Get("/system/integrations/cms-marketplace", s.handleGetCMSIntegration)
+					admin.Put("/system/integrations/cms-marketplace", s.handleSaveCMSIntegration)
+					admin.Delete("/system/integrations/cms-marketplace", s.handleDeleteCMSIntegration)
+					admin.Post("/system/integrations/cms-marketplace/test", s.handleTestCMSIntegration)
 				})
 
 				priv.With(auth.RequireSameOriginNavigation).Get("/export/json", s.handleExportJSON)
@@ -388,6 +402,7 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Get("/retirement/plan", s.handleGetRetirementPlan)
 				priv.Put("/retirement/profile", s.handleSaveRetirementProfile)
 				priv.Post("/retirement/evaluate", s.handleEvaluateRetirement)
+				priv.Post("/retirement/healthcare-quote", s.handleLookupHealthcareQuote)
 			})
 		})
 	})

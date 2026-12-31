@@ -112,6 +112,11 @@ export default function GoalsScreen() {
   const [pTaxable, setPTaxable] = useState('0');
   const [pRetSpend, setPRetSpend] = useState('0');
   const [pHealthcare, setPHealthcare] = useState('0');
+  const [pHCMode, setPHCMode] = useState<'manual' | 'auto'>('manual');
+  const [pHCMetal, setPHCMetal] = useState<'bronze' | 'silver' | 'gold'>('silver');
+  const [pHCZip, setPHCZip] = useState('');
+  const [hcQuoteBusy, setHcQuoteBusy] = useState(false);
+  const [hcQuoteMsg, setHcQuoteMsg] = useState<string | null>(null);
   const [pSSMonthly, setPSSMonthly] = useState('0');
   const [pSSStartAge, setPSSStartAge] = useState('67');
   const [pHasPartner, setPHasPartner] = useState(false);
@@ -275,6 +280,14 @@ export default function GoalsScreen() {
     setPTaxable(centsToInput(p.annual_taxable_contrib_cents));
     setPRetSpend(centsToInput(p.annual_retirement_spend_cents));
     setPHealthcare(centsToInput(p.pre_medicare_healthcare_monthly_cents));
+    setPHCMode(p.pre_medicare_healthcare_mode === 'auto' ? 'auto' : 'manual');
+    setPHCMetal(
+      p.pre_medicare_metal_tier === 'bronze' || p.pre_medicare_metal_tier === 'gold'
+        ? p.pre_medicare_metal_tier
+        : 'silver'
+    );
+    setPHCZip(p.pre_medicare_zip_code ?? '');
+    setHcQuoteMsg(null);
     setPSSMonthly(centsToInput(p.social_security_monthly_cents));
     setPSSStartAge(String(p.social_security_start_age));
     setPHasPartner(p.has_partner);
@@ -285,10 +298,38 @@ export default function GoalsScreen() {
     setShowProfileModal(true);
   };
 
+  const handleFetchMobileHCQuote = async () => {
+    const zip = pHCZip.trim();
+    if (!/^\d{5}$/.test(zip)) {
+      setHcQuoteMsg('Enter a 5-digit US ZIP code.');
+      return;
+    }
+    setHcQuoteBusy(true);
+    setHcQuoteMsg(null);
+    try {
+      const res = await api.lookupHealthcareQuote(zip, true);
+      if (res.quote.source === 'cms_live') {
+        setHcQuoteMsg(
+          `${res.quote.county_name}, ${res.quote.state_code} (${res.quote.plan_year}): Age-40 Silver ${formatCompactDollars(res.quote.age40_silver_monthly_cents / 100)}/mo`
+        );
+      } else {
+        setHcQuoteMsg(res.quote.note || `Using 2026 benchmark for ${res.quote.state_name || 'US'}.`);
+      }
+    } catch (e) {
+      setHcQuoteMsg(e instanceof Error ? e.message : 'Unable to fetch quote.');
+    } finally {
+      setHcQuoteBusy(false);
+    }
+  };
+
   const handleSaveProfile = async () => {
     if (!retData) return;
     if (pBirthday.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(pBirthday.trim())) {
       setPError('Birthday must be YYYY-MM-DD.');
+      return;
+    }
+    if (pHCZip.trim() && !/^\d{5}$/.test(pHCZip.trim())) {
+      setPError('ZIP code must be 5 digits.');
       return;
     }
     setPSaving(true);
@@ -306,6 +347,9 @@ export default function GoalsScreen() {
       annual_taxable_contrib_cents: Math.max(0, dollarsToCents(pTaxable)),
       annual_retirement_spend_cents: Math.max(0, dollarsToCents(pRetSpend)),
       pre_medicare_healthcare_monthly_cents: Math.max(0, dollarsToCents(pHealthcare)),
+      pre_medicare_healthcare_mode: pHCMode,
+      pre_medicare_metal_tier: pHCMetal,
+      pre_medicare_zip_code: pHCZip.trim() || undefined,
       social_security_monthly_cents: Math.max(0, dollarsToCents(pSSMonthly)),
       social_security_start_age: Math.min(70, Math.max(62, parseInt(pSSStartAge, 10) || 67)),
       has_partner: pHasPartner,
@@ -1015,6 +1059,80 @@ export default function GoalsScreen() {
                   </View>
                 ) : null}
 
+                {/* Pre-Medicare ACA Healthcare */}
+                {plan.pre_medicare_healthcare?.applicable ? (
+                  <View
+                    style={[
+                      styles.card,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: plan.pre_medicare_healthcare.over_fpl_cliff
+                          ? colors.warning
+                          : colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>
+                      Pre-Medicare ACA ({plan.pre_medicare_healthcare.bridge_years} yrs)
+                    </Text>
+                    <Text style={[styles.microText, { color: colors.textMuted, marginBottom: spacing.xs }]}>
+                      {plan.pre_medicare_healthcare.location_label} ·{' '}
+                      {plan.pre_medicare_healthcare.mode === 'auto' ? 'Auto' : 'Manual'} ·{' '}
+                      {plan.pre_medicare_healthcare.metal_tier.toUpperCase()}
+                    </Text>
+                    <View style={styles.listRow}>
+                      <Text style={[styles.captionText, { color: colors.textMuted }]}>
+                        Start / Peak (mo)
+                      </Text>
+                      <Text style={[styles.rowAmount, { color: colors.text }]}>
+                        {formatCompactDollars(
+                          plan.pre_medicare_healthcare.first_year_total_monthly_real_cents / 100,
+                          { masked: privacyMask }
+                        )}{' '}
+                        /{' '}
+                        {formatCompactDollars(
+                          plan.pre_medicare_healthcare.peak_monthly_real_cents / 100,
+                          { masked: privacyMask }
+                        )}
+                      </Text>
+                    </View>
+                    <View style={styles.listRow}>
+                      <Text style={[styles.captionText, { color: colors.textMuted }]}>
+                        Total Pre-65 Bridge
+                      </Text>
+                      <Text style={[styles.rowAmount, { color: colors.text }]}>
+                        {formatCompactDollars(
+                          plan.pre_medicare_healthcare.total_bridge_cost_real_cents / 100,
+                          { masked: privacyMask }
+                        )}
+                      </Text>
+                    </View>
+                    <View style={styles.listRow}>
+                      <Text style={[styles.captionText, { color: colors.textMuted }]}>
+                        2026 FPL Check
+                      </Text>
+                      <Text
+                        style={[
+                          styles.rowAmount,
+                          {
+                            color: plan.pre_medicare_healthcare.over_fpl_cliff
+                              ? colors.warning
+                              : colors.primary,
+                          },
+                        ]}
+                      >
+                        {plan.pre_medicare_healthcare.estimated_fpl_pct.toFixed(0)}% FPL
+                        {plan.pre_medicare_healthcare.over_fpl_cliff ? ' (Cliff)' : ''}
+                      </Text>
+                    </View>
+                    {(plan.pre_medicare_healthcare.guidance ?? []).map((g, i) => (
+                      <Text key={i} style={[styles.microText, { color: colors.textSubtle }]}>
+                        • {g}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+
                 {/* Early Retirement Bridge */}
                 {plan.early_retirement_bridge?.applicable ? (
                   <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
@@ -1571,21 +1689,172 @@ export default function GoalsScreen() {
                 </Text>
                 <View style={styles.field}>
                   <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-                    Pre-Medicare Health / mo
+                    Pre-Medicare Healthcare Mode
                   </Text>
-                  <MoneyTextInput
-                    value={pHealthcare}
-                    onChangeText={setPHealthcare}
-                    prefix="$"
-                    prefixColor={colors.textSubtle}
-                    allowCents={false}
-                    keyboardAppearance={colors.mode}
-                    style={[
-                      styles.input,
-                      { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-                    ]}
-                  />
+                  <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: 4 }}>
+                    {(['auto', 'manual'] as const).map((m) => (
+                      <Pressable
+                        key={m}
+                        onPress={() => setPHCMode(m)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: pHCMode === m ? colors.primary : colors.border,
+                            backgroundColor:
+                              pHCMode === m ? colors.primaryMuted : colors.bgElevated,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: pHCMode === m ? colors.primary : colors.textMuted },
+                          ]}
+                        >
+                          {m === 'auto' ? 'Auto (Market)' : 'Manual'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </View>
+
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                    ZIP Code (for CMS Live Quote)
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }}>
+                    <TextInput
+                      value={pHCZip}
+                      onChangeText={setPHCZip}
+                      keyboardType="number-pad"
+                      maxLength={5}
+                      placeholder="e.g. 27360"
+                      placeholderTextColor={colors.textSubtle}
+                      keyboardAppearance={colors.mode}
+                      style={[
+                        styles.input,
+                        styles.flexOne,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                    <Pressable
+                      disabled={hcQuoteBusy || !/^\d{5}$/.test(pHCZip.trim())}
+                      onPress={() => void handleFetchMobileHCQuote()}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: colors.primary,
+                          backgroundColor: colors.primaryMuted,
+                          paddingVertical: spacing.sm,
+                          opacity: hcQuoteBusy || !/^\d{5}$/.test(pHCZip.trim()) ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.chipText, { color: colors.primary, fontWeight: '600' }]}>
+                        {hcQuoteBusy ? '…' : 'Fetch'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  {hcQuoteMsg ? (
+                    <Text style={[styles.microText, { color: colors.primary, marginTop: 4 }]}>
+                      {hcQuoteMsg}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {pHCMode === 'auto' ? (
+                  <View style={styles.field}>
+                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Metal Tier</Text>
+                    <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: 4 }}>
+                      {(['bronze', 'silver', 'gold'] as const).map((t) => (
+                        <Pressable
+                          key={t}
+                          onPress={() => setPHCMetal(t)}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: pHCMetal === t ? colors.primary : colors.border,
+                              backgroundColor:
+                                pHCMetal === t ? colors.primaryMuted : colors.bgElevated,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              { color: pHCMetal === t ? colors.primary : colors.textMuted },
+                            ]}
+                          >
+                            {t.charAt(0).toUpperCase() + t.slice(1)}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.field}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                        Pre-Medicare Health / mo
+                      </Text>
+                      {retData?.plan.pre_medicare_healthcare?.applicable &&
+                      retData.plan.pre_medicare_healthcare.first_year_total_monthly_real_cents >
+                        0 ? (
+                        <Pressable
+                          onPress={() =>
+                            setPHealthcare(
+                              centsToInput(
+                                retData.plan.pre_medicare_healthcare!
+                                  .first_year_total_monthly_real_cents
+                              )
+                            )
+                          }
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 6,
+                            backgroundColor: colors.primaryMuted,
+                          }}
+                        >
+                          <Text style={[styles.microText, { color: colors.primary }]}>
+                            Est{' '}
+                            {formatCompactDollars(
+                              retData.plan.pre_medicare_healthcare
+                                .first_year_total_monthly_real_cents / 100
+                            )}
+                            /mo
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    <MoneyTextInput
+                      value={pHealthcare}
+                      onChangeText={setPHealthcare}
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={false}
+                      keyboardAppearance={colors.mode}
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                  </View>
+                )}
 
                 <View style={styles.twoCol}>
                   <View style={[styles.field, styles.flexOne]}>

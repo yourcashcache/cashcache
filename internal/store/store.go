@@ -40,10 +40,11 @@ type KEKRotationPushUpdate struct {
 
 // KEKRotationPlan collects all ciphertext updates committed atomically during master KEK rotation.
 type KEKRotationPlan struct {
-	Users       []KEKRotationUserUpdate
-	Connections []KEKRotationConnectionUpdate
-	VAPIDJSON   *string
-	PushSubs    []KEKRotationPushUpdate
+	Users         []KEKRotationUserUpdate
+	Connections   []KEKRotationConnectionUpdate
+	VAPIDJSON     *string
+	CMSAPIKeyJSON *string
+	PushSubs      []KEKRotationPushUpdate
 }
 
 // Store defines the persistence contract shared by SQLite and future PostgreSQL backends.

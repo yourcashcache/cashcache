@@ -121,6 +121,17 @@ func (s *Store) ApplyKEKRotation(ctx context.Context, plan store.KEKRotationPlan
 			return fmt.Errorf("rotate vapid_keys: %w", err)
 		}
 	}
+	if plan.CMSAPIKeyJSON != nil {
+		now := domain.NowUTC()
+		if _, err := s.txExec(ctx, tx, `
+			INSERT INTO app_settings (key, value_json, updated_at)
+			VALUES ('cms_marketplace_api_key', ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+			*plan.CMSAPIKeyJSON, now,
+		); err != nil {
+			return fmt.Errorf("rotate cms_marketplace_api_key: %w", err)
+		}
+	}
 	for _, p := range plan.PushSubs {
 		if _, err := s.txExec(ctx, tx,
 			`UPDATE push_subscriptions SET p256dh_encrypted = ?, auth_encrypted = ? WHERE id = ?`,

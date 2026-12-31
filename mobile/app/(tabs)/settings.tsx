@@ -197,6 +197,8 @@ export default function SettingsScreen() {
   const [cmsErr, setCmsErr] = useState<string | null>(null);
 
   // Opt-in Credit Card Rewards Optimizer
+  const OPENCARD_DB_URL =
+    'https://cdn.jsdelivr.net/gh/thedavidweng/opencard-db@main/exports/cards-all.json';
   const [rewardsSettings, setRewardsSettings] = useState<CardRewardsSettings>({
     enabled: false,
     catalog_source: 'builtin',
@@ -496,13 +498,15 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleRefreshRewardsCatalog = async () => {
-    if (!rewardsUrl.trim()) return;
+  const handleRefreshRewardsCatalog = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl ?? rewardsUrl).trim();
+    if (!targetUrl) return;
+    if (overrideUrl) setRewardsUrl(overrideUrl);
     setRewardsBusy(true);
     setRewardsErr(null);
     setRewardsMsg(null);
     try {
-      const meta = await api.refreshCardRewardsCatalog({ url: rewardsUrl.trim() });
+      const meta = await api.refreshCardRewardsCatalog({ url: targetUrl });
       setRewardsSettings((prev) => ({ ...prev, ...meta }));
       setRewardsMsg(`Updated catalog v${meta.catalog_version} (${meta.card_count} cards).`);
     } catch (e) {
@@ -1522,6 +1526,22 @@ export default function SettingsScreen() {
                   ]}
                 >
                   <Text style={[styles.captionBold, { color: '#FFFFFF' }]}>Refresh Catalog</Text>
+                </Pressable>
+                <Pressable
+                  disabled={rewardsBusy}
+                  onPress={() => void handleRefreshRewardsCatalog(OPENCARD_DB_URL)}
+                  style={[
+                    styles.compactHeaderBtn,
+                    {
+                      backgroundColor: colors.primaryMuted,
+                      borderColor: colors.primary,
+                      opacity: rewardsBusy ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.captionBold, { color: colors.primaryBright }]}>
+                    Sync OpenCard DB
+                  </Text>
                 </Pressable>
                 {rewardsSettings.catalog_source && rewardsSettings.catalog_source !== 'builtin' ? (
                   <Pressable

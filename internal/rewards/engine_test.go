@@ -155,3 +155,98 @@ func TestEvaluateExclusionsCapsMissedAndROI(t *testing.T) {
 		t.Fatalf("best cards = (groceries=%q, else=%q), want (Blue Cash Preferred, Double Cash)", bestGroceries, bestElse)
 	}
 }
+
+func TestParseCatalogPayloadOpenCardDB(t *testing.T) {
+	rawArray := []byte(`[
+		{
+			"id": "us-chase-sapphire-preferred",
+			"name": "Chase Sapphire Preferred® Card",
+			"country": "us",
+			"issuer": "Chase",
+			"type": "credit",
+			"status": "active",
+			"annual_fee": { "amount": 95, "currency": "USD" },
+			"rewards": {
+				"currency_label": "Ultimate Rewards points",
+				"base_rate": { "points_per_dollar": 1 },
+				"categories": [
+					{ "label": "Dining including eligible delivery services", "points_per_dollar": 3 }
+				]
+			}
+		},
+		{
+			"id": "us-example-grocery-plus",
+			"name": "Example Grocery Plus®",
+			"country": "us",
+			"issuer": "Example Bank",
+			"type": "credit",
+			"status": "active",
+			"annual_fee": { "amount": 49, "currency": "USD" },
+			"rewards": {
+				"currency_label": "Cash Back",
+				"base_rate": { "percent": 1.5 },
+				"categories": [
+					{ "label": "US Supermarkets and grocery stores", "percent": 4 },
+					{ "label": "Restaurants and dining", "percent": 3 }
+				]
+			}
+		},
+		{
+			"id": "ca-ignored-card",
+			"name": "Canada Card",
+			"country": "ca",
+			"issuer": "RBC",
+			"type": "credit",
+			"status": "active",
+			"rewards": { "base_rate": { "percent": 2 } }
+		},
+		{
+			"id": "us-old-card",
+			"name": "Discontinued Card",
+			"country": "us",
+			"issuer": "Old Bank",
+			"type": "credit",
+			"status": "discontinued",
+			"rewards": { "base_rate": { "percent": 2 } }
+		}
+	]`)
+
+	builtinCount := len(BuiltinCatalog().Cards)
+	parsed, err := ParseCatalogPayload(rawArray)
+	if err != nil {
+		t.Fatalf("ParseCatalogPayload(array): %v", err)
+	}
+	if parsed.Version != "opencard-db" {
+		t.Fatalf("expected version=opencard-db, got %q", parsed.Version)
+	}
+	if len(parsed.Cards) != builtinCount+1 {
+		t.Fatalf("expected %d cards (builtin + 1 new US active card), got %d", builtinCount+1, len(parsed.Cards))
+	}
+
+	var found *CatalogCard
+	for i := range parsed.Cards {
+		if parsed.Cards[i].ID == "us-example-grocery-plus" {
+			found = &parsed.Cards[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected us-example-grocery-plus in merged catalog")
+	}
+	if found.AnnualFeeCents != 4900 || found.BaseRate != 1.5 || len(found.Rules) != 2 {
+		t.Fatalf("unexpected converted card: %+v", found)
+	}
+	if found.Rules[0].Category != "Groceries" || len(found.Rules[0].ExcludeMerchants) == 0 {
+		t.Fatalf("expected Groceries rule with supermarket exclusions, got %+v", found.Rules[0])
+	}
+
+	// Verify wrapped {"cards": [...]} format also works.
+	wrapped := append([]byte(`{"cards":`), append(rawArray, '}')...)
+	parsedWrapped, err := ParseCatalogPayload(wrapped)
+	if err != nil {
+		t.Fatalf("ParseCatalogPayload(wrapped): %v", err)
+	}
+	if len(parsedWrapped.Cards) != builtinCount+1 {
+		t.Fatalf("wrapped expected %d cards, got %d", builtinCount+1, len(parsedWrapped.Cards))
+	}
+}

@@ -144,6 +144,8 @@
     catalog_version: '',
     card_count: 0
   });
+  const OPENCARD_DB_URL =
+    'https://cdn.jsdelivr.net/gh/thedavidweng/opencard-db@main/exports/cards-all.json';
   let rewardsCatalogURL = $state('');
   let rewardsJSONOpen = $state(false);
   let rewardsCatalogJSON = $state('');
@@ -642,6 +644,23 @@
       ui.toast.success('Rewards catalog updated');
     } catch (err) {
       rewardsError = err instanceof Error ? err.message : 'Failed to fetch catalog URL';
+    } finally {
+      rewardsBusy = false;
+    }
+  }
+
+  async function handleSyncOpenCardDB() {
+    rewardsCatalogURL = OPENCARD_DB_URL;
+    rewardsBusy = true;
+    rewardsError = '';
+    rewardsMessage = '';
+    try {
+      const meta = await api.refreshCardRewardsCatalog({ url: OPENCARD_DB_URL });
+      rewardsSettings = { ...rewardsSettings, ...meta };
+      rewardsMessage = `Synced OpenCard DB merged with built-in cards (${meta.card_count} cards).`;
+      ui.toast.success(`Synced OpenCard DB (${meta.card_count} cards)`);
+    } catch (err) {
+      rewardsError = err instanceof Error ? err.message : 'Failed to sync OpenCard DB';
     } finally {
       rewardsBusy = false;
     }
@@ -1735,6 +1754,9 @@
     {#if user.role === 'owner'}
       <div class="mt-4 space-y-3 border-t border-slate-800/80 pt-4">
         <div class="text-xs font-semibold text-slate-200">Catalog Updates (Owner only)</div>
+        <p class="text-[11px] leading-relaxed text-slate-400">
+          Accepts CashCache catalog JSON or <code class="rounded bg-slate-800 px-1 text-slate-300">thedavidweng/opencard-db</code> (<code class="rounded bg-slate-800 px-1 text-slate-300">cards-all.json</code>). OpenCard DB cards are automatically merged onto the curated built-in catalog so existing caps and exclusions stay intact.
+        </p>
         <form onsubmit={handleRefreshRewardsURL} class="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div class="min-w-0 flex-1">
             <label for="rewards-catalog-url" class="mb-1 block text-[11px] font-medium text-slate-400">
@@ -1755,6 +1777,14 @@
               class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
               Fetch &amp; Update
+            </button>
+            <button
+              type="button"
+              onclick={handleSyncOpenCardDB}
+              disabled={rewardsBusy}
+              class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+            >
+              Sync OpenCard DB
             </button>
             <button
               type="button"

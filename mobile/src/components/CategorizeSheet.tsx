@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -33,9 +33,19 @@ export function CategorizeSheet({
   onClose,
   onSelectCategory,
 }: CategorizeSheetProps) {
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
+    transaction?.category_id ?? null
+  );
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (visible && transaction) {
+      setSelectedCategoryId(transaction.category_id ?? null);
+      setError(null);
+    }
+  }, [visible, transaction?.id, transaction?.category_id]);
 
   const activeGroups = useMemo(() => {
     return categoryGroups
@@ -48,16 +58,19 @@ export function CategorizeSheet({
 
   if (!transaction) return null;
 
-  const handlePick = async (cat: Category | null) => {
-    setSavingId(cat ? cat.id : '__clear__');
+  const hasChange = (selectedCategoryId ?? null) !== (transaction.category_id ?? null);
+
+  const handleApply = async () => {
+    if (!hasChange || saving) return;
+    setSaving(true);
     setError(null);
     try {
-      await onSelectCategory(transaction.id, cat ? cat.id : null);
+      await onSelectCategory(transaction.id, selectedCategoryId);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to update category');
     } finally {
-      setSavingId(null);
+      setSaving(false);
     }
   };
 
@@ -117,18 +130,16 @@ export function CategorizeSheet({
               style={[
                 styles.catRow,
                 {
-                  borderColor: !transaction.category_id ? colors.primary : colors.borderSubtle,
-                  backgroundColor: !transaction.category_id ? colors.primaryMuted : 'transparent',
+                  borderColor: selectedCategoryId === null ? colors.primary : colors.borderSubtle,
+                  backgroundColor: selectedCategoryId === null ? colors.primaryMuted : 'transparent',
                 },
               ]}
-              disabled={savingId !== null}
-              onPress={() => void handlePick(null)}
+              disabled={saving}
+              onPress={() => setSelectedCategoryId(null)}
             >
               <Tag size={16} color={colors.textSubtle} />
               <Text style={[styles.catName, { color: colors.textMuted }]}>Uncategorized</Text>
-              {savingId === '__clear__' ? (
-                <ActivityIndicator size="small" color={colors.primary} />
-              ) : !transaction.category_id ? (
+              {selectedCategoryId === null ? (
                 <Check size={18} color={colors.primaryBright} />
               ) : null}
             </Pressable>
@@ -139,7 +150,7 @@ export function CategorizeSheet({
                   {group.name.toUpperCase()} · {group.kind.toUpperCase()}
                 </Text>
                 {group.categories.map((cat) => {
-                  const selected = transaction.category_id === cat.id;
+                  const selected = selectedCategoryId === cat.id;
                   const dotColor = safeHexColor(cat.color, colors.primary);
                   return (
                     <Pressable
@@ -151,16 +162,14 @@ export function CategorizeSheet({
                           backgroundColor: selected ? colors.primaryMuted : 'transparent',
                         },
                       ]}
-                      disabled={savingId !== null}
-                      onPress={() => void handlePick(cat)}
+                      disabled={saving}
+                      onPress={() => setSelectedCategoryId(cat.id)}
                     >
                       <View style={[styles.dot, { backgroundColor: dotColor }]} />
                       <Text style={[styles.catName, { color: colors.text }]} numberOfLines={1}>
                         {cat.name}
                       </Text>
-                      {savingId === cat.id ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : selected ? (
+                      {selected ? (
                         <Check size={18} color={colors.primaryBright} />
                       ) : null}
                     </Pressable>
@@ -169,6 +178,37 @@ export function CategorizeSheet({
               </View>
             ))}
           </ScrollView>
+
+          <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
+            <Pressable
+              onPress={onClose}
+              disabled={saving}
+              style={[
+                styles.footerBtn,
+                { borderColor: colors.border, backgroundColor: colors.surfaceAlt },
+              ]}
+            >
+              <Text style={[styles.footerCancelText, { color: colors.textMuted }]}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void handleApply()}
+              disabled={saving || !hasChange}
+              style={[
+                styles.footerBtn,
+                {
+                  backgroundColor: colors.primary,
+                  borderColor: colors.primary,
+                  opacity: saving || !hasChange ? 0.45 : 1,
+                },
+              ]}
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.footerApplyText}>Apply</Text>
+              )}
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -262,5 +302,27 @@ const styles = StyleSheet.create({
   catName: {
     ...typography.bodyMedium,
     flex: 1,
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+  },
+  footerBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  footerCancelText: {
+    ...typography.captionBold,
+  },
+  footerApplyText: {
+    ...typography.captionBold,
+    color: '#FFFFFF',
   },
 });

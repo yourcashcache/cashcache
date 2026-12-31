@@ -266,8 +266,8 @@ func (s *Server) handleResetCardRewardsProfile(w http.ResponseWriter, r *http.Re
 
 func (s *Server) handleRefreshCardRewardsCatalog(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URL     string               `json:"url"`
-		Catalog *rewards.CatalogFile `json:"catalog"`
+		URL     string          `json:"url"`
+		Catalog json.RawMessage `json:"catalog"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -285,7 +285,7 @@ func (s *Server) handleRefreshCardRewardsCatalog(w http.ResponseWriter, r *http.
 		}
 		client := &http.Client{
 			Transport: netguard.NewSafeTransport(6 * time.Second),
-			Timeout:   10 * time.Second,
+			Timeout:   15 * time.Second,
 		}
 		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)
 		if err != nil {
@@ -302,16 +302,13 @@ func (s *Server) handleRefreshCardRewardsCatalog(w http.ResponseWriter, r *http.
 			writeError(w, http.StatusBadGateway, "catalog URL returned non-2xx status")
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "failed reading catalog response")
 			return
 		}
-		if err := json.Unmarshal(body, &cat); err != nil {
-			writeError(w, http.StatusBadRequest, "catalog response is not valid JSON")
-			return
-		}
-		if err := rewards.ValidateCatalog(&cat); err != nil {
+		cat, err = rewards.ParseCatalogPayload(body)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -319,9 +316,10 @@ func (s *Server) handleRefreshCardRewardsCatalog(w http.ResponseWriter, r *http.
 		cat.SourceURL = parsed.String()
 		cat.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 
-	case req.Catalog != nil:
-		cat = *req.Catalog
-		if err := rewards.ValidateCatalog(&cat); err != nil {
+	case len(req.Catalog) > 0 && string(req.Catalog) != "null":
+		var err error
+		cat, err = rewards.ParseCatalogPayload(req.Catalog)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

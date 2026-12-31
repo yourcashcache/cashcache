@@ -3532,6 +3532,33 @@ paths:
             application/json:
               schema: { type: object }
 
+  /api/v1/dashboard/layout:
+    get:
+      tags: [Dashboard]
+      summary: Get current user's customizable dashboard widget order, visibility, and widths
+      responses:
+        "200":
+          description: Dashboard layout
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      tags: [Dashboard]
+      summary: Save current user's customizable dashboard layout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Saved dashboard layout
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
 components:
   securitySchemes:
     BearerAuth:

@@ -13,6 +13,7 @@ import type {
   CMSIntegrationStatus,
   ConnectionsResponse,
   CSVImportResult,
+  DashboardLayout,
   DashboardSummary,
   DeviceLoginRequest,
   DeviceLoginResponse,
@@ -1005,6 +1006,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
     clearDemoData: () =>
       request<{ cleared: boolean; accounts_removed: number }>('/onboarding/clear-demo', {
         method: 'POST'
+      }),
+    getDashboardLayout: () =>
+      request<{ layout: DashboardLayout; saved: boolean }>('/dashboard/layout'),
+    saveDashboardLayout: (layout: DashboardLayout) =>
+      request<{ layout: DashboardLayout; saved: boolean }>('/dashboard/layout', {
+        method: 'PUT',
+        body: JSON.stringify(layout)
       })
   };
 }

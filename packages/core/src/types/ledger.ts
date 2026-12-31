@@ -430,6 +430,66 @@ export interface OnboardingStatus {
   has_demo_data: boolean;
 }
 
+export type DashboardWidgetID =
+  | 'kpis'
+  | 'cashflow'
+  | 'upcoming_recurring'
+  | 'accounts'
+  | 'recent_transactions'
+  | 'cfo_briefing'
+  | 'attention';
+
+export type DashboardWidgetWidth = 'auto' | 'half' | 'full';
+
+export interface DashboardWidgetPref {
+  id: DashboardWidgetID;
+  visible: boolean;
+  width?: DashboardWidgetWidth;
+}
+
+export interface DashboardLayout {
+  widgets: DashboardWidgetPref[];
+}
+
+export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetPref[] = [
+  { id: 'kpis', visible: true, width: 'auto' },
+  { id: 'cashflow', visible: true, width: 'auto' },
+  { id: 'upcoming_recurring', visible: true, width: 'auto' },
+  { id: 'accounts', visible: true, width: 'auto' },
+  { id: 'recent_transactions', visible: true, width: 'auto' },
+  { id: 'cfo_briefing', visible: true, width: 'auto' },
+  { id: 'attention', visible: true, width: 'auto' }
+];
+
+export const DASHBOARD_WIDGET_LABELS: Record<DashboardWidgetID, string> = {
+  kpis: 'Net Worth & KPIs',
+  cashflow: 'Monthly Cash Flow & Budget Pace',
+  upcoming_recurring: 'Upcoming Recurring (30d)',
+  accounts: 'Accounts',
+  recent_transactions: 'Recent Transactions',
+  cfo_briefing: 'Monthly CFO Briefing',
+  attention: 'Alerts & Profile Setup'
+};
+
+export function normalizeDashboardLayout(layout?: DashboardLayout | null): DashboardWidgetPref[] {
+  const allowed = new Set<DashboardWidgetID>(DEFAULT_DASHBOARD_WIDGETS.map((w) => w.id));
+  const seen = new Set<DashboardWidgetID>();
+  const out: DashboardWidgetPref[] = [];
+  for (const w of layout?.widgets ?? []) {
+    if (!allowed.has(w.id) || seen.has(w.id)) continue;
+    seen.add(w.id);
+    const width: DashboardWidgetWidth =
+      w.width === 'half' || w.width === 'full' ? w.width : 'auto';
+    out.push({ id: w.id, visible: w.visible !== false, width });
+  }
+  for (const def of DEFAULT_DASHBOARD_WIDGETS) {
+    if (!seen.has(def.id)) {
+      out.push({ ...def });
+    }
+  }
+  return out;
+}
+
 export interface RuleCondition {
   field: 'description' | 'merchant' | 'account_id' | 'amount_cents' | 'type';
   op: 'contains' | 'equals' | 'starts_with' | 'regex' | 'gt' | 'lt' | 'gte' | 'lte';

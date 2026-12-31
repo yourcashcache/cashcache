@@ -298,6 +298,8 @@ func (s *Server) buildRouter() http.Handler {
 				priv.With(auth.RequireSameOriginNavigation).Get("/export/transactions.csv", s.handleExportCSV)
 
 				priv.Get("/dashboard", s.handleDashboard)
+				priv.Get("/dashboard/layout", s.handleGetDashboardLayout)
+				priv.Put("/dashboard/layout", s.handleSaveDashboardLayout)
 
 				priv.Get("/accounts", s.handleListAccounts)
 				priv.Post("/accounts", s.handleCreateAccount)

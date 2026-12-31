@@ -4337,3 +4337,70 @@ func TestPhase2To4FlagshipEndpoints(t *testing.T) {
 		t.Fatalf("clear demo status=%d", resp.StatusCode)
 	}
 }
+
+func TestDashboardLayoutEndpoints(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+
+	cipher, _ := crypto.NewCipher(bytes.Repeat([]byte{0x33}, 32))
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// 1. Default layout
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/dashboard/layout", nil)
+	var getRes struct {
+		Layout DashboardLayout `json:"layout"`
+		Saved  bool            `json:"saved"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&getRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || getRes.Saved || len(getRes.Layout.Widgets) != 7 || getRes.Layout.Widgets[0].ID != "kpis" {
+		t.Fatalf("unexpected default layout: status=%d res=%+v", resp.StatusCode, getRes)
+	}
+
+	// 2. Save custom layout (dedupes + ignores unknown IDs + appends missing widgets)
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/dashboard/layout", map[string]any{
+		"widgets": []map[string]any{
+			{"id": "recent_transactions", "visible": true, "width": "full"},
+			{"id": "unknown_widget", "visible": true},
+			{"id": "recent_transactions", "visible": false},
+			{"id": "kpis", "visible": true, "width": "half"},
+		},
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&getRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !getRes.Saved || len(getRes.Layout.Widgets) != 7 {
+		t.Fatalf("unexpected save layout response: status=%d res=%+v", resp.StatusCode, getRes)
+	}
+	if getRes.Layout.Widgets[0].ID != "recent_transactions" || getRes.Layout.Widgets[0].Width != "full" || getRes.Layout.Widgets[1].ID != "kpis" || getRes.Layout.Widgets[1].Width != "half" {
+		t.Fatalf("unexpected normalized order: %+v", getRes.Layout.Widgets)
+	}
+
+	// 3. Rejects all-hidden layout
+	allHidden := make([]map[string]any, 0, len(defaultDashboardWidgetOrder))
+	for _, id := range defaultDashboardWidgetOrder {
+		allHidden = append(allHidden, map[string]any{"id": id, "visible": false})
+	}
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/dashboard/layout", map[string]any{
+		"widgets": allHidden,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 when all widgets hidden, got %d", resp.StatusCode)
+	}
+}

@@ -2,9 +2,16 @@
   import { onMount } from 'svelte';
   import {
     AlertTriangle,
+    ArrowDown,
     ArrowDownRight,
+    ArrowUp,
     ArrowUpRight,
     CalendarClock,
+    Eye,
+    EyeOff,
+    GripVertical,
+    LayoutGrid,
+    RotateCcw,
     TrendingUp,
     X
   } from 'lucide-svelte';
@@ -16,10 +23,18 @@
   import { api, getCachedApi } from '../lib/api';
   import { formatMoney, formatMoneyParts } from '../lib/format';
   import { dismissMissingItem as persistDismissMissing, readDismissedMissing } from '../lib/missingInfo';
+  import {
+    DASHBOARD_WIDGET_LABELS,
+    DEFAULT_DASHBOARD_WIDGETS,
+    normalizeDashboardLayout
+  } from '@cashcache/core';
   import type {
     CategoryGroup,
     CFOBriefing,
     DashboardSummary,
+    DashboardWidgetID,
+    DashboardWidgetPref,
+    DashboardWidgetWidth,
     MissingInfoItem,
     MonthlyBudgetSummary,
     NetWorthHistory,
@@ -60,6 +75,102 @@
   let onboarding = $state<OnboardingStatus | null>(null);
   let demoBusy = $state(false);
   let lastDataVer = ui.dataVersion;
+
+  const LAYOUT_STORAGE_KEY = 'cashcache_dashboard_layout_v1';
+  let layoutWidgets = $state<DashboardWidgetPref[]>(DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })));
+  let editingLayout = $state(false);
+  let draggedWidgetID = $state<DashboardWidgetID | null>(null);
+  let dragOverWidgetID = $state<DashboardWidgetID | null>(null);
+
+  let visibleWidgets = $derived(layoutWidgets.filter((w) => w.visible));
+  let hiddenWidgets = $derived(layoutWidgets.filter((w) => !w.visible));
+
+  function readCachedLayout(): DashboardWidgetPref[] | null {
+    try {
+      const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+      if (!raw) return null;
+      return normalizeDashboardLayout(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  function persistLayout(next: DashboardWidgetPref[]) {
+    layoutWidgets = next;
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ widgets: next }));
+    } catch {
+      // Ignore storage quota errors
+    }
+    void api.saveDashboardLayout({ widgets: next }).catch(() => {
+      ui.toast.error('Failed to sync dashboard layout');
+    });
+  }
+
+  function moveWidget(id: DashboardWidgetID, delta: -1 | 1) {
+    const idx = layoutWidgets.findIndex((w) => w.id === id);
+    if (idx < 0) return;
+    const target = idx + delta;
+    if (target < 0 || target >= layoutWidgets.length) return;
+    const next = [...layoutWidgets];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    persistLayout(next);
+  }
+
+  function reorderWidget(fromID: DashboardWidgetID, toID: DashboardWidgetID) {
+    if (fromID === toID) return;
+    const fromIdx = layoutWidgets.findIndex((w) => w.id === fromID);
+    const toIdx = layoutWidgets.findIndex((w) => w.id === toID);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const next = [...layoutWidgets];
+    const [item] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, item);
+    persistLayout(next);
+  }
+
+  function setWidgetVisible(id: DashboardWidgetID, visible: boolean) {
+    if (!visible && visibleWidgets.length <= 1) return;
+    persistLayout(layoutWidgets.map((w) => (w.id === id ? { ...w, visible } : w)));
+  }
+
+  function cycleWidgetWidth(id: DashboardWidgetID) {
+    const order: DashboardWidgetWidth[] = ['auto', 'half', 'full'];
+    const next = layoutWidgets.map((w) => {
+      if (w.id !== id) return w;
+      const cur = order.indexOf(w.width ?? 'auto');
+      return { ...w, width: order[(cur + 1) % order.length] };
+    });
+    persistLayout(next);
+  }
+
+  function resetLayout() {
+    persistLayout(DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })));
+    ui.toast.success('Dashboard layout reset to default');
+  }
+
+  function widgetColSpan(pref: DashboardWidgetPref): string {
+    if (pref.width === 'full') return 'lg:col-span-12';
+    if (pref.width === 'half') return 'lg:col-span-6';
+    switch (pref.id) {
+      case 'cashflow':
+      case 'upcoming_recurring':
+        return 'lg:col-span-6';
+      case 'accounts':
+        return 'lg:col-span-4';
+      case 'recent_transactions':
+        return 'lg:col-span-8';
+      default:
+        return 'lg:col-span-12';
+    }
+  }
+
+  function widgetHasContent(id: DashboardWidgetID): boolean {
+    if (!data) return false;
+    if (id === 'cfo_briefing') return Boolean(cfoBriefing && cfoBriefing.highlights.length > 0);
+    if (id === 'attention') return visibleAlerts.length > 0 || visibleMissingInfo.length > 0;
+    return true;
+  }
 
   function dismissMissingItem(id: string) {
     dismissedMissing = persistDismissMissing(dismissedMissing, id);
@@ -339,25 +450,52 @@
 
   onMount(() => {
     dismissedMissing = readDismissedMissing();
+    const cachedLayout = readCachedLayout();
+    if (cachedLayout) layoutWidgets = cachedLayout;
+    void api
+      .getDashboardLayout()
+      .then((res) => {
+        if (res?.layout) {
+          layoutWidgets = normalizeDashboardLayout(res.layout);
+          try {
+            localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ widgets: layoutWidgets }));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {});
     void load();
     void loadFlagshipCards();
   });
 </script>
 
 <div class="space-y-6">
-  <div class="flex items-end justify-between">
+  <div class="flex flex-wrap items-end justify-between gap-2">
     <div>
       <h2 class="text-2xl font-semibold text-white">Dashboard</h2>
       <p class="text-sm text-slate-400">
         {data ? `Overview for ${data.month}` : 'Loading financial snapshot...'}
       </p>
     </div>
-    <button
-      onclick={load}
-      class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-    >
-      Refresh
-    </button>
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        onclick={() => (editingLayout = !editingLayout)}
+        class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition {editingLayout
+          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+          : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'}"
+      >
+        <LayoutGrid class="h-3.5 w-3.5" />
+        {editingLayout ? 'Done' : 'Customize'}
+      </button>
+      <button
+        onclick={load}
+        class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+      >
+        Refresh
+      </button>
+    </div>
   </div>
 
   {#if error}
@@ -385,52 +523,6 @@
         <span class="shrink-0 whitespace-nowrap text-xs font-medium underline">Review →</span>
       </button>
     {/if}
-    {#if data.uncategorized_count > 0}
-      <button
-        type="button"
-        onclick={() => onFilterUncategorized?.()}
-        class="flex w-full items-center justify-between gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-left text-xs text-sky-200 hover:bg-sky-500/15"
-      >
-        <span><strong>{data.uncategorized_count}</strong> transaction{data.uncategorized_count === 1 ? '' : 's'} waiting in Ledger review / categorization</span>
-        <span class="shrink-0 font-medium underline">Review →</span>
-      </button>
-    {/if}
-    {#if visibleAlerts.length > 0}
-      <div class="space-y-2">
-        {#each visibleAlerts as alert}
-          <div
-            class="flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs {alert.severity === 'warning'
-              ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-              : 'border-sky-500/40 bg-sky-500/10 text-sky-200'}"
-          >
-            <button
-              type="button"
-              onclick={() => alert.action_tab && onNavigate(alert.action_tab)}
-              class="min-w-0 flex-1 text-left hover:underline"
-            >
-              <span class="font-semibold">{alert.title}</span>
-              <span class="ml-1.5 opacity-85">{alert.detail}</span>
-            </button>
-            <button
-              type="button"
-              onclick={() => (dismissedAlerts = [...dismissedAlerts, alert.key])}
-              class="shrink-0 opacity-70 hover:opacity-100"
-              aria-label="Dismiss alert"
-            >
-              <X class="h-3.5 w-3.5" />
-            </button>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
-    <MissingInfoBanner
-      items={visibleMissingInfo}
-      title="Complete your profile ({visibleMissingInfo.length} item{visibleMissingInfo.length === 1 ? '' : 's'})"
-      subtitle="Used for tax savings, fee drag & retirement estimates"
-      onAction={handleMissingAction}
-      onDismiss={dismissMissingItem}
-    />
 
     <!-- First-Run Onboarding / Demo Mode -->
     {#if onboarding?.has_demo_data}
@@ -454,401 +546,582 @@
       </div>
     {/if}
 
-    <!-- Monthly CFO Briefing -->
-    {#if cfoBriefing && cfoBriefing.highlights.length > 0}
-      <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-xs">
-        <button type="button" onclick={() => (cfoExpanded = !cfoExpanded)} class="flex w-full items-center justify-between gap-2 text-left">
-          <span class="font-semibold text-white">Monthly CFO Briefing ({cfoBriefing.month})</span>
-          <span class="text-[11px] text-slate-400 tabular-nums">
-            Savings {cfoBriefing.savings_rate_pct.toFixed(1)}% · Retire Success {cfoBriefing.retirement_success_pct.toFixed(0)}% · {cfoExpanded ? 'Hide' : 'Show highlights'}
+    {#if editingLayout}
+      <div class="space-y-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.06] p-4 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-medium text-emerald-200">
+            Drag cards or use the arrows to rearrange your dashboard. Changes save to your account automatically.
           </span>
-        </button>
-        {#if cfoExpanded}
-          <ul class="mt-2.5 list-disc space-y-1 pl-4 text-slate-300">
-            {#each cfoBriefing.highlights as h}
-              <li>{h}</li>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onclick={resetLayout}
+              class="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+            >
+              <RotateCcw class="h-3 w-3" /> Reset Default
+            </button>
+            <button
+              type="button"
+              onclick={() => (editingLayout = false)}
+              class="rounded-lg bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        {#if hiddenWidgets.length > 0}
+          <div class="flex flex-wrap items-center gap-1.5 pt-1">
+            <span class="text-[11px] text-slate-400">Hidden:</span>
+            {#each hiddenWidgets as hw (hw.id)}
+              <button
+                type="button"
+                onclick={() => setWidgetVisible(hw.id, true)}
+                class="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-200 hover:border-emerald-500/50 hover:text-emerald-200"
+              >
+                <Eye class="h-3 w-3" /> Show {DASHBOARD_WIDGET_LABELS[hw.id]}
+              </button>
             {/each}
-          </ul>
+          </div>
         {/if}
       </div>
     {/if}
 
-    <!-- Interactive KPI cards -->
-    <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-      <button
-        type="button"
-        onclick={() => onNavigate('networth')}
-        class="min-w-0 rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.09] via-slate-900/90 to-slate-900/80 p-4 text-left transition hover:border-emerald-500/50 active:scale-[0.99] sm:p-5"
-      >
-        <div class="flex items-center justify-between gap-2 text-xs font-medium text-slate-400">
-          <span>Net Worth</span>
-          <TrendingUp class="h-4 w-4 shrink-0 text-emerald-400" />
-        </div>
-        <div class="mt-2 truncate text-lg font-semibold tracking-tight text-white tabular-nums sm:text-2xl">
-          <span>{nwParts.whole}</span>{#if !nwParts.masked}<span class="text-sm font-medium text-slate-400 sm:text-base">{nwParts.frac}</span>{/if}
-        </div>
-        {#if nwHistory}
-          <div class="mt-1 flex flex-wrap items-center gap-1.5">
-            <span
-              class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums {nwHistory.change_cents >= 0
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : 'bg-rose-500/15 text-rose-300'}"
-            >
-              {nwHistory.change_cents >= 0 ? '+' : ''}{formatMoney(nwHistory.change_cents)}
-              {#if !ui.privacyMask}
-                ({nwHistory.change_pct >= 0 ? '+' : ''}{nwHistory.change_pct.toFixed(1)}%)
-              {/if}
-            </span>
-            <span class="text-[10px] text-slate-500">30d</span>
-          </div>
-          <div class="mt-2">
-            <Sparkline values={nwSeriesValues} positive={nwHistory.change_cents >= 0} height={28} />
-          </div>
-        {:else}
-          <div class="mt-1 truncate text-xs text-slate-500">{data.account_count} accounts tracked</div>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        onclick={() => onNavigate('accounts')}
-        class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left transition hover:border-emerald-500/40 active:scale-[0.99] sm:p-5"
-      >
-        <div class="flex items-center justify-between text-xs font-medium text-slate-400">
-          <span>Total Assets</span>
-          <ArrowUpRight class="h-4 w-4 shrink-0 text-emerald-400" />
-        </div>
-        <div class="mt-2 truncate text-lg font-semibold tracking-tight text-emerald-400 tabular-nums sm:text-2xl">
-          <span>{assetsParts.whole}</span>{#if !assetsParts.masked}<span class="text-sm font-medium text-emerald-400/65 sm:text-base">{assetsParts.frac}</span>{/if}
-        </div>
-        <div class="mt-1 truncate text-xs text-slate-500">Cash, investments &amp; property</div>
-      </button>
-
-      <button
-        type="button"
-        onclick={() => onNavigate('accounts')}
-        class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left transition hover:border-rose-500/40 active:scale-[0.99] sm:p-5"
-      >
-        <div class="flex items-center justify-between text-xs font-medium text-slate-400">
-          <span>Total Liabilities</span>
-          <ArrowDownRight class="h-4 w-4 shrink-0 text-rose-400" />
-        </div>
-        <div class="mt-2 truncate text-lg font-semibold tracking-tight text-rose-400 tabular-nums sm:text-2xl">
-          <span>{liabParts.whole}</span>{#if !liabParts.masked}<span class="text-sm font-medium text-rose-400/65 sm:text-base">{liabParts.frac}</span>{/if}
-        </div>
-        <div class="mt-1 truncate text-xs text-slate-500">Cards, loans &amp; mortgages</div>
-      </button>
-
-      <button
-        type="button"
-        onclick={() => onNavigate('recurring')}
-        class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left transition hover:border-sky-500/40 active:scale-[0.99] sm:p-5"
-      >
-        <div class="flex items-center justify-between text-xs font-medium text-slate-400">
-          <span class="truncate">Projected Cash (30d)</span>
-          <CalendarClock class="h-4 w-4 shrink-0 text-sky-400" />
-        </div>
-        <div class="mt-2 truncate text-lg font-semibold tracking-tight text-sky-300 tabular-nums sm:text-2xl">
-          <span>{projParts.whole}</span>{#if !projParts.masked}<span class="text-sm font-medium text-sky-300/65 sm:text-base">{projParts.frac}</span>{/if}
-        </div>
-        <div class="mt-1 truncate text-xs text-slate-500">Includes recurring bills &amp; income</div>
-      </button>
-    </div>
-
-    <!-- Cash Flow / Budget Pace & Upcoming Recurring -->
-    <div class="grid gap-6 lg:grid-cols-2">
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 class="text-sm font-semibold text-white">Monthly Cash Flow ({data.month})</h3>
-            {#if savingsRatePct !== null && !ui.privacyMask}
-              <span
-                class="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums {savingsRatePct >= 0
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-rose-500/15 text-rose-300'}"
-              >
-                {savingsRatePct}% saved
-              </span>
-            {/if}
-          </div>
-          {#if data.uncategorized_count > 0}
-            <button
-              onclick={() => (onFilterUncategorized ? onFilterUncategorized() : onNavigate('transactions'))}
-              class="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25"
-            >
-              {data.uncategorized_count} uncategorized
-            </button>
-          {/if}
-        </div>
-        <div class="grid grid-cols-3 gap-2 text-center sm:gap-3">
-          <div class="min-w-0 rounded-xl bg-slate-950/70 px-2 py-2.5 sm:p-3">
-            <div class="text-xs text-slate-400">Income</div>
-            <div class="mt-1 truncate text-xs font-semibold text-emerald-400 tabular-nums sm:text-sm">
-              {formatMoney(data.monthly_income_cents)}
-            </div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/70 px-2 py-2.5 sm:p-3">
-            <div class="text-xs text-slate-400">Expenses</div>
-            <div class="mt-1 truncate text-xs font-semibold text-rose-400 tabular-nums sm:text-sm">
-              {formatMoney(data.monthly_expense_cents)}
-            </div>
-          </div>
-          <div class="min-w-0 rounded-xl bg-slate-950/70 px-2 py-2.5 sm:p-3">
-            <div class="text-xs text-slate-400">Net</div>
-            <div
-              class="mt-1 truncate text-xs font-semibold tabular-nums sm:text-sm {data.monthly_net_cents >= 0
-                ? 'text-emerald-300'
-                : 'text-rose-300'}"
-            >
-              {formatMoney(data.monthly_net_cents)}
-            </div>
-          </div>
-        </div>
-
-        <!-- Visual Income vs. Expense Bars -->
-        <div class="mt-4 space-y-2 text-[11px]">
-          <div class="flex items-center gap-2">
-            <span class="w-16 shrink-0 text-slate-400">Income</span>
-            <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
-              <div class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: {cashFlowBar.incPct}%"></div>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-16 shrink-0 text-slate-400">Expenses</span>
-            <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
-              <div class="h-full rounded-full bg-rose-500 transition-all duration-300" style="width: {cashFlowBar.expPct}%"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Monthly Budget Pace -->
-        {#if budgetPace && budgetData}
-          <button
-            type="button"
-            onclick={() => onNavigate('budgets')}
-            class="mt-4 block w-full rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-left transition hover:border-emerald-500/40"
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {#each visibleWidgets as pref, idx (pref.id)}
+        {#if editingLayout || widgetHasContent(pref.id)}
+          <div
+            role="region"
+            aria-label={DASHBOARD_WIDGET_LABELS[pref.id]}
+            draggable={editingLayout}
+            ondragstart={(e) => {
+              if (!editingLayout) return;
+              draggedWidgetID = pref.id;
+              e.dataTransfer?.setData('text/plain', pref.id);
+              if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+            }}
+            ondragover={(e) => {
+              if (!editingLayout || !draggedWidgetID || draggedWidgetID === pref.id) return;
+              e.preventDefault();
+              dragOverWidgetID = pref.id;
+            }}
+            ondragleave={() => {
+              if (dragOverWidgetID === pref.id) dragOverWidgetID = null;
+            }}
+            ondrop={(e) => {
+              if (!editingLayout) return;
+              e.preventDefault();
+              const fromID = (e.dataTransfer?.getData('text/plain') || draggedWidgetID) as DashboardWidgetID | null;
+              if (fromID && fromID !== pref.id) {
+                reorderWidget(fromID, pref.id);
+              }
+              draggedWidgetID = null;
+              dragOverWidgetID = null;
+            }}
+            ondragend={() => {
+              draggedWidgetID = null;
+              dragOverWidgetID = null;
+            }}
+            class="min-w-0 {widgetColSpan(pref)} {editingLayout
+              ? 'rounded-2xl border border-dashed p-2 transition ' +
+                (dragOverWidgetID === pref.id
+                  ? 'border-emerald-400 bg-emerald-500/[0.06] ring-2 ring-emerald-500/40'
+                  : 'border-slate-700 bg-slate-900/30')
+              : ''} {draggedWidgetID === pref.id ? 'opacity-60' : ''}"
           >
-            <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="font-medium text-slate-200">
-                Budget Pace · <span class="text-slate-400">Day {budgetPace.day}/{budgetPace.totalDays}</span>
-              </span>
-              <span class="tabular-nums {budgetPace.spentPct > 100 ? 'text-rose-400' : budgetPace.spentPct > budgetPace.dayPct + 10 ? 'text-amber-300' : 'text-emerald-300'}">
-                {formatMoney(budgetData.total_spent_cents)} / {formatMoney(budgetData.total_budgeted_cents)}
-              </span>
-            </div>
-            <div class="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                class="h-full rounded-full transition-all duration-300 {budgetPace.spentPct > 100 ? 'bg-rose-500' : budgetPace.spentPct >= 85 ? 'bg-amber-400' : 'bg-emerald-500'}"
-                style="width: {budgetPace.clampedSpentPct}%"
-              ></div>
-              <div
-                class="absolute top-0 bottom-0 w-0.5 bg-sky-300 shadow"
-                style="left: {budgetPace.dayPct}%"
-                title="Today ({budgetPace.dayPct}% of month)"
-              ></div>
-            </div>
-          </button>
-        {/if}
-      </div>
-
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-white">Upcoming Recurring (30d)</h3>
-          <button
-            onclick={() => onNavigate('recurring')}
-            class="shrink-0 text-xs font-medium text-emerald-400 hover:text-emerald-300"
-          >
-            View all →
-          </button>
-        </div>
-        {#if data.upcoming_recurring.length === 0}
-          <p class="py-4 text-sm text-slate-500">
-            No upcoming recurring items scheduled. Add bills or paychecks in Recurring.
-          </p>
-        {:else}
-          <div class="divide-y divide-slate-800/80">
-            {#each data.upcoming_recurring as item}
-              <div class="flex items-center justify-between gap-2 py-2.5 text-sm">
-                <div class="min-w-0 flex-1">
-                  <div class="truncate font-medium text-slate-100">{item.rule_name}</div>
-                  <div class="truncate text-xs text-slate-500">{item.due_date} · {item.account_name}</div>
+            {#if editingLayout}
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px]">
+                <div class="flex min-w-0 items-center gap-1.5 font-semibold text-slate-200">
+                  <GripVertical class="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-400" />
+                  <span class="truncate">{DASHBOARD_WIDGET_LABELS[pref.id]}</span>
                 </div>
-                <div
-                  class="shrink-0 pl-2 font-medium whitespace-nowrap tabular-nums {item.amount_cents >= 0
-                    ? 'text-emerald-400'
-                    : 'text-slate-200'}"
-                >
-                  {formatMoney(item.amount_cents)}
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onclick={() => moveWidget(pref.id, -1)}
+                    class="rounded border border-slate-700 p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                    aria-label="Move {DASHBOARD_WIDGET_LABELS[pref.id]} up"
+                    title="Move up"
+                  >
+                    <ArrowUp class="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === visibleWidgets.length - 1}
+                    onclick={() => moveWidget(pref.id, 1)}
+                    class="rounded border border-slate-700 p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                    aria-label="Move {DASHBOARD_WIDGET_LABELS[pref.id]} down"
+                    title="Move down"
+                  >
+                    <ArrowDown class="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => cycleWidgetWidth(pref.id)}
+                    class="hidden rounded border border-slate-700 px-2 py-0.5 text-[10px] font-medium capitalize text-slate-300 hover:bg-slate-800 lg:inline-flex"
+                    title="Cycle desktop width (Auto / Half / Full)"
+                  >
+                    {pref.width ?? 'auto'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={visibleWidgets.length <= 1}
+                    onclick={() => setWidgetVisible(pref.id, false)}
+                    class="rounded border border-slate-700 p-1 text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-35"
+                    aria-label="Hide {DASHBOARD_WIDGET_LABELS[pref.id]}"
+                    title="Hide widget"
+                  >
+                    <EyeOff class="h-3 w-3" />
+                  </button>
                 </div>
               </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    </div>
+            {/if}
 
-    <!-- Accounts & Recent Transactions -->
-    <div class="grid gap-6 xl:grid-cols-3">
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-white">Accounts</h3>
-          <button
-            onclick={() => onNavigate('accounts')}
-            class="shrink-0 text-xs font-medium text-emerald-400 hover:text-emerald-300"
-          >
-            Manage →
-          </button>
-        </div>
-        {#if data.accounts.length === 0}
-          <p class="py-4 text-sm text-slate-500">No accounts yet. Add your first account to begin.</p>
-        {:else}
-          <div class="divide-y divide-slate-800/80">
-            {#each data.accounts as acc}
-              <div class="flex items-center justify-between gap-2 py-2.5 text-sm">
+            {#if pref.id === 'kpis'}
+              <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                 <button
-                  onclick={() => onFilterAccount?.(acc.id, acc.custom_name || acc.name)}
-                  class="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:text-emerald-300"
+                  type="button"
+                  onclick={() => onNavigate('networth')}
+                  class="min-w-0 rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.09] via-slate-900/90 to-slate-900/80 p-4 text-left transition hover:border-emerald-500/50 active:scale-[0.99] sm:p-5"
                 >
-                  <InstitutionIcon
-                    iconUrl={acc.icon_url}
-                    institutionName={acc.institution_name}
-                    accountName={acc.name}
-                    provider={acc.provider}
-                    accountType={acc.type}
-                    accountSubtype={acc.subtype}
-                    brandColor={acc.brand_color}
-                    size="sm"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate font-medium text-slate-100">{acc.name}</div>
-                    <div class="flex flex-wrap items-center gap-1 text-xs capitalize text-slate-500">
-                      <span class="truncate">{acc.subtype}</span>
-                      {#if (acc.ownership_pct ?? 100) < 100}
-                        <span class="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium normal-case text-indigo-300">
-                          {acc.ownership_pct}%
-                        </span>
-                      {/if}
+                  <div class="flex items-center justify-between gap-2 text-xs font-medium text-slate-400">
+                    <span>Net Worth</span>
+                    <TrendingUp class="h-4 w-4 shrink-0 text-emerald-400" />
+                  </div>
+                  <div class="mt-2 truncate text-lg font-semibold tracking-tight text-white tabular-nums sm:text-2xl">
+                    <span>{nwParts.whole}</span>{#if !nwParts.masked}<span class="text-sm font-medium text-slate-400 sm:text-base">{nwParts.frac}</span>{/if}
+                  </div>
+                  {#if nwHistory}
+                    <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span
+                        class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums {nwHistory.change_cents >= 0
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-rose-500/15 text-rose-300'}"
+                      >
+                        {nwHistory.change_cents >= 0 ? '+' : ''}{formatMoney(nwHistory.change_cents)}
+                        {#if !ui.privacyMask}
+                          ({nwHistory.change_pct >= 0 ? '+' : ''}{nwHistory.change_pct.toFixed(1)}%)
+                        {/if}
+                      </span>
+                      <span class="text-[10px] text-slate-500">30d</span>
+                    </div>
+                    <div class="mt-2">
+                      <Sparkline values={nwSeriesValues} positive={nwHistory.change_cents >= 0} height={28} />
+                    </div>
+                  {:else}
+                    <div class="mt-1 truncate text-xs text-slate-500">{data.account_count} accounts tracked</div>
+                  {/if}
+                </button>
+
+                <button
+                  type="button"
+                  onclick={() => onNavigate('accounts')}
+                  class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left transition hover:border-emerald-500/40 active:scale-[0.99] sm:p-5"
+                >
+                  <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span>Total Assets</span>
+                    <ArrowUpRight class="h-4 w-4 shrink-0 text-emerald-400" />
+                  </div>
+                  <div class="mt-2 truncate text-lg font-semibold tracking-tight text-emerald-400 tabular-nums sm:text-2xl">
+                    <span>{assetsParts.whole}</span>{#if !assetsParts.masked}<span class="text-sm font-medium text-emerald-400/65 sm:text-base">{assetsParts.frac}</span>{/if}
+                  </div>
+                  <div class="mt-1 truncate text-xs text-slate-500">Cash, investments &amp; property</div>
+                </button>
+
+                <button
+                  type="button"
+                  onclick={() => onNavigate('accounts')}
+                  class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left transition hover:border-rose-500/40 active:scale-[0.99] sm:p-5"
+                >
+                  <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span>Total Liabilities</span>
+                    <ArrowDownRight class="h-4 w-4 shrink-0 text-rose-400" />
+                  </div>
+                  <div class="mt-2 truncate text-lg font-semibold tracking-tight text-rose-400 tabular-nums sm:text-2xl">
+                    <span>{liabParts.whole}</span>{#if !liabParts.masked}<span class="text-sm font-medium text-rose-400/65 sm:text-base">{liabParts.frac}</span>{/if}
+                  </div>
+                  <div class="mt-1 truncate text-xs text-slate-500">Cards, loans &amp; mortgages</div>
+                </button>
+
+                <button
+                  type="button"
+                  onclick={() => onNavigate('recurring')}
+                  class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left transition hover:border-sky-500/40 active:scale-[0.99] sm:p-5"
+                >
+                  <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span class="truncate">Projected Cash (30d)</span>
+                    <CalendarClock class="h-4 w-4 shrink-0 text-sky-400" />
+                  </div>
+                  <div class="mt-2 truncate text-lg font-semibold tracking-tight text-sky-300 tabular-nums sm:text-2xl">
+                    <span>{projParts.whole}</span>{#if !projParts.masked}<span class="text-sm font-medium text-sky-300/65 sm:text-base">{projParts.frac}</span>{/if}
+                  </div>
+                  <div class="mt-1 truncate text-xs text-slate-500">Includes recurring bills &amp; income</div>
+                </button>
+              </div>
+            {:else if pref.id === 'cashflow'}
+              <div class="h-full min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm font-semibold text-white">Monthly Cash Flow ({data.month})</h3>
+                    {#if savingsRatePct !== null && !ui.privacyMask}
+                      <span
+                        class="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums {savingsRatePct >= 0
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-rose-500/15 text-rose-300'}"
+                      >
+                        {savingsRatePct}% saved
+                      </span>
+                    {/if}
+                  </div>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center sm:gap-3">
+                  <div class="min-w-0 rounded-xl bg-slate-950/70 px-2 py-2.5 sm:p-3">
+                    <div class="text-xs text-slate-400">Income</div>
+                    <div class="mt-1 truncate text-xs font-semibold text-emerald-400 tabular-nums sm:text-sm">
+                      {formatMoney(data.monthly_income_cents)}
                     </div>
                   </div>
-                </button>
-                <div class="shrink-0 pl-2 font-medium whitespace-nowrap text-slate-200 tabular-nums">
-                  {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-
-      <div class="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5 xl:col-span-2">
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-white">Recent Transactions</h3>
-          <button
-            onclick={() => onNavigate('transactions')}
-            class="shrink-0 text-xs font-medium text-emerald-400 hover:text-emerald-300"
-          >
-            View ledger →
-          </button>
-        </div>
-        {#if data.recent_transactions.length === 0}
-          <p class="py-6 text-sm text-slate-500">
-            No transactions yet. Add one manually or import a bank CSV.
-          </p>
-        {:else}
-          <!-- Mobile Stacked List -->
-          <div class="divide-y divide-slate-800/70 sm:hidden">
-            {#each data.recent_transactions as txn}
-              <button
-                type="button"
-                onclick={() => openCategorize(txn)}
-                class="block w-full min-w-0 rounded-lg px-1 py-2.5 text-left transition hover:bg-slate-800/40 active:bg-slate-800/70"
-              >
-                <div class="flex min-w-0 items-start justify-between gap-3">
-                  <div class="min-w-0 flex-1 truncate text-sm font-medium text-slate-100" title={txn.display_name}>
-                    {txn.display_name}
+                  <div class="min-w-0 rounded-xl bg-slate-950/70 px-2 py-2.5 sm:p-3">
+                    <div class="text-xs text-slate-400">Expenses</div>
+                    <div class="mt-1 truncate text-xs font-semibold text-rose-400 tabular-nums sm:text-sm">
+                      {formatMoney(data.monthly_expense_cents)}
+                    </div>
                   </div>
-                  <div
-                    class="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
-                      ? 'text-emerald-400'
-                      : 'text-slate-100'}"
+                  <div class="min-w-0 rounded-xl bg-slate-950/70 px-2 py-2.5 sm:p-3">
+                    <div class="text-xs text-slate-400">Net</div>
+                    <div
+                      class="mt-1 truncate text-xs font-semibold tabular-nums sm:text-sm {data.monthly_net_cents >= 0
+                        ? 'text-emerald-300'
+                        : 'text-rose-300'}"
+                    >
+                      {formatMoney(data.monthly_net_cents)}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Visual Income vs. Expense Bars -->
+                <div class="mt-4 space-y-2 text-[11px]">
+                  <div class="flex items-center gap-2">
+                    <span class="w-16 shrink-0 text-slate-400">Income</span>
+                    <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: {cashFlowBar.incPct}%"></div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-16 shrink-0 text-slate-400">Expenses</span>
+                    <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div class="h-full rounded-full bg-rose-500 transition-all duration-300" style="width: {cashFlowBar.expPct}%"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Monthly Budget Pace -->
+                {#if budgetPace && budgetData}
+                  <button
+                    type="button"
+                    onclick={() => onNavigate('budgets')}
+                    class="mt-4 block w-full rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-left transition hover:border-emerald-500/40"
                   >
-                    {formatMoney(txn.amount_cents, txn.currency)}
-                  </div>
+                    <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span class="font-medium text-slate-200">
+                        Budget Pace · <span class="text-slate-400">Day {budgetPace.day}/{budgetPace.totalDays}</span>
+                      </span>
+                      <span class="tabular-nums {budgetPace.spentPct > 100 ? 'text-rose-400' : budgetPace.spentPct > budgetPace.dayPct + 10 ? 'text-amber-300' : 'text-emerald-300'}">
+                        {formatMoney(budgetData.total_spent_cents)} / {formatMoney(budgetData.total_budgeted_cents)}
+                      </span>
+                    </div>
+                    <div class="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        class="h-full rounded-full transition-all duration-300 {budgetPace.spentPct > 100 ? 'bg-rose-500' : budgetPace.spentPct >= 85 ? 'bg-amber-400' : 'bg-emerald-500'}"
+                        style="width: {budgetPace.clampedSpentPct}%"
+                      ></div>
+                      <div
+                        class="absolute top-0 bottom-0 w-0.5 bg-sky-300 shadow"
+                        style="left: {budgetPace.dayPct}%"
+                        title="Today ({budgetPace.dayPct}% of month)"
+                      ></div>
+                    </div>
+                  </button>
+                {/if}
+              </div>
+            {:else if pref.id === 'upcoming_recurring'}
+              <div class="h-full min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-white">Upcoming Recurring (30d)</h3>
+                  <button
+                    onclick={() => onNavigate('recurring')}
+                    class="shrink-0 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                  >
+                    View all →
+                  </button>
                 </div>
-                <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                  <span class="whitespace-nowrap">{txn.date}</span>
-                  <span>·</span>
-                  <span class="truncate">{txn.account_name}</span>
-                  {#if txn.category_name}
-                    <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] whitespace-nowrap text-slate-200">{txn.category_name}</span>
-                  {:else}
-                    <span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300">Uncategorized</span>
-                  {/if}
-                </div>
-              </button>
-            {/each}
-          </div>
-
-          <!-- Tablet / Desktop Table -->
-          <div class="hidden overflow-x-auto sm:block">
-            <table class="w-full min-w-[520px] text-left text-sm">
-              <thead class="border-b border-slate-800 text-xs text-slate-400">
-                <tr>
-                  <th class="pr-3 pb-2 font-medium whitespace-nowrap">Date</th>
-                  <th class="px-3 pb-2 font-medium whitespace-nowrap">Description</th>
-                  <th class="px-3 pb-2 font-medium whitespace-nowrap">Category</th>
-                  <th class="pb-2 pl-3 text-right font-medium whitespace-nowrap">Amount</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-800/70">
-                {#each data.recent_transactions as txn}
-                  <tr class="transition hover:bg-slate-800/40">
-                    <td class="py-2.5 pr-3 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
-                    <td class="px-3 py-2.5">
-                      <div class="max-w-[180px] xl:max-w-[200px] 2xl:max-w-[280px]">
-                        <button
-                          type="button"
-                          onclick={() => openCategorize(txn)}
-                          class="block max-w-full text-left hover:text-emerald-300"
-                          title="Click to categorize {txn.display_name}"
+                {#if data.upcoming_recurring.length === 0}
+                  <p class="py-4 text-sm text-slate-500">
+                    No upcoming recurring items scheduled. Add bills or paychecks in Recurring.
+                  </p>
+                {:else}
+                  <div class="divide-y divide-slate-800/80">
+                    {#each data.upcoming_recurring as item}
+                      <div class="flex items-center justify-between gap-2 py-2.5 text-sm">
+                        <div class="min-w-0 flex-1">
+                          <div class="truncate font-medium text-slate-100">{item.rule_name}</div>
+                          <div class="truncate text-xs text-slate-500">{item.due_date} · {item.account_name}</div>
+                        </div>
+                        <div
+                          class="shrink-0 pl-2 font-medium whitespace-nowrap tabular-nums {item.amount_cents >= 0
+                            ? 'text-emerald-400'
+                            : 'text-slate-200'}"
                         >
-                          <div class="truncate font-medium text-slate-100">{txn.display_name}</div>
-                          <div class="mt-0.5 truncate text-xs text-slate-500">{txn.account_name}</div>
-                        </button>
+                          {formatMoney(item.amount_cents)}
+                        </div>
                       </div>
-                    </td>
-                    <td class="px-3 py-2.5 text-xs whitespace-nowrap">
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {:else if pref.id === 'accounts'}
+              <div class="h-full min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-white">Accounts</h3>
+                  <button
+                    onclick={() => onNavigate('accounts')}
+                    class="shrink-0 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                  >
+                    Manage →
+                  </button>
+                </div>
+                {#if data.accounts.length === 0}
+                  <p class="py-4 text-sm text-slate-500">No accounts yet. Add your first account to begin.</p>
+                {:else}
+                  <div class="divide-y divide-slate-800/80">
+                    {#each data.accounts as acc}
+                      <div class="flex items-center justify-between gap-2 py-2.5 text-sm">
+                        <button
+                          onclick={() => onFilterAccount?.(acc.id, acc.custom_name || acc.name)}
+                          class="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:text-emerald-300"
+                        >
+                          <InstitutionIcon
+                            iconUrl={acc.icon_url}
+                            institutionName={acc.institution_name}
+                            accountName={acc.name}
+                            provider={acc.provider}
+                            accountType={acc.type}
+                            accountSubtype={acc.subtype}
+                            brandColor={acc.brand_color}
+                            size="sm"
+                          />
+                          <div class="min-w-0 flex-1">
+                            <div class="truncate font-medium text-slate-100">{acc.name}</div>
+                            <div class="flex flex-wrap items-center gap-1 text-xs capitalize text-slate-500">
+                              <span class="truncate">{acc.subtype}</span>
+                              {#if (acc.ownership_pct ?? 100) < 100}
+                                <span class="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium normal-case text-indigo-300">
+                                  {acc.ownership_pct}%
+                                </span>
+                              {/if}
+                            </div>
+                          </div>
+                        </button>
+                        <div class="shrink-0 pl-2 font-medium whitespace-nowrap text-slate-200 tabular-nums">
+                          {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {:else if pref.id === 'recent_transactions'}
+              <div class="h-full min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm font-semibold text-white">Recent Transactions</h3>
+                    {#if data.uncategorized_count > 0}
+                      <button
+                        type="button"
+                        onclick={() => (onFilterUncategorized ? onFilterUncategorized() : onNavigate('transactions'))}
+                        class="rounded-full border border-sky-500/35 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
+                      >
+                        {data.uncategorized_count} waiting for review →
+                      </button>
+                    {/if}
+                  </div>
+                  <button
+                    onclick={() => onNavigate('transactions')}
+                    class="shrink-0 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                  >
+                    View ledger →
+                  </button>
+                </div>
+
+                {#if data.recent_transactions.length === 0}
+                  <p class="py-6 text-sm text-slate-500">
+                    No transactions yet. Add one manually or import a bank CSV.
+                  </p>
+                {:else}
+                  <!-- Mobile Stacked List -->
+                  <div class="divide-y divide-slate-800/70 sm:hidden">
+                    {#each data.recent_transactions as txn}
                       <button
                         type="button"
                         onclick={() => openCategorize(txn)}
-                        class="transition hover:opacity-85"
-                        title="Change category"
+                        class="block w-full min-w-0 rounded-lg px-1 py-2.5 text-left transition hover:bg-slate-800/40 active:bg-slate-800/70"
                       >
-                        {#if txn.category_name}
-                          <span class="inline-block max-w-[125px] truncate rounded-full bg-slate-800 px-2 py-0.5 align-middle text-slate-200 hover:bg-slate-700">
-                            {txn.category_name}
-                          </span>
-                        {:else}
-                          <span class="inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 align-middle text-amber-300 hover:bg-amber-500/20">
-                            Uncategorized
-                          </span>
-                        {/if}
+                        <div class="flex min-w-0 items-start justify-between gap-3">
+                          <div class="min-w-0 flex-1 truncate text-sm font-medium text-slate-100" title={txn.display_name}>
+                            {txn.display_name}
+                          </div>
+                          <div
+                            class="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
+                              ? 'text-emerald-400'
+                              : 'text-slate-100'}"
+                          >
+                            {formatMoney(txn.amount_cents, txn.currency)}
+                          </div>
+                        </div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                          <span class="whitespace-nowrap">{txn.date}</span>
+                          <span>·</span>
+                          <span class="truncate">{txn.account_name}</span>
+                          {#if txn.category_name}
+                            <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] whitespace-nowrap text-slate-200">{txn.category_name}</span>
+                          {:else}
+                            <span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300">Uncategorized</span>
+                          {/if}
+                        </div>
                       </button>
-                    </td>
-                    <td
-                      class="py-2.5 pl-3 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
-                        ? 'text-emerald-400'
-                        : 'text-slate-100'}"
-                    >
-                      {formatMoney(txn.amount_cents, txn.currency)}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+                    {/each}
+                  </div>
+
+                  <!-- Tablet / Desktop Table -->
+                  <div class="hidden overflow-x-auto sm:block">
+                    <table class="w-full min-w-[520px] text-left text-sm">
+                      <thead class="border-b border-slate-800 text-xs text-slate-400">
+                        <tr>
+                          <th class="pr-3 pb-2 font-medium whitespace-nowrap">Date</th>
+                          <th class="px-3 pb-2 font-medium whitespace-nowrap">Description</th>
+                          <th class="px-3 pb-2 font-medium whitespace-nowrap">Category</th>
+                          <th class="pb-2 pl-3 text-right font-medium whitespace-nowrap">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-800/70">
+                        {#each data.recent_transactions as txn}
+                          <tr class="transition hover:bg-slate-800/40">
+                            <td class="py-2.5 pr-3 whitespace-nowrap text-xs text-slate-400">{txn.date}</td>
+                            <td class="px-3 py-2.5">
+                              <div class="max-w-[180px] xl:max-w-[200px] 2xl:max-w-[280px]">
+                                <button
+                                  type="button"
+                                  onclick={() => openCategorize(txn)}
+                                  class="block max-w-full text-left hover:text-emerald-300"
+                                  title="Click to categorize {txn.display_name}"
+                                >
+                                  <div class="truncate font-medium text-slate-100">{txn.display_name}</div>
+                                  <div class="mt-0.5 truncate text-xs text-slate-500">{txn.account_name}</div>
+                                </button>
+                              </div>
+                            </td>
+                            <td class="px-3 py-2.5 text-xs whitespace-nowrap">
+                              <button
+                                type="button"
+                                onclick={() => openCategorize(txn)}
+                                class="transition hover:opacity-85"
+                                title="Change category"
+                              >
+                                {#if txn.category_name}
+                                  <span class="inline-block max-w-[125px] truncate rounded-full bg-slate-800 px-2 py-0.5 align-middle text-slate-200 hover:bg-slate-700">
+                                    {txn.category_name}
+                                  </span>
+                                {:else}
+                                  <span class="inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 align-middle text-amber-300 hover:bg-amber-500/20">
+                                    Uncategorized
+                                  </span>
+                                {/if}
+                              </button>
+                            </td>
+                            <td
+                              class="py-2.5 pl-3 text-right font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
+                                ? 'text-emerald-400'
+                                : 'text-slate-100'}"
+                            >
+                              {formatMoney(txn.amount_cents, txn.currency)}
+                            </td>
+                          </tr>
+                        {/each}
+                      </tbody>
+                    </table>
+                  </div>
+                {/if}
+              </div>
+            {:else if pref.id === 'cfo_briefing'}
+              {#if cfoBriefing && cfoBriefing.highlights.length > 0}
+                <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-xs">
+                  <button type="button" onclick={() => (cfoExpanded = !cfoExpanded)} class="flex w-full flex-wrap items-center justify-between gap-2 text-left">
+                    <span class="font-semibold text-white">Monthly CFO Briefing ({cfoBriefing.month})</span>
+                    <span class="text-[11px] text-slate-400 tabular-nums">
+                      Savings {cfoBriefing.savings_rate_pct.toFixed(1)}% · Retire Success {cfoBriefing.retirement_success_pct.toFixed(0)}% · {cfoExpanded ? 'Hide' : 'Show highlights'}
+                    </span>
+                  </button>
+                  {#if cfoExpanded}
+                    <ul class="mt-2.5 list-disc space-y-1 pl-4 text-slate-300">
+                      {#each cfoBriefing.highlights as h}
+                        <li>{h}</li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+              {:else if editingLayout}
+                <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-xs text-slate-500">
+                  Monthly CFO Briefing (appears automatically once monthly data is available).
+                </div>
+              {/if}
+            {:else if pref.id === 'attention'}
+              {#if visibleAlerts.length > 0 || visibleMissingInfo.length > 0}
+                <div class="space-y-3">
+                  {#if visibleAlerts.length > 0}
+                    <div class="space-y-2">
+                      {#each visibleAlerts as alert}
+                        <div
+                          class="flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs {alert.severity === 'warning'
+                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                            : 'border-sky-500/40 bg-sky-500/10 text-sky-200'}"
+                        >
+                          <button
+                            type="button"
+                            onclick={() => alert.action_tab && onNavigate(alert.action_tab)}
+                            class="min-w-0 flex-1 text-left hover:underline"
+                          >
+                            <span class="font-semibold">{alert.title}</span>
+                            <span class="ml-1.5 opacity-85">{alert.detail}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onclick={() => (dismissedAlerts = [...dismissedAlerts, alert.key])}
+                            class="shrink-0 opacity-70 hover:opacity-100"
+                            aria-label="Dismiss alert"
+                          >
+                            <X class="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                  <MissingInfoBanner
+                    items={visibleMissingInfo}
+                    title="Complete your profile ({visibleMissingInfo.length} item{visibleMissingInfo.length === 1 ? '' : 's'})"
+                    subtitle="Used for tax savings, fee drag & retirement estimates"
+                    onAction={handleMissingAction}
+                    onDismiss={dismissMissingItem}
+                  />
+                </div>
+              {:else if editingLayout}
+                <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-xs text-slate-500">
+                  Alerts &amp; Profile Setup (hidden automatically when everything is complete).
+                </div>
+              {/if}
+            {/if}
           </div>
         {/if}
-      </div>
+      {/each}
     </div>
   {/if}
 </div>

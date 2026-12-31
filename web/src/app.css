@@ -162,11 +162,6 @@ html.light .fixed.inset-0.bg-slate-950\/80 {
   font-variant-numeric: tabular-nums;
 }
 
-.txn-card-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 108px;
-}
-
 .txn-table-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 52px;

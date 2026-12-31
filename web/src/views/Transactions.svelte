@@ -1045,16 +1045,17 @@
       <!-- Mobile / Tablet Stacked Cards -->
       <div>
         {#if isDateSorted}
-          {#each groupedTransactions as group (group.date)}
-            <div class="sticky top-[calc(3.5625rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-y border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] font-semibold backdrop-blur first:rounded-t-2xl md:top-0">
-              <span class="text-slate-300">{group.heading} <span class="font-normal text-slate-500">· {group.date}</span></span>
-              <span class="tabular-nums {group.netCents >= 0 ? 'text-emerald-400' : 'text-slate-400'}">
-                {group.netCents > 0 ? '+' : ''}{formatMoney(group.netCents)}
-              </span>
-            </div>
-            <div class="divide-y divide-slate-800/70 px-4">
-              {#each group.items as txn (txn.id)}
-                <div class="txn-card-row space-y-2 py-3">
+          {#each groupedTransactions as group, idx (group.date)}
+            <section class="relative">
+              <div class="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-10 flex items-center justify-between border-slate-800/80 bg-slate-950 px-4 py-1.5 text-[11px] font-semibold md:top-0 {idx === 0 ? 'rounded-t-2xl border-b' : 'border-y'}">
+                <span class="text-slate-300">{group.heading} <span class="font-normal text-slate-500">· {group.date}</span></span>
+                <span class="tabular-nums {group.netCents >= 0 ? 'text-emerald-400' : 'text-slate-400'}">
+                  {group.netCents > 0 ? '+' : ''}{formatMoney(group.netCents)}
+                </span>
+              </div>
+              <div class="divide-y divide-slate-800/70 px-4">
+                {#each group.items as txn (txn.id)}
+                  <div class="space-y-2 py-3">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0 flex-1">
                       <div class="truncate text-sm font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
@@ -1126,11 +1127,12 @@
                 </div>
               {/each}
             </div>
+            </section>
           {/each}
         {:else}
           <div class="divide-y divide-slate-800/70 px-4 py-1">
             {#each transactions as txn (txn.id)}
-              <div class="txn-card-row space-y-2 py-3">
+              <div class="space-y-2 py-3">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0 flex-1">
                     <div class="truncate text-sm font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>

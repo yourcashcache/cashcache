@@ -85,36 +85,47 @@ type Category struct {
 	SortOrder             int     `json:"sort_order"`
 }
 
+type TransactionRewardEstimate struct {
+	EstimatedCents   int64   `json:"estimated_cents"`
+	EffectivePct     float64 `json:"effective_pct"`
+	Rate             float64 `json:"rate"`
+	Currency         string  `json:"currency"`
+	BestCardName     string  `json:"best_card_name,omitempty"`
+	BestEffectivePct float64 `json:"best_effective_pct,omitempty"`
+	MissedCents      int64   `json:"missed_cents,omitempty"`
+}
+
 type Transaction struct {
-	ID                   string             `json:"id"`
-	AccountID            string             `json:"account_id"`
-	AccountName          string             `json:"account_name,omitempty"`
-	ExternalID           *string            `json:"external_id,omitempty"`
-	PendingExternalID    *string            `json:"pending_external_id,omitempty"`
-	Date                 string             `json:"date"`
-	AuthorizedDate       *string            `json:"authorized_date,omitempty"`
-	AmountCents          int64              `json:"amount_cents"`
-	Currency             string             `json:"currency"`
-	MerchantName         *string            `json:"merchant_name,omitempty"`
-	OriginalDescription  string             `json:"original_description"`
-	DisplayName          string             `json:"display_name"`
-	CategoryID           *string            `json:"category_id,omitempty"`
-	CategoryName         *string            `json:"category_name,omitempty"`
-	CategoryColor        *string            `json:"category_color,omitempty"`
-	RecurringRuleID      *string            `json:"recurring_rule_id,omitempty"`
-	Status               string             `json:"status"`
-	Type                 string             `json:"type"`
-	TransferPairID       *string            `json:"transfer_pair_id,omitempty"`
-	Notes                *string            `json:"notes,omitempty"`
-	IsExcludedFromBudget bool               `json:"is_excluded_from_budget"`
-	IsManual             bool               `json:"is_manual"`
-	UserModifiedAt       *string            `json:"user_modified_at,omitempty"`
-	ReviewedAt           *string            `json:"reviewed_at,omitempty"`
-	RawJSON              *string            `json:"-"`
-	CreatedAt            string             `json:"created_at"`
-	UpdatedAt            string             `json:"updated_at"`
-	Splits               []TransactionSplit `json:"splits,omitempty"`
-	Tags                 []Tag              `json:"tags,omitempty"`
+	ID                   string                     `json:"id"`
+	AccountID            string                     `json:"account_id"`
+	AccountName          string                     `json:"account_name,omitempty"`
+	ExternalID           *string                    `json:"external_id,omitempty"`
+	PendingExternalID    *string                    `json:"pending_external_id,omitempty"`
+	Date                 string                     `json:"date"`
+	AuthorizedDate       *string                    `json:"authorized_date,omitempty"`
+	AmountCents          int64                      `json:"amount_cents"`
+	Currency             string                     `json:"currency"`
+	MerchantName         *string                    `json:"merchant_name,omitempty"`
+	OriginalDescription  string                     `json:"original_description"`
+	DisplayName          string                     `json:"display_name"`
+	CategoryID           *string                    `json:"category_id,omitempty"`
+	CategoryName         *string                    `json:"category_name,omitempty"`
+	CategoryColor        *string                    `json:"category_color,omitempty"`
+	RecurringRuleID      *string                    `json:"recurring_rule_id,omitempty"`
+	Status               string                     `json:"status"`
+	Type                 string                     `json:"type"`
+	TransferPairID       *string                    `json:"transfer_pair_id,omitempty"`
+	Notes                *string                    `json:"notes,omitempty"`
+	IsExcludedFromBudget bool                       `json:"is_excluded_from_budget"`
+	IsManual             bool                       `json:"is_manual"`
+	UserModifiedAt       *string                    `json:"user_modified_at,omitempty"`
+	ReviewedAt           *string                    `json:"reviewed_at,omitempty"`
+	RawJSON              *string                    `json:"-"`
+	CreatedAt            string                     `json:"created_at"`
+	UpdatedAt            string                     `json:"updated_at"`
+	Splits               []TransactionSplit         `json:"splits,omitempty"`
+	Tags                 []Tag                      `json:"tags,omitempty"`
+	EstimatedReward      *TransactionRewardEstimate `json:"estimated_reward,omitempty"`
 }
 
 type TransactionSplit struct {

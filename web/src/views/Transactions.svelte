@@ -1203,12 +1203,26 @@
                         {/each}
                       </div>
                     </div>
-                    <div
-                      class="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
-                        ? 'text-emerald-400'
-                        : 'text-slate-100'}"
-                    >
-                      {formatMoney(txn.amount_cents, txn.currency)}
+                    <div class="shrink-0 text-right whitespace-nowrap tabular-nums">
+                      <div
+                        class="text-sm font-medium {txn.amount_cents >= 0
+                          ? 'text-emerald-400'
+                          : 'text-slate-100'}"
+                      >
+                        {formatMoney(txn.amount_cents, txn.currency)}
+                      </div>
+                      {#if txn.estimated_reward}
+                        <div
+                          class="text-[10px] leading-tight {(txn.estimated_reward.missed_cents ?? 0) > 0
+                            ? 'text-amber-300/90'
+                            : 'text-emerald-400/80'}"
+                          title={(txn.estimated_reward.missed_cents ?? 0) > 0
+                            ? `Est. ${txn.estimated_reward.effective_pct.toFixed(1)}% · ${txn.estimated_reward.best_card_name} would earn ${(txn.estimated_reward.best_effective_pct ?? 0).toFixed(1)}% (+${formatMoney(txn.estimated_reward.missed_cents ?? 0, txn.currency)})`
+                            : `Est. ${txn.estimated_reward.effective_pct.toFixed(1)}% rewards`}
+                        >
+                          +{formatMoney(txn.estimated_reward.estimated_cents, txn.currency)} ({txn.estimated_reward.effective_pct.toFixed(1)}%)
+                        </div>
+                      {/if}
                     </div>
                   </div>
                   <div class="truncate text-xs text-slate-500">{txn.account_name}</div>
@@ -1285,12 +1299,26 @@
                       {/each}
                     </div>
                   </div>
-                  <div
-                    class="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums {txn.amount_cents >= 0
-                      ? 'text-emerald-400'
-                      : 'text-slate-100'}"
-                  >
-                    {formatMoney(txn.amount_cents, txn.currency)}
+                  <div class="shrink-0 text-right whitespace-nowrap tabular-nums">
+                    <div
+                      class="text-sm font-medium {txn.amount_cents >= 0
+                        ? 'text-emerald-400'
+                        : 'text-slate-100'}"
+                    >
+                      {formatMoney(txn.amount_cents, txn.currency)}
+                    </div>
+                    {#if txn.estimated_reward}
+                      <div
+                        class="text-[10px] leading-tight {(txn.estimated_reward.missed_cents ?? 0) > 0
+                          ? 'text-amber-300/90'
+                          : 'text-emerald-400/80'}"
+                        title={(txn.estimated_reward.missed_cents ?? 0) > 0
+                          ? `Est. ${txn.estimated_reward.effective_pct.toFixed(1)}% · ${txn.estimated_reward.best_card_name} would earn ${(txn.estimated_reward.best_effective_pct ?? 0).toFixed(1)}% (+${formatMoney(txn.estimated_reward.missed_cents ?? 0, txn.currency)})`
+                          : `Est. ${txn.estimated_reward.effective_pct.toFixed(1)}% rewards`}
+                      >
+                        +{formatMoney(txn.estimated_reward.estimated_cents, txn.currency)} ({txn.estimated_reward.effective_pct.toFixed(1)}%)
+                      </div>
+                    {/if}
                   </div>
                 </div>
                 <div class="truncate text-xs text-slate-500">{txn.date} · {txn.account_name}</div>
@@ -1419,12 +1447,26 @@
                     <span class="truncate">{txn.category_name || 'Uncategorized'}</span>
                   </button>
                 </td>
-                <td
-                  class="px-2.5 py-2.5 text-right font-medium whitespace-nowrap tabular-nums xl:px-3 {txn.amount_cents >= 0
-                    ? 'text-emerald-400'
-                    : 'text-slate-100'}"
-                >
-                  {formatMoney(txn.amount_cents, txn.currency)}
+                <td class="px-2.5 py-2.5 text-right whitespace-nowrap tabular-nums xl:px-3">
+                  <div
+                    class="font-medium {txn.amount_cents >= 0
+                      ? 'text-emerald-400'
+                      : 'text-slate-100'}"
+                  >
+                    {formatMoney(txn.amount_cents, txn.currency)}
+                  </div>
+                  {#if txn.estimated_reward}
+                    <div
+                      class="text-[10px] leading-tight {(txn.estimated_reward.missed_cents ?? 0) > 0
+                        ? 'text-amber-300/90'
+                        : 'text-emerald-400/80'}"
+                      title={(txn.estimated_reward.missed_cents ?? 0) > 0
+                        ? `Est. ${txn.estimated_reward.effective_pct.toFixed(1)}% · ${txn.estimated_reward.best_card_name} would earn ${(txn.estimated_reward.best_effective_pct ?? 0).toFixed(1)}% (+${formatMoney(txn.estimated_reward.missed_cents ?? 0, txn.currency)})`
+                        : `Est. ${txn.estimated_reward.effective_pct.toFixed(1)}% rewards`}
+                    >
+                      +{formatMoney(txn.estimated_reward.estimated_cents, txn.currency)} ({txn.estimated_reward.effective_pct.toFixed(1)}%)
+                    </div>
+                  {/if}
                 </td>
                 <td class="py-2.5 pr-4 pl-2 text-right whitespace-nowrap">
                   {#if !txn.reviewed_at}

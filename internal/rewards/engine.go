@@ -108,40 +108,18 @@ func min(a, b int) int {
 	return b
 }
 
-// Evaluate computes card summaries, spend-cap progress, missed-rewards audit,
-// and Best Card to Use cheat sheet across all non-hidden credit card accounts.
-func Evaluate(in EvalInput) RewardsReport {
-	report := RewardsReport{
-		Enabled:               true,
-		Range:                 in.Range,
-		PeriodStart:           in.PeriodStart,
-		PeriodEnd:             in.PeriodEnd,
-		CatalogVersion:        in.Catalog.Version,
-		CatalogSource:         in.Catalog.Source,
-		Cards:                 []CardSummary{},
-		CapProgress:           []CapProgressItem{},
-		BestCardByCategory:    []CategoryBestCard{},
-		MissedByCategory:      []MissedCategoryItem{},
-		TopMissedTransactions: []MissedTxnItem{},
-	}
+func resolveCreditProfiles(accounts []domain.Account, catalog CatalogFile, profiles map[string]CardProfile) (order []string, cardByID map[string]*CardSummary, activeIDs []string) {
+	cardByID = make(map[string]*CardSummary)
+	order = make([]string, 0)
+	activeIDs = make([]string, 0)
 
-	if in.PeriodDays <= 0 {
-		in.PeriodDays = 90
-	}
-
-	// Build card summaries & active profiles.
-	acctByID := make(map[string]domain.Account, len(in.Accounts))
-	cardByID := make(map[string]*CardSummary)
-	activeIDs := make([]string, 0)
-
-	for _, acc := range in.Accounts {
-		acctByID[acc.ID] = acc
+	for _, acc := range accounts {
 		if acc.IsHidden || strings.ToLower(acc.Type) != "credit" {
 			continue
 		}
 		var profile CardProfile
 		var conf float64
-		if saved, ok := in.Profiles[acc.ID]; ok {
+		if saved, ok := profiles[acc.ID]; ok {
 			profile = saved
 			profile.AccountID = acc.ID
 			profile.Customized = true
@@ -155,7 +133,7 @@ func Evaluate(in EvalInput) RewardsReport {
 				profile.CardName = acc.Name
 			}
 			conf = 1.0
-		} else if matched, score := MatchCard(acc, in.Catalog.Cards); matched != nil {
+		} else if matched, score := MatchCard(acc, catalog.Cards); matched != nil {
 			profile = ProfileFromCatalog(acc.ID, *matched, true)
 			conf = score
 		} else {
@@ -196,11 +174,112 @@ func Evaluate(in EvalInput) RewardsReport {
 			MatchConfidence: math.Round(conf*100) / 100,
 		}
 		cardByID[acc.ID] = cs
-		report.Cards = append(report.Cards, *cs) // placeholder; replaced from cardByID below
+		order = append(order, acc.ID)
 		if !profile.Excluded {
 			activeIDs = append(activeIDs, acc.ID)
+		}
+	}
+	return order, cardByID, activeIDs
+}
+
+func bestUncappedRate(p CardProfile, catLower, merchantLower string) (rate float64, effPct float64) {
+	rate = p.BaseRate
+	for _, r := range p.Rules {
+		if ruleMatches(r, catLower, merchantLower) && r.Rate > rate {
+			rate = r.Rate
+		}
+	}
+	effPct = math.Round(rate*p.PointValueCents*100) / 100
+	return rate, effPct
+}
+
+// AnnotateTransactions attaches per-transaction EstimatedReward estimates onto
+// credit card expense transactions in-place (ignoring caps for fast list annotation).
+func AnnotateTransactions(txns []domain.Transaction, accounts []domain.Account, catalog CatalogFile, profiles map[string]CardProfile) {
+	_, cardByID, activeIDs := resolveCreditProfiles(accounts, catalog, profiles)
+	if len(activeIDs) == 0 {
+		return
+	}
+	for i := range txns {
+		t := &txns[i]
+		if t.Status == "removed" || t.Type != "expense" || t.AmountCents >= 0 {
+			continue
+		}
+		usedCS, ok := cardByID[t.AccountID]
+		if !ok || usedCS.Profile.Excluded {
+			continue
+		}
+		spend := -t.AmountCents
+		catLower := ""
+		if t.CategoryName != nil {
+			catLower = strings.ToLower(strings.TrimSpace(*t.CategoryName))
+		}
+		merchantLower := txnMerchantText(*t)
+
+		usedRate, usedEff := bestUncappedRate(usedCS.Profile, catLower, merchantLower)
+		estCents := int64(math.Round(float64(spend) * usedEff / 100.0))
+
+		bestCents := estCents
+		bestEff := usedEff
+		bestName := ""
+		for _, aid := range activeIDs {
+			if aid == usedCS.AccountID {
+				continue
+			}
+			candCS := cardByID[aid]
+			_, candEff := bestUncappedRate(candCS.Profile, catLower, merchantLower)
+			candCents := int64(math.Round(float64(spend) * candEff / 100.0))
+			if candCents > bestCents {
+				bestCents = candCents
+				bestEff = candEff
+				bestName = candCS.Profile.CardName
+			}
+		}
+
+		est := &domain.TransactionRewardEstimate{
+			EstimatedCents: estCents,
+			EffectivePct:   usedEff,
+			Rate:           usedRate,
+			Currency:       usedCS.Profile.Currency,
+		}
+		if missed := bestCents - estCents; missed > 0 {
+			est.BestCardName = bestName
+			est.BestEffectivePct = bestEff
+			est.MissedCents = missed
+		}
+		t.EstimatedReward = est
+	}
+}
+
+// Evaluate computes card summaries, spend-cap progress, missed-rewards audit,
+// and Best Card to Use cheat sheet across all non-hidden credit card accounts.
+func Evaluate(in EvalInput) RewardsReport {
+	report := RewardsReport{
+		Enabled:               true,
+		Range:                 in.Range,
+		PeriodStart:           in.PeriodStart,
+		PeriodEnd:             in.PeriodEnd,
+		CatalogVersion:        in.Catalog.Version,
+		CatalogSource:         in.Catalog.Source,
+		Cards:                 []CardSummary{},
+		CapProgress:           []CapProgressItem{},
+		BestCardByCategory:    []CategoryBestCard{},
+		MissedByCategory:      []MissedCategoryItem{},
+		TopMissedTransactions: []MissedTxnItem{},
+	}
+
+	if in.PeriodDays <= 0 {
+		in.PeriodDays = 90
+	}
+
+	// Build card summaries & active profiles.
+	order, cardByID, activeIDs := resolveCreditProfiles(in.Accounts, in.Catalog, in.Profiles)
+	for _, aid := range order {
+		cs := cardByID[aid]
+		report.Cards = append(report.Cards, *cs) // placeholder; replaced from cardByID below
+		if !cs.Profile.Excluded {
 			report.Summary.ActiveCardCount++
-			report.Summary.TotalAnnualFeesCents += profile.AnnualFeeCents
+			report.Summary.TotalAnnualFeesCents += cs.Profile.AnnualFeeCents
 		}
 	}
 

@@ -53,6 +53,16 @@ export interface CategoryGroup {
   categories: Category[];
 }
 
+export interface TransactionRewardEstimate {
+  estimated_cents: number;
+  effective_pct: number;
+  rate: number;
+  currency: string;
+  best_card_name?: string;
+  best_effective_pct?: number;
+  missed_cents?: number;
+}
+
 export interface Transaction {
   id: string;
   account_id: string;
@@ -78,6 +88,7 @@ export interface Transaction {
   updated_at: string;
   splits?: TransactionSplit[];
   tags?: Tag[];
+  estimated_reward?: TransactionRewardEstimate;
 }
 
 export interface TransactionSplit {

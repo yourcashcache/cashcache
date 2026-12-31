@@ -363,15 +363,36 @@ export default function TransactionsScreen() {
               : null}
           </View>
         </View>
-        <Text
-          style={[
-            styles.amount,
-            { color: isPositive ? colors.primaryBright : colors.text },
-          ]}
-          numberOfLines={1}
-        >
-          {formatMoney(item.amount_cents, item.currency, { masked: privacyMask })}
-        </Text>
+        <View style={styles.amountCol}>
+          <Text
+            style={[
+              styles.amount,
+              { color: isPositive ? colors.primaryBright : colors.text },
+            ]}
+            numberOfLines={1}
+          >
+            {formatMoney(item.amount_cents, item.currency, { masked: privacyMask })}
+          </Text>
+          {item.estimated_reward ? (
+            <Text
+              style={[
+                styles.rewardHint,
+                {
+                  color:
+                    (item.estimated_reward.missed_cents ?? 0) > 0
+                      ? colors.warning
+                      : colors.primaryBright,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              +{formatMoney(item.estimated_reward.estimated_cents, item.currency, {
+                masked: privacyMask,
+              })}{' '}
+              ({item.estimated_reward.effective_pct.toFixed(1)}%)
+            </Text>
+          ) : null}
+        </View>
         {activeChip === 'review' && !item.reviewed_at ? (
           <Pressable
             onPress={() => void handleMarkReviewed([item.id])}
@@ -869,10 +890,20 @@ const styles = StyleSheet.create({
   caption: {
     ...typography.caption,
   },
+  amountCol: {
+    alignItems: 'flex-end',
+    flexShrink: 0,
+  },
   amount: {
     ...typography.bodyBold,
     ...tabularNums,
     flexShrink: 0,
+  },
+  rewardHint: {
+    ...typography.micro,
+    ...tabularNums,
+    fontSize: 10,
+    marginTop: 2,
   },
   emptyWrap: {
     paddingVertical: 80,

@@ -250,3 +250,32 @@ func TestParseCatalogPayloadOpenCardDB(t *testing.T) {
 		t.Fatalf("wrapped expected %d cards, got %d", builtinCount+1, len(parsedWrapped.Cards))
 	}
 }
+
+func TestAnnotateTransactions(t *testing.T) {
+	cat := BuiltinCatalog()
+	accounts := []domain.Account{
+		{ID: "acc-bcp", Name: "Blue Cash Preferred", InstitutionName: strPtr("American Express"), Type: "credit"},
+		{ID: "acc-dc", Name: "Double Cash", InstitutionName: strPtr("Citi"), Type: "credit"},
+		{ID: "acc-chk", Name: "Checking", Type: "depository"},
+	}
+	txns := []domain.Transaction{
+		{ID: "t1", AccountID: "acc-dc", Date: "2026-06-01", DisplayName: "Trader Joe's", CategoryName: strPtr("Groceries"), Type: "expense", AmountCents: -10000, Status: "posted"},
+		{ID: "t2", AccountID: "acc-dc", Date: "2026-06-02", DisplayName: "Walmart Supercenter", CategoryName: strPtr("Groceries"), Type: "expense", AmountCents: -10000, Status: "posted"},
+		{ID: "t3", AccountID: "acc-chk", Date: "2026-06-03", DisplayName: "Paycheck", Type: "income", AmountCents: 250000, Status: "posted"},
+	}
+
+	AnnotateTransactions(txns, accounts, cat, nil)
+
+	if txns[0].EstimatedReward == nil {
+		t.Fatalf("expected reward estimate on Trader Joe's")
+	}
+	if txns[0].EstimatedReward.EstimatedCents != 200 || txns[0].EstimatedReward.MissedCents != 400 || txns[0].EstimatedReward.BestCardName != "Blue Cash Preferred" {
+		t.Fatalf("unexpected Trader Joe's estimate: %+v", txns[0].EstimatedReward)
+	}
+	if txns[1].EstimatedReward == nil || txns[1].EstimatedReward.EstimatedCents != 200 || txns[1].EstimatedReward.MissedCents != 0 {
+		t.Fatalf("unexpected Walmart estimate (exclusion should prevent missed): %+v", txns[1].EstimatedReward)
+	}
+	if txns[2].EstimatedReward != nil {
+		t.Fatalf("expected nil estimate on checking income txn, got %+v", txns[2].EstimatedReward)
+	}
+}

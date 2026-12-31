@@ -4504,6 +4504,35 @@ func TestCardRewardsEndpoints(t *testing.T) {
 		t.Fatalf("unexpected rewards report: status=%d body=%+v", resp.StatusCode, fullRep)
 	}
 
+	// 5b. Transactions endpoint annotates estimated_reward when opted in
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/transactions?limit=10", nil)
+	var listRes struct {
+		Transactions []domain.Transaction `json:"transactions"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(listRes.Transactions) != 1 || listRes.Transactions[0].EstimatedReward == nil {
+		t.Fatalf("expected estimated_reward on transaction, got status=%d txns=%+v", resp.StatusCode, listRes.Transactions)
+	}
+	est := listRes.Transactions[0].EstimatedReward
+	if est.EstimatedCents != 400 || est.MissedCents != 800 || est.BestCardName != "Blue Cash Preferred" {
+		t.Fatalf("unexpected estimated_reward: %+v", est)
+	}
+	// Verify opted-out omits estimated_reward
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/card-rewards/settings", map[string]bool{"enabled": false})
+	resp.Body.Close()
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/transactions?limit=10", nil)
+	var offRes struct {
+		Transactions []domain.Transaction `json:"transactions"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&offRes)
+	resp.Body.Close()
+	if len(offRes.Transactions) != 1 || offRes.Transactions[0].EstimatedReward != nil {
+		t.Fatalf("expected nil estimated_reward when opted out, got %+v", offRes.Transactions)
+	}
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/card-rewards/settings", map[string]bool{"enabled": true})
+	resp.Body.Close()
+
 	// 6. Save & reset custom card profile
 	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/card-rewards/cards/"+dc.ID, map[string]any{
 		"card_name": "Custom DC", "currency": "cashback", "point_value_cents": 1, "base_rate": 3, "annual_fee_cents": 0,

@@ -10,11 +10,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"cashcache/internal/auth"
 	"cashcache/internal/categorizer"
 	"cashcache/internal/csvimport"
 	"cashcache/internal/domain"
 	"cashcache/internal/ofximport"
 	"cashcache/internal/recurring"
+	"cashcache/internal/rewards"
 	"cashcache/internal/rules"
 	"cashcache/internal/store"
 )
@@ -57,6 +59,21 @@ func (s *Server) handleListTransactions(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list transactions")
 		return
+	}
+	if len(txns) > 0 {
+		if user, ok := auth.UserFromContext(r.Context()); ok {
+			settings, _, _ := store.GetSettingJSON[rewards.Settings](r.Context(), s.store, cardRewardsSettingsKeyPrefix+user.ID)
+			if settings.Enabled {
+				if accounts, err := s.store.ListAccounts(r.Context()); err == nil {
+					profiles, _, _ := store.GetSettingJSON[map[string]rewards.CardProfile](r.Context(), s.store, cardRewardsProfilesKeyPrefix+user.ID)
+					if profiles == nil {
+						profiles = map[string]rewards.CardProfile{}
+					}
+					cat := s.activeRewardsCatalog(r.Context())
+					rewards.AnnotateTransactions(txns, accounts, cat, profiles)
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"transactions": txns,

@@ -173,11 +173,26 @@ func ExpandCategoryCandidates(hint string) []string {
 		return []string{"Gifts & Charity", "Charity", "Donations", "Gifts"}
 	case "taxes", "tax":
 		return []string{"Taxes", "Tax"}
+	case "cash back & rewards", "cash back", "cashback", "rewards", "cash back & rebates":
+		return []string{"Cash Back & Rewards", "Cash Back", "Cashback", "Rewards", "Other Income"}
 	case "professional services":
 		return []string{"Professional Services"}
 	default:
 		return []string{h}
 	}
+}
+
+func isCashBackOrRewards(combined string) bool {
+	return hasAnyPhrase(combined,
+		"cashback", "cash back", "cash-back", "daily cash",
+		"reward redemption", "rewards redemption", "rewards credit", "reward credit",
+		"reward bonus", "rewards bonus", "cash rewards", "cash reward",
+		"point redemption", "points redemption", "points credit",
+		"statement credit", "amex offer", "chase offer", "boa cash rewards",
+		"citi thankyou", "thankyou points", "discover cashback", "capital one rewards",
+		"fidelity rewards", "freedom cash", "sapphire credit",
+		"rakuten", "ibotta", "honey gold", "topcashback", "rebate",
+	)
 }
 
 // InferCategoryCandidates maps merchant/description text (and sign of amountCents) to an
@@ -217,6 +232,9 @@ func InferCategoryCandidates(merchant, description string, amountCents int64) []
 		) || hasAnyToken(spaced, "adp") {
 			return []string{"Salary"}
 		}
+		if isCashBackOrRewards(combined) {
+			return ExpandCategoryCandidates("Cash Back & Rewards")
+		}
 		if hasAnyPhrase(combined,
 			"interest paid", "interest payment", "interest credit", "savings interest",
 			"apy interest", "dividend", "cash div", "div reinvest", "capital gain",
@@ -224,7 +242,7 @@ func InferCategoryCandidates(merchant, description string, amountCents int64) []
 			return []string{"Dividends & Interest"}
 		}
 		if hasAnyPhrase(combined,
-			"tax refund", "irs treas", "cashback", "cash back", "rebate", "reward redemption",
+			"tax refund", "irs treas",
 		) {
 			return []string{"Other Income"}
 		}
@@ -578,6 +596,16 @@ func ResolveCategory(
 			if cid, ok := fuzzyMatchHistory(key, learnedByMerchant); ok {
 				c := cid
 				return &c, "history", ""
+			}
+		}
+	}
+
+	if amountCents > 0 {
+		combined := strings.ToLower(strings.TrimSpace(merchant + " " + description))
+		lowerHint := strings.ToLower(strings.TrimSpace(providerHint))
+		if isCashBackOrRewards(combined) && (lowerHint == "" || lowerHint == "dividends & interest" || lowerHint == "other income") {
+			if cid, matched := firstMatchingCategory(ExpandCategoryCandidates("Cash Back & Rewards"), catIDByName); cid != nil {
+				return cid, "heuristic", matched
 			}
 		}
 	}

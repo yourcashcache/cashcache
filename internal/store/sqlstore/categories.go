@@ -28,6 +28,7 @@ var defaultSeed = []seedGroup{
 		categories: []seedCategory{
 			{name: "Salary", icon: "briefcase", color: "#10b981"},
 			{name: "Dividends & Interest", icon: "trending-up", color: "#059669"},
+			{name: "Cash Back & Rewards", icon: "gift", color: "#2dd4bf"},
 			{name: "Other Income", icon: "plus-circle", color: "#34d399"},
 		},
 	},

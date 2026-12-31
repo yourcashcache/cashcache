@@ -43,9 +43,17 @@ func TestInferCategoryHint(t *testing.T) {
 		// Inflows
 		{"", "ACME CORP PAYROLL ADP", 350000, "Salary"},
 		{"", "INTEREST PAID", 1250, "Dividends & Interest"},
+		{"", "SAVINGS INTEREST CREDIT", 1850, "Dividends & Interest"},
 		{"", "IRS TREAS TAX REFUND", 90000, "Other Income"},
+		{"", "DISCOVER CASHBACK BONUS", 2500, "Cash Back & Rewards"},
+		{"", "APPLE CARD DAILY CASH", 412, "Cash Back & Rewards"},
+		{"", "CHASE REWARDS REDEMPTION", 5000, "Cash Back & Rewards"},
+		{"", "AMEX OFFER STATEMENT CREDIT", 1500, "Cash Back & Rewards"},
+		{"", "RAKUTEN CASH BACK", 3200, "Cash Back & Rewards"},
+		{"", "BILT REWARDS RENT", -250000, "Housing"},
 		// Inflow-only categories should NOT trigger on outflows
 		{"", "PAYROLL SERVICE FEE", -500, ""},
+		{"", "CASHBACK FEE", -500, ""},
 
 		// High-specificity overrides
 		{"", "COSTCO GAS #123", -5500, "Transportation"},
@@ -213,5 +221,42 @@ func TestCandidateChainFallbackAndFuzzyHistory(t *testing.T) {
 	cid, src, _ = ResolveCategory("", "COMPLETELY DIFFERENT PLACE", -1000, "", withOptional, learned)
 	if cid != nil || src != "" {
 		t.Fatalf("expected unrelated merchant not to fuzzy-match, got (%v, %q)", cid, src)
+	}
+}
+
+func TestCashBackOverridesGenericProviderHint(t *testing.T) {
+	withCashBack := map[string]string{
+		"dividends & interest": "cat-div",
+		"cash back & rewards":  "cat-cb",
+		"other income":         "cat-other",
+		"shopping":             "cat-shop",
+	}
+	withoutCashBack := map[string]string{
+		"dividends & interest": "cat-div",
+		"other income":         "cat-other",
+	}
+
+	cid, src, hint := ResolveCategory("", "DISCOVER CASHBACK BONUS", 2500, "Dividends & Interest", withCashBack, nil)
+	if cid == nil || *cid != "cat-cb" || src != "heuristic" || hint != "Cash Back & Rewards" {
+		t.Fatalf("cashback w/ Dividends & Interest hint = (%v, %q, %q), want (cat-cb, heuristic, Cash Back & Rewards)", cid, src, hint)
+	}
+
+	cid, src, hint = ResolveCategory("", "CHASE REWARDS REDEMPTION", 5000, "Other Income", withCashBack, nil)
+	if cid == nil || *cid != "cat-cb" || src != "heuristic" || hint != "Cash Back & Rewards" {
+		t.Fatalf("rewards w/ Other Income hint = (%v, %q, %q), want (cat-cb, heuristic, Cash Back & Rewards)", cid, src, hint)
+	}
+
+	cid, src, hint = ResolveCategory("", "DISCOVER CASHBACK BONUS", 2500, "Dividends & Interest", withoutCashBack, nil)
+	if cid == nil || *cid != "cat-other" || src != "heuristic" || hint != "Other Income" {
+		t.Fatalf("cashback fallback = (%v, %q, %q), want (cat-other, heuristic, Other Income)", cid, src, hint)
+	}
+
+	// Explicit learned merchant history still takes precedence.
+	history := map[string]string{
+		"discover cashback bonus": "cat-shop",
+	}
+	cid, src, _ = ResolveCategory("", "DISCOVER CASHBACK BONUS", 2500, "Dividends & Interest", withCashBack, history)
+	if cid == nil || *cid != "cat-shop" || src != "history" {
+		t.Fatalf("history override = (%v, %q), want (cat-shop, history)", cid, src)
 	}
 }

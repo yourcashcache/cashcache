@@ -40,6 +40,19 @@ func TestMigrationsAndSeedIdempotency(t *testing.T) {
 	if len(groups) != 4 {
 		t.Fatalf("expected 4 default category groups, got %d", len(groups))
 	}
+	foundCashBack := false
+	for _, g := range groups {
+		if g.Name == "Income" {
+			for _, c := range g.Categories {
+				if c.Name == "Cash Back & Rewards" {
+					foundCashBack = true
+				}
+			}
+		}
+	}
+	if !foundCashBack {
+		t.Fatalf("expected Cash Back & Rewards category under Income group")
+	}
 }
 
 func TestAccountBalanceSnapshotAndTransactions(t *testing.T) {

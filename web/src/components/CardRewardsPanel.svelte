@@ -481,7 +481,8 @@
     open={true}
     onClose={() => (editingCard = null)}
     title="Configure Card: {editingCard.account_name}"
-    maxWidth="lg"
+    maxWidth="2xl"
+    scrollableBody={true}
     closeLabel="Close card rewards modal"
   >
     <form onsubmit={saveProfile} class="space-y-4">
@@ -492,7 +493,7 @@
             <select
               id="cr-preset"
               bind:value={selectedPresetId}
-              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white"
             >
               <option value="">Custom / Manual</option>
               {#each catalog.cards as c}
@@ -504,7 +505,7 @@
             type="button"
             onclick={applyPreset}
             disabled={!selectedPresetId}
-            class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            class="h-9 shrink-0 rounded-lg border border-slate-700 px-3.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
           >
             Load Preset
           </button>
@@ -514,49 +515,49 @@
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label for="cr-name" class="mb-1 block text-xs text-slate-300">Card Name</label>
-          <input id="cr-name" required bind:value={draftName} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input id="cr-name" required bind:value={draftName} class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white" />
         </div>
         <div>
           <label for="cr-issuer" class="mb-1 block text-xs text-slate-300">Issuer</label>
-          <input id="cr-issuer" bind:value={draftIssuer} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input id="cr-issuer" bind:value={draftIssuer} class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white" />
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-12">
+        <div class="col-span-2 sm:col-span-4">
           <label for="cr-currency" class="mb-1 block text-xs text-slate-300">Currency</label>
-          <select id="cr-currency" bind:value={draftCurrency} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+          <select id="cr-currency" bind:value={draftCurrency} class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white">
             <option value="cashback">Cash Back (%)</option>
             <option value="points">Points (x)</option>
             <option value="miles">Miles (x)</option>
           </select>
         </div>
-        <div>
+        <div class="sm:col-span-2">
           <label for="cr-base" class="mb-1 block text-xs text-slate-300">Base Rate</label>
-          <input id="cr-base" type="number" step="0.1" min="0" bind:value={draftBaseRate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+          <input id="cr-base" type="number" step="0.1" min="0" bind:value={draftBaseRate} class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white tabular-nums" />
         </div>
-        <div>
+        <div class="sm:col-span-3">
           <label for="cr-ptval" class="mb-1 block text-xs text-slate-300">Value (¢/pt)</label>
-          <input id="cr-ptval" type="number" step="0.05" min="0.1" bind:value={draftPointValue} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+          <input id="cr-ptval" type="number" step="0.05" min="0.1" bind:value={draftPointValue} class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white tabular-nums" />
         </div>
-        <div>
+        <div class="col-span-2 sm:col-span-3">
           <label for="cr-fee" class="mb-1 block text-xs text-slate-300">Annual Fee ($)</label>
-          <input id="cr-fee" type="number" step="1" min="0" bind:value={draftAnnualFee} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+          <input id="cr-fee" type="number" step="1" min="0" bind:value={draftAnnualFee} class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white tabular-nums" />
         </div>
       </div>
 
       <label class="flex items-center gap-2 text-xs text-slate-300">
-        <input type="checkbox" bind:checked={draftExcluded} />
+        <input type="checkbox" class="h-4 w-4 accent-emerald-500" bind:checked={draftExcluded} />
         Exclude this card from rewards optimization &amp; recommendations
       </label>
 
-      <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <div class="flex items-center justify-between">
+      <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+        <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-slate-200">Bonus Category &amp; Merchant Rules</span>
           <button
             type="button"
             onclick={addDraftRule}
-            class="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+            class="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-slate-700 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
           >
             <Plus class="h-3 w-3" /> Add Rule
           </button>
@@ -564,71 +565,93 @@
         {#if draftRules.length === 0}
           <p class="text-[11px] text-slate-500">Uses base rate on all purchases.</p>
         {:else}
-          <div class="max-h-56 space-y-2.5 overflow-y-auto pr-1">
+          <div class="space-y-3">
             {#each draftRules as r, idx}
-              <div class="space-y-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2.5">
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <select
-                    aria-label="Rule {idx + 1} category"
-                    bind:value={r.category}
-                    class="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+              <div class="space-y-2.5 rounded-lg border border-slate-800 bg-slate-900/80 p-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    Rule {idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onclick={() => removeDraftRule(idx)}
+                    aria-label="Remove rule {idx + 1}"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-rose-500/10 hover:text-rose-300"
                   >
-                    <option value="">Any / Merchant only</option>
-                    {#each RULE_CATEGORIES.slice(1) as cat}
-                      <option value={cat}>{cat}</option>
-                    {/each}
-                  </select>
-                  <input
-                    aria-label="Rule {idx + 1} earn rate"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    placeholder="Rate"
-                    bind:value={r.rate}
-                    class="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
-                  />
-                  <input
-                    aria-label="Rule {idx + 1} cap dollars"
-                    type="number"
-                    min="0"
-                    placeholder="Cap $ (opt.)"
-                    bind:value={r.capDollars}
-                    class="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
-                  />
-                  <div class="flex items-center gap-1">
+                    <Trash2 class="h-3 w-3" />
+                    Remove
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-12">
+                  <div class="col-span-2 sm:col-span-5">
+                    <label for="cr-rule-{idx}-cat" class="mb-1 block text-[11px] text-slate-400">Category</label>
                     <select
-                      aria-label="Rule {idx + 1} cap period"
+                      id="cr-rule-{idx}-cat"
+                      bind:value={r.category}
+                      class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white"
+                    >
+                      <option value="">Any / Merchant only</option>
+                      {#each RULE_CATEGORIES.slice(1) as cat}
+                        <option value={cat}>{cat}</option>
+                      {/each}
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label for="cr-rule-{idx}-rate" class="mb-1 block text-[11px] text-slate-400">Rate</label>
+                    <input
+                      id="cr-rule-{idx}-rate"
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      placeholder="3"
+                      bind:value={r.rate}
+                      class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white tabular-nums"
+                    />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label for="cr-rule-{idx}-cap" class="mb-1 block text-[11px] text-slate-400">Cap ($)</label>
+                    <input
+                      id="cr-rule-{idx}-cap"
+                      type="number"
+                      min="0"
+                      placeholder="None"
+                      bind:value={r.capDollars}
+                      class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white tabular-nums"
+                    />
+                  </div>
+                  <div class="col-span-2 sm:col-span-3">
+                    <label for="cr-rule-{idx}-period" class="mb-1 block text-[11px] text-slate-400">Cap Period</label>
+                    <select
+                      id="cr-rule-{idx}-period"
                       bind:value={r.capPeriod}
-                      class="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                      class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white"
                     >
                       <option value="">No cap</option>
                       <option value="monthly">Monthly</option>
                       <option value="quarterly">Quarterly</option>
                       <option value="annual">Annual</option>
                     </select>
-                    <button
-                      type="button"
-                      onclick={() => removeDraftRule(idx)}
-                      aria-label="Remove rule {idx + 1}"
-                      class="shrink-0 rounded p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
-                    >
-                      <Trash2 class="h-3.5 w-3.5" />
-                    </button>
                   </div>
                 </div>
-                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    aria-label="Rule {idx + 1} merchant matches"
-                    placeholder="Only merchants (comma-sep, opt.)"
-                    bind:value={r.merchantText}
-                    class="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-white"
-                  />
-                  <input
-                    aria-label="Rule {idx + 1} excluded merchants"
-                    placeholder="Exclude merchants (e.g. walmart, costco)"
-                    bind:value={r.excludeText}
-                    class="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-white"
-                  />
+                <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label for="cr-rule-{idx}-merch" class="mb-1 block text-[11px] text-slate-400">Only merchants (optional)</label>
+                    <input
+                      id="cr-rule-{idx}-merch"
+                      placeholder="e.g. amazon, whole foods"
+                      bind:value={r.merchantText}
+                      class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label for="cr-rule-{idx}-excl" class="mb-1 block text-[11px] text-slate-400">Exclude merchants (optional)</label>
+                    <input
+                      id="cr-rule-{idx}-excl"
+                      placeholder="e.g. walmart, target, costco"
+                      bind:value={r.excludeText}
+                      class="h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white"
+                    />
+                  </div>
                 </div>
               </div>
             {/each}
@@ -643,7 +666,7 @@
               type="button"
               onclick={resetProfile}
               disabled={savingProfile}
-              class="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
             >
               <RotateCcw class="h-3.5 w-3.5" />
               Reset to Auto-Match
@@ -651,8 +674,8 @@
           {/if}
         </div>
         <div class="flex gap-2">
-          <button type="button" onclick={() => (editingCard = null)} class="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300">Cancel</button>
-          <button type="submit" disabled={savingProfile} class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50">
+          <button type="button" onclick={() => (editingCard = null)} class="h-9 rounded-lg border border-slate-700 px-3.5 text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
+          <button type="submit" disabled={savingProfile} class="h-9 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">
             Save Profile
           </button>
         </div>

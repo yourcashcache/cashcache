@@ -147,6 +147,8 @@
   const OPENCARD_DB_URL =
     'https://cdn.jsdelivr.net/gh/thedavidweng/opencard-db@main/exports/cards-all.json';
   let rewardsCatalogURL = $state('');
+  let rewardsAutoSyncEnabled = $state(false);
+  let rewardsAutoSyncInterval = $state(7);
   let rewardsJSONOpen = $state(false);
   let rewardsCatalogJSON = $state('');
   let rewardsBusy = $state(false);
@@ -420,7 +422,9 @@
       }
       try {
         rewardsSettings = await api.getCardRewardsSettings();
-        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
+        rewardsCatalogURL = rewardsSettings.auto_sync_url || rewardsSettings.catalog_url || '';
+        rewardsAutoSyncEnabled = Boolean(rewardsSettings.auto_sync_enabled);
+        rewardsAutoSyncInterval = rewardsSettings.auto_sync_interval_days || 7;
       } catch {
         // Non-fatal if unavailable
       }
@@ -459,7 +463,9 @@
       }
       try {
         rewardsSettings = await api.getCardRewardsSettings();
-        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
+        rewardsCatalogURL = rewardsSettings.auto_sync_url || rewardsSettings.catalog_url || '';
+        rewardsAutoSyncEnabled = Boolean(rewardsSettings.auto_sync_enabled);
+        rewardsAutoSyncInterval = rewardsSettings.auto_sync_interval_days || 7;
       } catch {
         // Non-fatal if unavailable
       }
@@ -512,7 +518,9 @@
       }
       try {
         rewardsSettings = await api.getCardRewardsSettings();
-        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
+        rewardsCatalogURL = rewardsSettings.auto_sync_url || rewardsSettings.catalog_url || '';
+        rewardsAutoSyncEnabled = Boolean(rewardsSettings.auto_sync_enabled);
+        rewardsAutoSyncInterval = rewardsSettings.auto_sync_interval_days || 7;
       } catch {
         // Non-fatal if unavailable
       }
@@ -605,7 +613,9 @@
       }
       try {
         rewardsSettings = await api.getCardRewardsSettings();
-        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
+        rewardsCatalogURL = rewardsSettings.auto_sync_url || rewardsSettings.catalog_url || '';
+        rewardsAutoSyncEnabled = Boolean(rewardsSettings.auto_sync_enabled);
+        rewardsAutoSyncInterval = rewardsSettings.auto_sync_interval_days || 7;
       } catch {
         // Non-fatal if unavailable
       }
@@ -685,6 +695,32 @@
     }
   }
 
+  async function handleSaveRewardsAutoSync() {
+    rewardsBusy = true;
+    rewardsError = '';
+    rewardsMessage = '';
+    try {
+      const targetURL = rewardsCatalogURL.trim() || OPENCARD_DB_URL;
+      const saved = await api.saveCardRewardsAutoSync({
+        enabled: rewardsAutoSyncEnabled,
+        interval_days: Number(rewardsAutoSyncInterval) || 7,
+        url: targetURL
+      });
+      rewardsSettings = saved;
+      rewardsAutoSyncEnabled = Boolean(saved.auto_sync_enabled);
+      rewardsAutoSyncInterval = saved.auto_sync_interval_days || 7;
+      rewardsCatalogURL = saved.auto_sync_url || rewardsCatalogURL;
+      rewardsMessage = saved.auto_sync_enabled
+        ? `Auto-sync enabled (every ${saved.auto_sync_interval_days} day${saved.auto_sync_interval_days === 1 ? '' : 's'}).`
+        : 'Catalog auto-sync disabled.';
+      ui.toast.success(saved.auto_sync_enabled ? 'Catalog auto-sync saved' : 'Catalog auto-sync disabled');
+    } catch (err) {
+      rewardsError = err instanceof Error ? err.message : 'Failed to save auto-sync schedule';
+    } finally {
+      rewardsBusy = false;
+    }
+  }
+
   async function handleResetRewardsCatalog() {
     rewardsBusy = true;
     rewardsError = '';
@@ -692,6 +728,7 @@
     try {
       const meta = await api.resetCardRewardsCatalog();
       rewardsSettings = { ...rewardsSettings, ...meta };
+      rewardsAutoSyncEnabled = false;
       rewardsCatalogURL = '';
       rewardsMessage = `Reset to built-in catalog (${meta.card_count} cards).`;
       ui.toast.success('Rewards catalog reset to built-in');
@@ -1805,6 +1842,54 @@
             {/if}
           </div>
         </form>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
+          <div class="flex items-center gap-2">
+            <input
+              id="rewards-auto-sync"
+              type="checkbox"
+              bind:checked={rewardsAutoSyncEnabled}
+              disabled={rewardsBusy}
+              class="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-emerald-500"
+            />
+            <label for="rewards-auto-sync" class="cursor-pointer text-xs font-medium text-slate-200">
+              Auto-sync catalog on schedule
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="rewards-auto-sync-interval" class="text-[11px] text-slate-400">Every</label>
+            <select
+              id="rewards-auto-sync-interval"
+              bind:value={rewardsAutoSyncInterval}
+              disabled={rewardsBusy}
+              class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+            >
+              <option value={1}>Daily</option>
+              <option value={7}>Weekly</option>
+              <option value={14}>Every 2 weeks</option>
+              <option value={30}>Monthly</option>
+            </select>
+            <button
+              type="button"
+              onclick={handleSaveRewardsAutoSync}
+              disabled={rewardsBusy}
+              class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
+            >
+              Save Schedule
+            </button>
+          </div>
+        </div>
+
+        {#if rewardsSettings.last_auto_sync_at}
+          <p class="text-[11px] text-slate-400">
+            Last auto-sync: {rewardsSettings.last_auto_sync_at.slice(0, 16).replace('T', ' ')} UTC
+          </p>
+        {/if}
+        {#if rewardsSettings.last_auto_sync_error}
+          <p class="text-[11px] text-amber-300">
+            Last auto-sync error: {rewardsSettings.last_auto_sync_error}
+          </p>
+        {/if}
 
         {#if rewardsJSONOpen}
           <div class="space-y-2">

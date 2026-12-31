@@ -1053,6 +1053,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
       request<Omit<CardRewardsSettings, 'enabled'>>(
         '/system/integrations/card-rewards-catalog',
         { method: 'DELETE' }
+      ),
+    saveCardRewardsAutoSync: (body: { enabled: boolean; interval_days?: number; url?: string }) =>
+      request<CardRewardsSettings>(
+        '/system/integrations/card-rewards-catalog/auto-sync',
+        {
+          method: 'PUT',
+          body: JSON.stringify(body)
+        }
       )
   };
 }

@@ -251,7 +251,7 @@ export default function SettingsScreen() {
             .getCardRewardsSettings()
             .then((res) => {
               setRewardsSettings(res);
-              setRewardsUrl(res.catalog_url ?? '');
+              setRewardsUrl(res.auto_sync_url || res.catalog_url || '');
             })
             .catch(() => {}),
           api
@@ -511,6 +511,31 @@ export default function SettingsScreen() {
       setRewardsMsg(`Updated catalog v${meta.catalog_version} (${meta.card_count} cards).`);
     } catch (e) {
       setRewardsErr(e instanceof Error ? e.message : 'Failed to fetch catalog URL.');
+    } finally {
+      setRewardsBusy(false);
+    }
+  };
+
+  const handleSaveRewardsAutoSync = async (enabled: boolean, intervalDays: number) => {
+    setRewardsBusy(true);
+    setRewardsErr(null);
+    setRewardsMsg(null);
+    try {
+      const targetUrl = rewardsUrl.trim() || OPENCARD_DB_URL;
+      const saved = await api.saveCardRewardsAutoSync({
+        enabled,
+        interval_days: intervalDays,
+        url: targetUrl,
+      });
+      setRewardsSettings(saved);
+      if (saved.auto_sync_url) setRewardsUrl(saved.auto_sync_url);
+      setRewardsMsg(
+        saved.auto_sync_enabled
+          ? `Auto-sync enabled (every ${saved.auto_sync_interval_days}d).`
+          : 'Auto-sync disabled.'
+      );
+    } catch (e) {
+      setRewardsErr(e instanceof Error ? e.message : 'Failed to save auto-sync schedule.');
     } finally {
       setRewardsBusy(false);
     }
@@ -1543,6 +1568,92 @@ export default function SettingsScreen() {
                     Sync OpenCard DB
                   </Text>
                 </Pressable>
+              </View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginTop: spacing.sm,
+                  paddingTop: spacing.sm,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.borderSubtle,
+                }}
+              >
+                <Text style={[styles.caption, { color: colors.text }]}>Auto-sync schedule</Text>
+                <Switch
+                  value={Boolean(rewardsSettings.auto_sync_enabled)}
+                  disabled={rewardsBusy}
+                  onValueChange={(v) =>
+                    void handleSaveRewardsAutoSync(
+                      v,
+                      rewardsSettings.auto_sync_interval_days || 7
+                    )
+                  }
+                  trackColor={{ false: colors.surfaceAlt, true: colors.primary }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: spacing.xs,
+                  marginTop: spacing.xs,
+                }}
+              >
+                {[
+                  { d: 1, label: '1d' },
+                  { d: 7, label: '7d' },
+                  { d: 14, label: '14d' },
+                  { d: 30, label: '30d' },
+                ].map((opt) => {
+                  const active = (rewardsSettings.auto_sync_interval_days || 7) === opt.d;
+                  return (
+                    <Pressable
+                      key={opt.d}
+                      disabled={rewardsBusy}
+                      onPress={() =>
+                        void handleSaveRewardsAutoSync(
+                          Boolean(rewardsSettings.auto_sync_enabled),
+                          opt.d
+                        )
+                      }
+                      style={[
+                        styles.compactHeaderBtn,
+                        {
+                          backgroundColor: active ? colors.primaryMuted : colors.bgElevated,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.micro,
+                          {
+                            color: active ? colors.primaryBright : colors.textMuted,
+                            fontWeight: '600',
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {rewardsSettings.last_auto_sync_at ? (
+                <Text style={[styles.micro, { color: colors.textSubtle, marginTop: spacing.xs }]}>
+                  Last auto-sync: {rewardsSettings.last_auto_sync_at.slice(0, 16).replace('T', ' ')}{' '}
+                  UTC
+                </Text>
+              ) : null}
+              {rewardsSettings.last_auto_sync_error ? (
+                <Text style={[styles.micro, { color: colors.warning, marginTop: 2 }]}>
+                  Last error: {rewardsSettings.last_auto_sync_error}
+                </Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs }}>
                 {rewardsSettings.catalog_source && rewardsSettings.catalog_source !== 'builtin' ? (
                   <Pressable
                     disabled={rewardsBusy}

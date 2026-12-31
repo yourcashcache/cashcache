@@ -231,6 +231,30 @@ func main() {
 		}
 	}()
 
+	// Optional scheduled Credit Card Rewards catalog auto-sync (off by default; owner-configured in Settings)
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(45 * time.Second):
+		}
+		if _, err := api.RunCardRewardsCatalogAutoSyncIfDue(ctx, st, logger); err != nil {
+			logger.Warn("startup card rewards catalog auto-sync error", "error", err)
+		}
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := api.RunCardRewardsCatalogAutoSyncIfDue(ctx, st, logger); err != nil {
+					logger.Warn("scheduled card rewards catalog auto-sync error", "error", err)
+				}
+			}
+		}
+	}()
+
 	if cfg.SyncIntervalHours > 0 {
 		go func() {
 			interval := time.Duration(cfg.SyncIntervalHours) * time.Hour

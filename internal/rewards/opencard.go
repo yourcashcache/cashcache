@@ -2,15 +2,70 @@ package rewards
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"strings"
+	"time"
+
+	"cashcache/internal/netguard"
 )
 
 // OpenCardDBURL is the jsDelivr CDN export URL for the community-maintained OpenCard DB catalog.
 const OpenCardDBURL = "https://cdn.jsdelivr.net/gh/thedavidweng/opencard-db@main/exports/cards-all.json"
+
+// CatalogAutoSyncConfig controls optional scheduled refreshes of the card rewards catalog.
+type CatalogAutoSyncConfig struct {
+	Enabled      bool   `json:"enabled"`
+	URL          string `json:"url"`
+	IntervalDays int    `json:"interval_days"`
+	LastSyncAt   string `json:"last_sync_at,omitempty"`
+	LastError    string `json:"last_error,omitempty"`
+}
+
+// FetchCatalogFromURL fetches and validates a CashCache or OpenCard DB JSON catalog over HTTPS
+// using SSRF-safe dialing and an 8 MB response cap.
+func FetchCatalogFromURL(ctx context.Context, rawURL string) (CatalogFile, error) {
+	parsed, err := netguard.ValidateHTTPSURL(strings.TrimSpace(rawURL), false)
+	if err != nil {
+		return CatalogFile{}, err
+	}
+	client := &http.Client{
+		Transport: netguard.NewSafeTransport(6 * time.Second),
+		Timeout:   15 * time.Second,
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return CatalogFile{}, errors.New("invalid catalog URL")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return CatalogFile{}, fmt.Errorf("failed to fetch catalog URL: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return CatalogFile{}, fmt.Errorf("catalog URL returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return CatalogFile{}, errors.New("failed reading catalog response")
+	}
+	cat, err := ParseCatalogPayload(body)
+	if err != nil {
+		return CatalogFile{}, err
+	}
+	cat.Source = "url"
+	cat.SourceURL = parsed.String()
+	cat.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if cat.Version == "" {
+		cat.Version = time.Now().UTC().Format("2006.01.02")
+	}
+	return cat, nil
+}
 
 type openCardFee struct {
 	Amount   float64 `json:"amount"`

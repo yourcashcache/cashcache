@@ -4533,14 +4533,37 @@ func TestCardRewardsEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || catMeta["catalog_source"] != "import" || catMeta["catalog_version"] != "2026.custom" {
 		t.Fatalf("unexpected catalog import: status=%d body=%+v", resp.StatusCode, catMeta)
 	}
+	// 7b. Auto-sync schedule: reject non-HTTPS, accept default OpenCard DB URL, disable on reset
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/system/integrations/card-rewards-catalog/auto-sync", map[string]any{
+		"enabled": true,
+		"url":     "http://insecure.example.com/cards.json",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-HTTPS auto-sync URL, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/system/integrations/card-rewards-catalog/auto-sync", map[string]any{
+		"enabled":       true,
+		"interval_days": 7,
+	})
+	var autoMeta map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&autoMeta)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || autoMeta["auto_sync_enabled"] != true || autoMeta["auto_sync_interval_days"] != float64(7) {
+		t.Fatalf("unexpected auto-sync response: status=%d body=%+v", resp.StatusCode, autoMeta)
+	}
+	if autoMeta["auto_sync_url"] != "https://cdn.jsdelivr.net/gh/thedavidweng/opencard-db@main/exports/cards-all.json" {
+		t.Fatalf("expected default OpenCard DB URL, got %v", autoMeta["auto_sync_url"])
+	}
+
 	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/system/integrations/card-rewards-catalog", nil)
 	_ = json.NewDecoder(resp.Body).Decode(&catMeta)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || catMeta["catalog_source"] != "builtin" {
+	if resp.StatusCode != http.StatusOK || catMeta["catalog_source"] != "builtin" || catMeta["auto_sync_enabled"] != false {
 		t.Fatalf("unexpected catalog reset: status=%d body=%+v", resp.StatusCode, catMeta)
 	}
 
-	// 8. Non-owner member gets 403 on catalog refresh
+	// 8. Non-owner member gets 403 on catalog refresh and auto-sync
 	memJar, _ := cookiejar.New(nil)
 	memClient := &http.Client{Jar: memJar}
 	resp = doReq(t, memClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
@@ -4554,5 +4577,12 @@ func TestCardRewardsEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 for member catalog refresh, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, memClient, http.MethodPut, ts.URL+"/api/v1/system/integrations/card-rewards-catalog/auto-sync", map[string]any{
+		"enabled": true,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member auto-sync, got %d", resp.StatusCode)
 	}
 }

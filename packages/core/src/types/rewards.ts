@@ -35,6 +35,11 @@ export interface CardRewardsSettings {
   catalog_updated_at?: string;
   catalog_url?: string;
   card_count: number;
+  auto_sync_enabled?: boolean;
+  auto_sync_interval_days?: number;
+  auto_sync_url?: string;
+  last_auto_sync_at?: string;
+  last_auto_sync_error?: string;
 }
 
 export interface CardProfile {

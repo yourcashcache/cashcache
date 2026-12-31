@@ -294,6 +294,7 @@ func (s *Server) buildRouter() http.Handler {
 					admin.Post("/system/integrations/cms-marketplace/test", s.handleTestCMSIntegration)
 
 					admin.Post("/system/integrations/card-rewards-catalog/refresh", s.handleRefreshCardRewardsCatalog)
+					admin.Put("/system/integrations/card-rewards-catalog/auto-sync", s.handleSaveCardRewardsAutoSync)
 					admin.Delete("/system/integrations/card-rewards-catalog", s.handleResetCardRewardsCatalog)
 				})
 

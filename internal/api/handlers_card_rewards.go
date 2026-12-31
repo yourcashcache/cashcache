@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -22,7 +22,42 @@ const (
 	cardRewardsSettingsKeyPrefix  = "card_rewards_settings:"
 	cardRewardsProfilesKeyPrefix  = "card_rewards_profiles:"
 	cardRewardsCatalogOverrideKey = "card_rewards_catalog_override"
+	cardRewardsCatalogAutoSyncKey = "card_rewards_catalog_auto_sync"
 )
+
+func loadCardRewardsAutoSync(ctx context.Context, st store.Store) rewards.CatalogAutoSyncConfig {
+	cfg, ok, err := store.GetSettingJSON[rewards.CatalogAutoSyncConfig](ctx, st, cardRewardsCatalogAutoSyncKey)
+	if err != nil || !ok {
+		return rewards.CatalogAutoSyncConfig{IntervalDays: 7}
+	}
+	if cfg.IntervalDays < 1 {
+		cfg.IntervalDays = 7
+	}
+	if cfg.IntervalDays > 90 {
+		cfg.IntervalDays = 90
+	}
+	return cfg
+}
+
+func cardRewardsSettingsPayload(enabled bool, cat rewards.CatalogFile, autoSync rewards.CatalogAutoSyncConfig) map[string]any {
+	interval := autoSync.IntervalDays
+	if interval < 1 {
+		interval = 7
+	}
+	return map[string]any{
+		"enabled":                 enabled,
+		"catalog_source":          cat.Source,
+		"catalog_version":         cat.Version,
+		"catalog_updated_at":      cat.UpdatedAt,
+		"catalog_url":             cat.SourceURL,
+		"card_count":              len(cat.Cards),
+		"auto_sync_enabled":       autoSync.Enabled,
+		"auto_sync_interval_days": interval,
+		"auto_sync_url":           autoSync.URL,
+		"last_auto_sync_at":       autoSync.LastSyncAt,
+		"last_auto_sync_error":    autoSync.LastError,
+	}
+}
 
 func (s *Server) activeRewardsCatalog(ctx context.Context) rewards.CatalogFile {
 	override, ok, err := store.GetSettingJSON[rewards.CatalogFile](ctx, s.store, cardRewardsCatalogOverrideKey)
@@ -37,17 +72,6 @@ func (s *Server) activeRewardsCatalog(ctx context.Context) rewards.CatalogFile {
 	return rewards.BuiltinCatalog()
 }
 
-func cardRewardsSettingsPayload(enabled bool, cat rewards.CatalogFile) map[string]any {
-	return map[string]any{
-		"enabled":            enabled,
-		"catalog_source":     cat.Source,
-		"catalog_version":    cat.Version,
-		"catalog_updated_at": cat.UpdatedAt,
-		"catalog_url":        cat.SourceURL,
-		"card_count":         len(cat.Cards),
-	}
-}
-
 func (s *Server) handleGetCardRewardsSettings(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
@@ -56,7 +80,8 @@ func (s *Server) handleGetCardRewardsSettings(w http.ResponseWriter, r *http.Req
 	}
 	settings, _, _ := store.GetSettingJSON[rewards.Settings](r.Context(), s.store, cardRewardsSettingsKeyPrefix+user.ID)
 	cat := s.activeRewardsCatalog(r.Context())
-	writeJSON(w, http.StatusOK, cardRewardsSettingsPayload(settings.Enabled, cat))
+	autoSync := loadCardRewardsAutoSync(r.Context(), s.store)
+	writeJSON(w, http.StatusOK, cardRewardsSettingsPayload(settings.Enabled, cat, autoSync))
 }
 
 func (s *Server) handleSaveCardRewardsSettings(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +100,8 @@ func (s *Server) handleSaveCardRewardsSettings(w http.ResponseWriter, r *http.Re
 		return
 	}
 	cat := s.activeRewardsCatalog(r.Context())
-	writeJSON(w, http.StatusOK, cardRewardsSettingsPayload(req.Enabled, cat))
+	autoSync := loadCardRewardsAutoSync(r.Context(), s.store)
+	writeJSON(w, http.StatusOK, cardRewardsSettingsPayload(req.Enabled, cat, autoSync))
 }
 
 func (s *Server) handleGetCardRewardsCatalog(w http.ResponseWriter, r *http.Request) {
@@ -275,49 +301,21 @@ func (s *Server) handleRefreshCardRewardsCatalog(w http.ResponseWriter, r *http.
 	}
 	rawURL := strings.TrimSpace(req.URL)
 	var cat rewards.CatalogFile
+	var err error
 
 	switch {
 	case rawURL != "":
-		parsed, err := netguard.ValidateHTTPSURL(rawURL, false)
+		cat, err = rewards.FetchCatalogFromURL(r.Context(), rawURL)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			status := http.StatusBadRequest
+			if strings.Contains(err.Error(), "failed to fetch") || strings.Contains(err.Error(), "returned HTTP") || strings.Contains(err.Error(), "failed reading") {
+				status = http.StatusBadGateway
+			}
+			writeError(w, status, err.Error())
 			return
 		}
-		client := &http.Client{
-			Transport: netguard.NewSafeTransport(6 * time.Second),
-			Timeout:   15 * time.Second,
-		}
-		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid catalog URL")
-			return
-		}
-		resp, err := client.Do(httpReq)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed to fetch catalog URL")
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			writeError(w, http.StatusBadGateway, "catalog URL returned non-2xx status")
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed reading catalog response")
-			return
-		}
-		cat, err = rewards.ParseCatalogPayload(body)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		cat.Source = "url"
-		cat.SourceURL = parsed.String()
-		cat.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 
 	case len(req.Catalog) > 0 && string(req.Catalog) != "null":
-		var err error
 		cat, err = rewards.ParseCatalogPayload(req.Catalog)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -339,13 +337,78 @@ func (s *Server) handleRefreshCardRewardsCatalog(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, "failed to save rewards catalog")
 		return
 	}
+	autoSync := loadCardRewardsAutoSync(r.Context(), s.store)
+	if autoSync.Enabled && rawURL != "" {
+		autoSync.LastSyncAt = cat.UpdatedAt
+		autoSync.LastError = ""
+		_ = store.SetSettingJSON(r.Context(), s.store, cardRewardsCatalogAutoSyncKey, autoSync)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"catalog_source":     cat.Source,
-		"catalog_version":    cat.Version,
-		"catalog_updated_at": cat.UpdatedAt,
-		"catalog_url":        cat.SourceURL,
-		"card_count":         len(cat.Cards),
+		"catalog_source":          cat.Source,
+		"catalog_version":         cat.Version,
+		"catalog_updated_at":      cat.UpdatedAt,
+		"catalog_url":             cat.SourceURL,
+		"card_count":              len(cat.Cards),
+		"auto_sync_enabled":       autoSync.Enabled,
+		"auto_sync_interval_days": autoSync.IntervalDays,
+		"auto_sync_url":           autoSync.URL,
+		"last_auto_sync_at":       autoSync.LastSyncAt,
+		"last_auto_sync_error":    autoSync.LastError,
 	})
+}
+
+func (s *Server) handleSaveCardRewardsAutoSync(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled      bool   `json:"enabled"`
+		IntervalDays int    `json:"interval_days"`
+		URL          string `json:"url"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	cfg := loadCardRewardsAutoSync(r.Context(), s.store)
+	cfg.Enabled = req.Enabled
+	if req.IntervalDays > 0 {
+		cfg.IntervalDays = req.IntervalDays
+	}
+	if cfg.IntervalDays < 1 {
+		cfg.IntervalDays = 7
+	}
+	if cfg.IntervalDays > 90 {
+		cfg.IntervalDays = 90
+	}
+	rawURL := strings.TrimSpace(req.URL)
+	if rawURL == "" {
+		cat := s.activeRewardsCatalog(r.Context())
+		if cat.SourceURL != "" {
+			rawURL = cat.SourceURL
+		} else {
+			rawURL = rewards.OpenCardDBURL
+		}
+	}
+	if cfg.Enabled {
+		parsed, err := netguard.ValidateHTTPSURL(rawURL, false)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		cfg.URL = parsed.String()
+	} else {
+		cfg.URL = rawURL
+	}
+	cfg.LastError = ""
+	if err := store.SetSettingJSON(r.Context(), s.store, cardRewardsCatalogAutoSyncKey, cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save auto-sync settings")
+		return
+	}
+	cat := s.activeRewardsCatalog(r.Context())
+	user, _ := auth.UserFromContext(r.Context())
+	var userSettings rewards.Settings
+	if user != nil {
+		userSettings, _, _ = store.GetSettingJSON[rewards.Settings](r.Context(), s.store, cardRewardsSettingsKeyPrefix+user.ID)
+	}
+	writeJSON(w, http.StatusOK, cardRewardsSettingsPayload(userSettings.Enabled, cat, cfg))
 }
 
 func (s *Server) handleResetCardRewardsCatalog(w http.ResponseWriter, r *http.Request) {
@@ -353,12 +416,55 @@ func (s *Server) handleResetCardRewardsCatalog(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to reset rewards catalog")
 		return
 	}
+	cfg := loadCardRewardsAutoSync(r.Context(), s.store)
+	cfg.Enabled = false
+	cfg.LastError = ""
+	_ = store.SetSettingJSON(r.Context(), s.store, cardRewardsCatalogAutoSyncKey, cfg)
 	cat := rewards.BuiltinCatalog()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"catalog_source":     cat.Source,
-		"catalog_version":    cat.Version,
-		"catalog_updated_at": cat.UpdatedAt,
-		"catalog_url":        "",
-		"card_count":         len(cat.Cards),
+		"catalog_source":          cat.Source,
+		"catalog_version":         cat.Version,
+		"catalog_updated_at":      cat.UpdatedAt,
+		"catalog_url":             "",
+		"card_count":              len(cat.Cards),
+		"auto_sync_enabled":       cfg.Enabled,
+		"auto_sync_interval_days": cfg.IntervalDays,
+		"auto_sync_url":           cfg.URL,
+		"last_auto_sync_at":       cfg.LastSyncAt,
+		"last_auto_sync_error":    cfg.LastError,
 	})
+}
+
+// RunCardRewardsCatalogAutoSyncIfDue refreshes the credit card rewards catalog
+// if owner-configured auto-sync is enabled and the interval has elapsed.
+func RunCardRewardsCatalogAutoSyncIfDue(ctx context.Context, st store.Store, logger *slog.Logger) (bool, error) {
+	cfg := loadCardRewardsAutoSync(ctx, st)
+	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" {
+		return false, nil
+	}
+	if cfg.LastSyncAt != "" {
+		if last, err := time.Parse(time.RFC3339, cfg.LastSyncAt); err == nil {
+			if time.Since(last) < time.Duration(cfg.IntervalDays)*24*time.Hour {
+				return false, nil
+			}
+		}
+	}
+	cat, err := rewards.FetchCatalogFromURL(ctx, cfg.URL)
+	if err != nil {
+		cfg.LastError = err.Error()
+		_ = store.SetSettingJSON(ctx, st, cardRewardsCatalogAutoSyncKey, cfg)
+		return false, err
+	}
+	if err := store.SetSettingJSON(ctx, st, cardRewardsCatalogOverrideKey, cat); err != nil {
+		cfg.LastError = "failed saving updated catalog"
+		_ = store.SetSettingJSON(ctx, st, cardRewardsCatalogAutoSyncKey, cfg)
+		return false, err
+	}
+	cfg.LastSyncAt = cat.UpdatedAt
+	cfg.LastError = ""
+	_ = store.SetSettingJSON(ctx, st, cardRewardsCatalogAutoSyncKey, cfg)
+	if logger != nil {
+		logger.Info("auto-synced credit card rewards catalog", "version", cat.Version, "cards", len(cat.Cards), "url", cfg.URL)
+	}
+	return true, nil
 }

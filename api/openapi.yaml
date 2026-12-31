@@ -3132,6 +3132,32 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/system/integrations/card-rewards-catalog/auto-sync:
+    put:
+      tags: [System]
+      summary: Configure scheduled auto-sync for the credit card rewards catalog (owner only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                interval_days: { type: integer }
+                url: { type: string }
+      responses:
+        "200":
+          description: Updated catalog auto-sync settings
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/v1/system/integrations/card-rewards-catalog:
     delete:
       tags: [System]

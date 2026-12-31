@@ -3108,6 +3108,43 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/system/integrations/card-rewards-catalog/refresh:
+    post:
+      tags: [System]
+      summary: Refresh credit card rewards catalog from an HTTPS URL or imported JSON (owner only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string }
+                catalog: { type: object }
+      responses:
+        "200":
+          description: Updated catalog metadata
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/system/integrations/card-rewards-catalog:
+    delete:
+      tags: [System]
+      summary: Reset credit card rewards catalog to the built-in catalog (owner only)
+      responses:
+        "200":
+          description: Built-in catalog metadata
+          content:
+            application/json:
+              schema: { type: object }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/v1/transactions/review-queue:
     get:
       tags: [Transactions]
@@ -3558,6 +3595,105 @@ paths:
               schema: { type: object }
         "400":
           $ref: "#/components/responses/BadRequest"
+
+  /api/v1/card-rewards/settings:
+    get:
+      tags: [Reports]
+      summary: Get current user's opt-in Credit Card Rewards Optimizer setting and catalog metadata
+      responses:
+        "200":
+          description: Card rewards settings and catalog metadata
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      tags: [Reports]
+      summary: Enable or disable the Credit Card Rewards Optimizer for the current user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Updated card rewards settings
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/card-rewards/catalog:
+    get:
+      tags: [Reports]
+      summary: Get active credit card rewards catalog (built-in or owner-updated)
+      responses:
+        "200":
+          description: Active credit card catalog
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/card-rewards/report:
+    get:
+      tags: [Reports]
+      summary: Evaluate credit card rewards, spend caps, missed rewards, and best-card cheat sheet
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [90d, ytd, 12m]
+      responses:
+        "200":
+          description: Card rewards report (returns enabled=false when opted out)
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/card-rewards/cards/{account_id}:
+    put:
+      tags: [Reports]
+      summary: Save a custom reward profile for a credit card account
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Saved card reward profile
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Reports]
+      summary: Reset a credit card account back to auto-matched catalog rewards
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Profile reset confirmation
+          content:
+            application/json:
+              schema: { type: object }
 
 components:
   securitySchemes:

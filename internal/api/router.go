@@ -292,6 +292,9 @@ func (s *Server) buildRouter() http.Handler {
 					admin.Put("/system/integrations/cms-marketplace", s.handleSaveCMSIntegration)
 					admin.Delete("/system/integrations/cms-marketplace", s.handleDeleteCMSIntegration)
 					admin.Post("/system/integrations/cms-marketplace/test", s.handleTestCMSIntegration)
+
+					admin.Post("/system/integrations/card-rewards-catalog/refresh", s.handleRefreshCardRewardsCatalog)
+					admin.Delete("/system/integrations/card-rewards-catalog", s.handleResetCardRewardsCatalog)
 				})
 
 				priv.With(auth.RequireSameOriginNavigation).Get("/export/json", s.handleExportJSON)
@@ -300,6 +303,13 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Get("/dashboard", s.handleDashboard)
 				priv.Get("/dashboard/layout", s.handleGetDashboardLayout)
 				priv.Put("/dashboard/layout", s.handleSaveDashboardLayout)
+
+				priv.Get("/card-rewards/settings", s.handleGetCardRewardsSettings)
+				priv.Put("/card-rewards/settings", s.handleSaveCardRewardsSettings)
+				priv.Get("/card-rewards/catalog", s.handleGetCardRewardsCatalog)
+				priv.Get("/card-rewards/report", s.handleGetCardRewardsReport)
+				priv.Put("/card-rewards/cards/{account_id}", s.handleSaveCardRewardsProfile)
+				priv.Delete("/card-rewards/cards/{account_id}", s.handleResetCardRewardsProfile)
 
 				priv.Get("/accounts", s.handleListAccounts)
 				priv.Post("/accounts", s.handleCreateAccount)

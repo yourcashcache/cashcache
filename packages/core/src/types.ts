@@ -5,3 +5,4 @@ export * from './types/reports';
 export * from './types/notifications';
 export * from './types/mortgage';
 export * from './types/retirement';
+export * from './types/rewards';

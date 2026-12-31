@@ -33,6 +33,7 @@ import type {
   ReportsAnalytics,
 } from '@cashcache/core';
 import { BarChart } from '@/components/BarChart';
+import { CardRewardsSection } from '@/components/CardRewardsSection';
 import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
@@ -65,6 +66,8 @@ export default function ReportsScreen() {
   const insets = useSafeAreaInsets();
 
   const [range, setRange] = useState<RangeKey>('6M');
+  const [topTab, setTopTab] = useState<'overview' | 'rewards'>('overview');
+  const [cardRewardsEnabled, setCardRewardsEnabled] = useState(false);
   const [cashFlow, setCashFlow] = useState<CashFlowReport | null>(null);
   const [analytics, setAnalytics] = useState<ReportsAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,12 +89,17 @@ export default function ReportsScreen() {
       }
       setError(null);
       try {
-        const [cfRes, anRes] = await Promise.all([
+        const [cfRes, anRes, rwRes] = await Promise.all([
           api.cashFlowReport(selectedMonths),
           api.reportsAnalytics(selectedMonths),
+          api.getCardRewardsSettings().catch(() => null),
         ]);
         setCashFlow(cfRes);
         setAnalytics(anRes);
+        if (rwRes) {
+          setCardRewardsEnabled(Boolean(rwRes.enabled));
+          if (!rwRes.enabled) setTopTab('overview');
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Unable to load reports.');
       } finally {
@@ -160,6 +168,47 @@ export default function ReportsScreen() {
           />
         }
       >
+        {/* Optional Overview / Card Rewards switcher */}
+        {cardRewardsEnabled ? (
+          <View
+            style={[
+              styles.rangeRow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderSubtle,
+                alignSelf: 'flex-start',
+              },
+            ]}
+          >
+            {(['overview', 'rewards'] as const).map((tabKey) => {
+              const active = topTab === tabKey;
+              return (
+                <Pressable
+                  key={tabKey}
+                  onPress={() => setTopTab(tabKey)}
+                  style={[
+                    styles.rangePill,
+                    active ? { backgroundColor: colors.primary } : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.rangePillText,
+                      { color: active ? '#FFFFFF' : colors.textMuted },
+                    ]}
+                  >
+                    {tabKey === 'overview' ? 'Overview' : 'Card Rewards'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {topTab === 'rewards' && cardRewardsEnabled ? (
+          <CardRewardsSection />
+        ) : (
+          <>
         {/* Header & Range Picker */}
         <View style={styles.headerRow}>
           <View style={styles.headerTitleWrap}>
@@ -937,6 +986,8 @@ export default function ReportsScreen() {
             })}
           </View>
         ) : null}
+          </>
+        )}
       </ScrollView>
     </View>
   );

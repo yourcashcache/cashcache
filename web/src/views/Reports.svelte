@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { Download } from 'lucide-svelte';
   import type { EChartsCoreOption } from 'echarts/core';
+  import CardRewardsPanel from '../components/CardRewardsPanel.svelte';
   import EChart from '../components/EChart.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import { api, buildReportsQuery, getCachedApi } from '../lib/api';
@@ -28,7 +29,8 @@
     onOpenRetirementPlanner?: () => void;
   } = $props();
 
-  let subTab = $state<'overview' | 'sankey' | 'budget' | 'health'>('overview');
+  let subTab = $state<'overview' | 'sankey' | 'budget' | 'health' | 'rewards'>('overview');
+  let cardRewardsEnabled = $state(false);
   let months = $state(6);
   let customMode = $state(false);
   let customStart = $state(new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10));
@@ -325,7 +327,15 @@
     void load();
   }
 
-  onMount(load);
+  onMount(() => {
+    void load();
+    void api
+      .getCardRewardsSettings()
+      .then((res) => {
+        cardRewardsEnabled = Boolean(res.enabled);
+      })
+      .catch(() => {});
+  });
 </script>
 
 <div class="space-y-6">
@@ -388,7 +398,8 @@
       { id: 'overview', label: 'Overview' },
       { id: 'sankey', label: 'Sankey & Trends' },
       { id: 'budget', label: 'Budget & Fixed' },
-      { id: 'health', label: 'Health & Tags' }
+      { id: 'health', label: 'Health & Tags' },
+      ...(cardRewardsEnabled ? [{ id: 'rewards', label: 'Card Rewards' }] : [])
     ] as tab}
       <button
         type="button"
@@ -406,7 +417,9 @@
     <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
   {/if}
 
-  {#if loading && !data}
+  {#if subTab === 'rewards' && cardRewardsEnabled}
+    <CardRewardsPanel />
+  {:else if loading && !data}
     <div class="h-64 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"></div>
   {:else if data}
     {#if subTab === 'overview'}

@@ -19,6 +19,7 @@ import {
   Bell,
   ChevronDown,
   ChevronUp,
+  CreditCard,
   Database,
   Eye,
   Fingerprint,
@@ -39,6 +40,7 @@ import {
 } from 'lucide-react-native';
 import type {
   BackupInfo,
+  CardRewardsSettings,
   CMSIntegrationStatus,
   DeviceTokenInfo,
   NotificationPrefs,
@@ -194,6 +196,18 @@ export default function SettingsScreen() {
   const [cmsMsg, setCmsMsg] = useState<string | null>(null);
   const [cmsErr, setCmsErr] = useState<string | null>(null);
 
+  // Opt-in Credit Card Rewards Optimizer
+  const [rewardsSettings, setRewardsSettings] = useState<CardRewardsSettings>({
+    enabled: false,
+    catalog_source: 'builtin',
+    catalog_version: '',
+    card_count: 0,
+  });
+  const [rewardsUrl, setRewardsUrl] = useState('');
+  const [rewardsBusy, setRewardsBusy] = useState(false);
+  const [rewardsMsg, setRewardsMsg] = useState<string | null>(null);
+  const [rewardsErr, setRewardsErr] = useState<string | null>(null);
+
   useEffect(() => {
     setTotpEnabled(Boolean(user?.totp_enabled));
   }, [user?.totp_enabled]);
@@ -230,6 +244,13 @@ export default function SettingsScreen() {
           api
             .getTaxProfile()
             .then((res) => setTaxData(res))
+            .catch(() => {}),
+          api
+            .getCardRewardsSettings()
+            .then((res) => {
+              setRewardsSettings(res);
+              setRewardsUrl(res.catalog_url ?? '');
+            })
             .catch(() => {}),
           api
             .notificationStatus()
@@ -455,6 +476,55 @@ export default function SettingsScreen() {
       setAdminError(e instanceof Error ? e.message : 'Failed to create backup.');
     } finally {
       setCreatingBackup(false);
+    }
+  };
+
+  const handleToggleCardRewards = async (next: boolean) => {
+    setRewardsBusy(true);
+    setRewardsErr(null);
+    setRewardsMsg(null);
+    try {
+      const saved = await api.saveCardRewardsSettings(next);
+      setRewardsSettings(saved);
+      setRewardsMsg(
+        next ? 'Enabled. Open Reports → Card Rewards.' : 'Credit Card Rewards Optimizer disabled.'
+      );
+    } catch (e) {
+      setRewardsErr(e instanceof Error ? e.message : 'Failed to update setting.');
+    } finally {
+      setRewardsBusy(false);
+    }
+  };
+
+  const handleRefreshRewardsCatalog = async () => {
+    if (!rewardsUrl.trim()) return;
+    setRewardsBusy(true);
+    setRewardsErr(null);
+    setRewardsMsg(null);
+    try {
+      const meta = await api.refreshCardRewardsCatalog({ url: rewardsUrl.trim() });
+      setRewardsSettings((prev) => ({ ...prev, ...meta }));
+      setRewardsMsg(`Updated catalog v${meta.catalog_version} (${meta.card_count} cards).`);
+    } catch (e) {
+      setRewardsErr(e instanceof Error ? e.message : 'Failed to fetch catalog URL.');
+    } finally {
+      setRewardsBusy(false);
+    }
+  };
+
+  const handleResetRewardsCatalog = async () => {
+    setRewardsBusy(true);
+    setRewardsErr(null);
+    setRewardsMsg(null);
+    try {
+      const meta = await api.resetCardRewardsCatalog();
+      setRewardsSettings((prev) => ({ ...prev, ...meta }));
+      setRewardsUrl('');
+      setRewardsMsg(`Reset to built-in catalog (${meta.card_count} cards).`);
+    } catch (e) {
+      setRewardsErr(e instanceof Error ? e.message : 'Failed to reset catalog.');
+    } finally {
+      setRewardsBusy(false);
     }
   };
 
@@ -1382,6 +1452,106 @@ export default function SettingsScreen() {
               </View>
             ))
           )}
+        </View>
+
+        {/* Credit Card Rewards Optimizer (Opt-in) */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.sectionHeaderBetween}>
+            <View style={styles.sectionHeaderInline}>
+              <CreditCard size={18} color={colors.primary} />
+              <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
+                Card Rewards (Opt-in)
+              </Text>
+            </View>
+            <Switch
+              value={rewardsSettings.enabled}
+              disabled={rewardsBusy}
+              onValueChange={(v) => void handleToggleCardRewards(v)}
+              trackColor={{ false: colors.surfaceAlt, true: colors.primary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <Text style={[styles.caption, { color: colors.textMuted, marginTop: spacing.xs }]}>
+            Adds a Card Rewards tab in Reports with auto-matched card profiles, missed-rewards
+            audits, spend-cap tracking, and annual-fee ROI. Catalog:{' '}
+            {rewardsSettings.catalog_source || 'builtin'}
+            {rewardsSettings.card_count ? ` (${rewardsSettings.card_count} cards)` : ''}.
+          </Text>
+          {isOwner ? (
+            <View style={{ marginTop: spacing.sm }}>
+              <TextInput
+                value={rewardsUrl}
+                onChangeText={setRewardsUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="https://example.com/cards-catalog.json"
+                placeholderTextColor={colors.textSubtle}
+                keyboardAppearance={colors.mode}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: spacing.xs,
+                  marginTop: spacing.xs,
+                }}
+              >
+                <Pressable
+                  disabled={rewardsBusy || !rewardsUrl.trim()}
+                  onPress={() => void handleRefreshRewardsCatalog()}
+                  style={[
+                    styles.compactHeaderBtn,
+                    {
+                      backgroundColor: colors.primary,
+                      borderColor: colors.primary,
+                      opacity: rewardsBusy || !rewardsUrl.trim() ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.captionBold, { color: '#FFFFFF' }]}>Refresh Catalog</Text>
+                </Pressable>
+                {rewardsSettings.catalog_source && rewardsSettings.catalog_source !== 'builtin' ? (
+                  <Pressable
+                    disabled={rewardsBusy}
+                    onPress={() => void handleResetRewardsCatalog()}
+                    style={[
+                      styles.compactHeaderBtn,
+                      {
+                        backgroundColor: colors.dangerMuted,
+                        borderColor: colors.danger,
+                        opacity: rewardsBusy ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.captionBold, { color: colors.danger }]}>Reset Built-in</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+          {rewardsMsg ? (
+            <Text style={[styles.caption, { color: colors.primary, marginTop: spacing.xs }]}>
+              {rewardsMsg}
+            </Text>
+          ) : null}
+          {rewardsErr ? (
+            <Text style={[styles.caption, { color: colors.danger, marginTop: spacing.xs }]}>
+              {rewardsErr}
+            </Text>
+          ) : null}
         </View>
 
         {/* Owner Admin (only when user.role === 'owner') */}

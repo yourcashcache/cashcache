@@ -4404,3 +4404,155 @@ func TestDashboardLayoutEndpoints(t *testing.T) {
 		t.Fatalf("expected 400 when all widgets hidden, got %d", resp.StatusCode)
 	}
 }
+
+func TestCardRewardsEndpoints(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, _ := crypto.NewCipher(bytes.Repeat([]byte{0x44}, 32))
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Create a second non-owner member to verify owner-only catalog update.
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/users", map[string]string{
+		"username": "member",
+		"password": "memberpassword123",
+		"role":     "member",
+	})
+	resp.Body.Close()
+
+	// 1. Default settings: disabled, builtin catalog
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/card-rewards/settings", nil)
+	var settings map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&settings)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || settings["enabled"] != false || settings["catalog_source"] != "builtin" {
+		t.Fatalf("unexpected default settings: status=%d body=%+v", resp.StatusCode, settings)
+	}
+
+	// 2. Report returns enabled=false while opted out
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/card-rewards/report", nil)
+	var rep map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&rep)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || rep["enabled"] != false {
+		t.Fatalf("expected disabled report, got status=%d body=%+v", resp.StatusCode, rep)
+	}
+
+	// 3. Opt in
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/card-rewards/settings", map[string]bool{"enabled": true})
+	_ = json.NewDecoder(resp.Body).Decode(&settings)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || settings["enabled"] != true {
+		t.Fatalf("failed enabling card rewards: status=%d body=%+v", resp.StatusCode, settings)
+	}
+
+	// 4. Create credit card accounts + grocery txn
+	amexName := "American Express"
+	citiName := "Citi"
+	bcp := &domain.Account{ID: domain.NewID(), Name: "Blue Cash Preferred", InstitutionName: &amexName, Type: "credit", Subtype: "credit card", Currency: "USD", IncludeInNetWorth: true, IncludeInBudget: true}
+	dc := &domain.Account{ID: domain.NewID(), Name: "Double Cash", InstitutionName: &citiName, Type: "credit", Subtype: "credit card", Currency: "USD", IncludeInNetWorth: true, IncludeInBudget: true}
+	if err := st.CreateAccount(ctx, bcp); err != nil {
+		t.Fatalf("CreateAccount bcp: %v", err)
+	}
+	if err := st.CreateAccount(ctx, dc); err != nil {
+		t.Fatalf("CreateAccount dc: %v", err)
+	}
+	groups, _ := st.ListGroupsWithCategories(ctx)
+	var groceriesID string
+	for _, g := range groups {
+		for _, c := range g.Categories {
+			if c.Name == "Groceries" {
+				groceriesID = c.ID
+			}
+		}
+	}
+	today := time.Now().UTC().Format("2006-01-02")
+	_ = st.CreateTransaction(ctx, &domain.Transaction{
+		ID: domain.NewID(), AccountID: dc.ID, Date: today, AmountCents: -20000, Currency: "USD",
+		OriginalDescription: "TRADER JOE'S", DisplayName: "Trader Joe's", CategoryID: &groceriesID, Status: "posted", Type: "expense",
+	})
+
+	// 5. Report detects missed rewards ($200 @ 6% BCP = $12 vs 2% DC = $4 -> $8 missed)
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/card-rewards/report?range=90d", nil)
+	var fullRep struct {
+		Enabled bool `json:"enabled"`
+		Summary struct {
+			EstimatedRewardsCents int64 `json:"estimated_rewards_cents"`
+			MissedRewardsCents    int64 `json:"missed_rewards_cents"`
+		} `json:"summary"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&fullRep)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !fullRep.Enabled || fullRep.Summary.EstimatedRewardsCents != 400 || fullRep.Summary.MissedRewardsCents != 800 {
+		t.Fatalf("unexpected rewards report: status=%d body=%+v", resp.StatusCode, fullRep)
+	}
+
+	// 6. Save & reset custom card profile
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/card-rewards/cards/"+dc.ID, map[string]any{
+		"card_name": "Custom DC", "currency": "cashback", "point_value_cents": 1, "base_rate": 3, "annual_fee_cents": 0,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 saving profile, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/card-rewards/cards/"+dc.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 resetting profile, got %d", resp.StatusCode)
+	}
+
+	// 7. Owner JSON catalog import & reset
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/system/integrations/card-rewards-catalog/refresh", map[string]any{
+		"catalog": map[string]any{
+			"version": "2026.custom",
+			"cards": []map[string]any{
+				{"id": "custom-1", "issuer": "Test Bank", "name": "Test Card", "currency": "cashback", "default_point_value_cents": 1, "base_rate": 2},
+			},
+		},
+	})
+	var catMeta map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&catMeta)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || catMeta["catalog_source"] != "import" || catMeta["catalog_version"] != "2026.custom" {
+		t.Fatalf("unexpected catalog import: status=%d body=%+v", resp.StatusCode, catMeta)
+	}
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/system/integrations/card-rewards-catalog", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&catMeta)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || catMeta["catalog_source"] != "builtin" {
+		t.Fatalf("unexpected catalog reset: status=%d body=%+v", resp.StatusCode, catMeta)
+	}
+
+	// 8. Non-owner member gets 403 on catalog refresh
+	memJar, _ := cookiejar.New(nil)
+	memClient := &http.Client{Jar: memJar}
+	resp = doReq(t, memClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "member",
+		"password": "memberpassword123",
+	})
+	resp.Body.Close()
+	resp = doReq(t, memClient, http.MethodPost, ts.URL+"/api/v1/system/integrations/card-rewards-catalog/refresh", map[string]any{
+		"catalog": map[string]any{"cards": []map[string]any{{"id": "x", "name": "X", "base_rate": 1}}},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member catalog refresh, got %d", resp.StatusCode)
+	}
+}

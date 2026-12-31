@@ -3,6 +3,7 @@
   import {
     Bell,
     BellOff,
+    CreditCard,
     Database,
     Download,
     Eye,
@@ -30,6 +31,7 @@
   import type {
     AppLockPrefs,
     BackupInfo,
+    CardRewardsSettings,
     CMSIntegrationStatus,
     DeviceTokenInfo,
     NotificationPrefs,
@@ -134,6 +136,20 @@
   let cmsBusy = $state(false);
   let cmsMessage = $state('');
   let cmsError = $state('');
+
+  // Opt-in Credit Card Rewards Optimizer state
+  let rewardsSettings = $state<CardRewardsSettings>({
+    enabled: false,
+    catalog_source: 'builtin',
+    catalog_version: '',
+    card_count: 0
+  });
+  let rewardsCatalogURL = $state('');
+  let rewardsJSONOpen = $state(false);
+  let rewardsCatalogJSON = $state('');
+  let rewardsBusy = $state(false);
+  let rewardsMessage = $state('');
+  let rewardsError = $state('');
 
   // Passkey & App Lock state
   let passkeySupported = $state(false);
@@ -400,6 +416,12 @@
       } catch {
         // Non-fatal if unavailable
       }
+      try {
+        rewardsSettings = await api.getCardRewardsSettings();
+        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
+      } catch {
+        // Non-fatal if unavailable
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed enabling push notifications';
     } finally {
@@ -430,6 +452,12 @@
         taxProfile = tpRes.profile;
         taxResolved = tpRes.resolved;
         taxStates = tpRes.states;
+      } catch {
+        // Non-fatal if unavailable
+      }
+      try {
+        rewardsSettings = await api.getCardRewardsSettings();
+        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
       } catch {
         // Non-fatal if unavailable
       }
@@ -477,6 +505,12 @@
         taxProfile = tpRes.profile;
         taxResolved = tpRes.resolved;
         taxStates = tpRes.states;
+      } catch {
+        // Non-fatal if unavailable
+      }
+      try {
+        rewardsSettings = await api.getCardRewardsSettings();
+        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
       } catch {
         // Non-fatal if unavailable
       }
@@ -567,8 +601,85 @@
       } catch {
         // Non-fatal if unavailable
       }
+      try {
+        rewardsSettings = await api.getCardRewardsSettings();
+        rewardsCatalogURL = rewardsSettings.catalog_url ?? '';
+      } catch {
+        // Non-fatal if unavailable
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed loading settings';
+    }
+  }
+
+  async function handleToggleCardRewards(enabled: boolean) {
+    rewardsBusy = true;
+    rewardsError = '';
+    rewardsMessage = '';
+    try {
+      rewardsSettings = await api.saveCardRewardsSettings(enabled);
+      rewardsMessage = enabled
+        ? 'Credit Card Rewards Optimizer enabled. Open Reports → Card Rewards.'
+        : 'Credit Card Rewards Optimizer disabled.';
+      ui.toast.success(enabled ? 'Card Rewards Optimizer enabled' : 'Card Rewards Optimizer disabled');
+    } catch (err) {
+      rewardsError = err instanceof Error ? err.message : 'Failed to update Card Rewards setting';
+    } finally {
+      rewardsBusy = false;
+    }
+  }
+
+  async function handleRefreshRewardsURL(e: SubmitEvent) {
+    e.preventDefault();
+    if (!rewardsCatalogURL.trim()) return;
+    rewardsBusy = true;
+    rewardsError = '';
+    rewardsMessage = '';
+    try {
+      const meta = await api.refreshCardRewardsCatalog({ url: rewardsCatalogURL.trim() });
+      rewardsSettings = { ...rewardsSettings, ...meta };
+      rewardsMessage = `Updated catalog to v${meta.catalog_version} (${meta.card_count} cards).`;
+      ui.toast.success('Rewards catalog updated');
+    } catch (err) {
+      rewardsError = err instanceof Error ? err.message : 'Failed to fetch catalog URL';
+    } finally {
+      rewardsBusy = false;
+    }
+  }
+
+  async function handleImportRewardsJSON() {
+    rewardsBusy = true;
+    rewardsError = '';
+    rewardsMessage = '';
+    try {
+      const parsed = JSON.parse(rewardsCatalogJSON);
+      const meta = await api.refreshCardRewardsCatalog({ catalog: parsed });
+      rewardsSettings = { ...rewardsSettings, ...meta };
+      rewardsCatalogJSON = '';
+      rewardsJSONOpen = false;
+      rewardsMessage = `Imported catalog v${meta.catalog_version} (${meta.card_count} cards).`;
+      ui.toast.success('Rewards catalog imported');
+    } catch (err) {
+      rewardsError = err instanceof Error ? err.message : 'Invalid catalog JSON';
+    } finally {
+      rewardsBusy = false;
+    }
+  }
+
+  async function handleResetRewardsCatalog() {
+    rewardsBusy = true;
+    rewardsError = '';
+    rewardsMessage = '';
+    try {
+      const meta = await api.resetCardRewardsCatalog();
+      rewardsSettings = { ...rewardsSettings, ...meta };
+      rewardsCatalogURL = '';
+      rewardsMessage = `Reset to built-in catalog (${meta.card_count} cards).`;
+      ui.toast.success('Rewards catalog reset to built-in');
+    } catch (err) {
+      rewardsError = err instanceof Error ? err.message : 'Failed to reset catalog';
+    } finally {
+      rewardsBusy = false;
     }
   }
 
@@ -1589,6 +1700,114 @@
       {/if}
     </div>
   {/if}
+
+  <!-- Credit Card Rewards Optimizer (Opt-in) -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-sm font-semibold text-white">
+        <CreditCard class="h-4 w-4 text-emerald-400" />
+        Credit Card Rewards Optimizer (Opt-in)
+      </div>
+      <span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+        Catalog: {rewardsSettings.catalog_source || 'builtin'}{rewardsSettings.card_count ? ` · ${rewardsSettings.card_count} cards` : ''}{rewardsSettings.catalog_version ? ` · v${rewardsSettings.catalog_version}` : ''}
+      </span>
+    </div>
+    <p class="mb-3 text-xs leading-relaxed text-slate-400">
+      Adds a <strong class="text-slate-200">Card Rewards</strong> tab in Reports with auto-matched card profiles, missed-rewards audits, spend-cap trackers, annual-fee ROI, and a Best Card cheat sheet. Runs completely locally against the card catalog.
+      {#if rewardsSettings.catalog_updated_at}
+        <span class="text-slate-500"> Updated {rewardsSettings.catalog_updated_at.slice(0, 10)}.</span>
+      {/if}
+    </p>
+    <div class="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
+      <input
+        id="card-rewards-enabled"
+        type="checkbox"
+        checked={rewardsSettings.enabled}
+        disabled={rewardsBusy}
+        onchange={(e) => handleToggleCardRewards((e.currentTarget as HTMLInputElement).checked)}
+        class="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-emerald-500"
+      />
+      <label for="card-rewards-enabled" class="cursor-pointer text-xs font-medium text-slate-100">
+        Enable Credit Card Rewards Optimizer in Reports
+      </label>
+    </div>
+
+    {#if user.role === 'owner'}
+      <div class="mt-4 space-y-3 border-t border-slate-800/80 pt-4">
+        <div class="text-xs font-semibold text-slate-200">Catalog Updates (Owner only)</div>
+        <form onsubmit={handleRefreshRewardsURL} class="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div class="min-w-0 flex-1">
+            <label for="rewards-catalog-url" class="mb-1 block text-[11px] font-medium text-slate-400">
+              HTTPS Catalog JSON URL
+            </label>
+            <input
+              id="rewards-catalog-url"
+              type="url"
+              placeholder="https://example.com/cards-catalog.json"
+              bind:value={rewardsCatalogURL}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={rewardsBusy || !rewardsCatalogURL.trim()}
+              class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              Fetch &amp; Update
+            </button>
+            <button
+              type="button"
+              onclick={() => (rewardsJSONOpen = !rewardsJSONOpen)}
+              class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              {rewardsJSONOpen ? 'Hide JSON' : 'Import JSON'}
+            </button>
+            {#if rewardsSettings.catalog_source && rewardsSettings.catalog_source !== 'builtin'}
+              <button
+                type="button"
+                onclick={handleResetRewardsCatalog}
+                disabled={rewardsBusy}
+                class="rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+              >
+                Reset to Built-in
+              </button>
+            {/if}
+          </div>
+        </form>
+
+        {#if rewardsJSONOpen}
+          <div class="space-y-2">
+            <label for="rewards-catalog-json" class="block text-[11px] font-medium text-slate-400">
+              Paste Catalog JSON
+            </label>
+            <textarea
+              id="rewards-catalog-json"
+              rows="5"
+              bind:value={rewardsCatalogJSON}
+              placeholder={'{"version":"2026.2","cards":[{"id":"my-card","issuer":"Bank","name":"Card","currency":"cashback","default_point_value_cents":1,"annual_fee_cents":0,"base_rate":2,"rules":[]}]}'}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 font-mono text-[11px] text-white"
+            ></textarea>
+            <button
+              type="button"
+              onclick={handleImportRewardsJSON}
+              disabled={rewardsBusy || !rewardsCatalogJSON.trim()}
+              class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              Import JSON
+            </button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    {#if rewardsMessage}
+      <p class="mt-2 text-xs text-emerald-300">{rewardsMessage}</p>
+    {/if}
+    {#if rewardsError}
+      <p class="mt-2 text-xs text-rose-300">{rewardsError}</p>
+    {/if}
+  </div>
 
   <!-- Backups & Exports -->
   <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">

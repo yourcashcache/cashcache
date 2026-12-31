@@ -1,0 +1,428 @@
+{
+  "version": "2026.1",
+  "updated_at": "2026-12-31T00:00:00Z",
+  "source": "builtin",
+  "cards": [
+    {
+      "id": "chase-sapphire-preferred",
+      "issuer": "Chase",
+      "name": "Sapphire Preferred",
+      "aliases": ["csp", "sapphire pref", "chase sapphire preferred"],
+      "currency": "points",
+      "default_point_value_cents": 1.25,
+      "annual_fee_cents": 9500,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3x dining & takeout" },
+        { "category": "Subscriptions", "rate": 3, "note": "3x select streaming" },
+        { "category": "Travel", "rate": 2, "note": "2x general travel" }
+      ]
+    },
+    {
+      "id": "chase-sapphire-reserve",
+      "issuer": "Chase",
+      "name": "Sapphire Reserve",
+      "aliases": ["csr", "sapphire res", "chase sapphire reserve"],
+      "currency": "points",
+      "default_point_value_cents": 1.5,
+      "annual_fee_cents": 55000,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Travel", "rate": 3, "note": "3x travel after credit" },
+        { "category": "Dining Out", "rate": 3, "note": "3x dining" }
+      ]
+    },
+    {
+      "id": "chase-freedom-unlimited",
+      "issuer": "Chase",
+      "name": "Freedom Unlimited",
+      "aliases": ["cfu", "chase freedom unlimited"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1.5,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3% dining" },
+        { "category": "Healthcare", "merchant_contains": ["cvs", "walgreens", "rite aid", "pharmacy"], "rate": 3, "note": "3% drugstores" }
+      ]
+    },
+    {
+      "id": "chase-freedom-flex",
+      "issuer": "Chase",
+      "name": "Freedom Flex",
+      "aliases": ["cff", "chase freedom flex"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3% dining" },
+        { "category": "Healthcare", "merchant_contains": ["cvs", "walgreens", "rite aid", "pharmacy"], "rate": 3, "note": "3% drugstores" },
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 5, "cap_cents": 150000, "cap_period": "quarterly", "note": "Editable quarterly 5% bonus ($1,500/qtr)" }
+      ]
+    },
+    {
+      "id": "chase-prime-visa",
+      "issuer": "Chase",
+      "name": "Prime Visa",
+      "aliases": ["amazon prime", "amazon visa", "prime card", "amazon rewards"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "", "merchant_contains": ["amazon", "whole foods", "wholefds", "amzn"], "rate": 5, "note": "5% Amazon & Whole Foods (w/ Prime)" },
+        { "category": "Dining Out", "rate": 2, "note": "2% dining" },
+        { "category": "Transportation", "rate": 2, "note": "2% gas stations & transit" }
+      ]
+    },
+    {
+      "id": "amex-blue-cash-preferred",
+      "issuer": "American Express",
+      "name": "Blue Cash Preferred",
+      "aliases": ["bcp", "amex bcp", "blue cash pref"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 9500,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 6, "cap_cents": 600000, "cap_period": "annual", "note": "6% US supermarkets up to $6,000/yr" },
+        { "category": "Subscriptions", "rate": 6, "note": "6% select US streaming" },
+        { "category": "Transportation", "rate": 3, "note": "3% transit & US gas stations" }
+      ]
+    },
+    {
+      "id": "amex-blue-cash-everyday",
+      "issuer": "American Express",
+      "name": "Blue Cash Everyday",
+      "aliases": ["bce", "amex bce", "blue cash every"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 3, "cap_cents": 600000, "cap_period": "annual", "note": "3% US supermarkets up to $6,000/yr" },
+        { "category": "Shopping", "rate": 3, "cap_cents": 600000, "cap_period": "annual", "note": "3% US online retail up to $6,000/yr" },
+        { "category": "Transportation", "rate": 3, "cap_cents": 600000, "cap_period": "annual", "note": "3% US gas stations up to $6,000/yr" }
+      ]
+    },
+    {
+      "id": "amex-gold",
+      "issuer": "American Express",
+      "name": "Gold Card",
+      "aliases": ["amex gold", "american express gold", "gold card"],
+      "currency": "points",
+      "default_point_value_cents": 1.5,
+      "annual_fee_cents": 32500,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 4, "cap_cents": 5000000, "cap_period": "annual", "note": "4x restaurants up to $50,000/yr" },
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 4, "cap_cents": 2500000, "cap_period": "annual", "note": "4x US supermarkets up to $25,000/yr" },
+        { "category": "Travel", "rate": 3, "note": "3x flights booked direct" }
+      ]
+    },
+    {
+      "id": "amex-platinum",
+      "issuer": "American Express",
+      "name": "Platinum Card",
+      "aliases": ["amex plat", "amex platinum", "american express platinum", "platinum card"],
+      "currency": "points",
+      "default_point_value_cents": 1.5,
+      "annual_fee_cents": 69500,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Travel", "rate": 5, "note": "5x flights booked direct & prepaid hotels" }
+      ]
+    },
+    {
+      "id": "amex-everyday-preferred",
+      "issuer": "American Express",
+      "name": "EveryDay Preferred",
+      "aliases": ["amex everyday preferred", "edp"],
+      "currency": "points",
+      "default_point_value_cents": 1.5,
+      "annual_fee_cents": 9500,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 3, "cap_cents": 600000, "cap_period": "annual", "note": "3x US supermarkets up to $6,000/yr" },
+        { "category": "Transportation", "rate": 2, "note": "2x US gas stations" }
+      ]
+    },
+    {
+      "id": "capital-one-savor",
+      "issuer": "Capital One",
+      "name": "Savor",
+      "aliases": ["savorone", "savor one", "capital one savor"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3% dining" },
+        { "category": "Entertainment", "rate": 3, "note": "3% entertainment" },
+        { "category": "Subscriptions", "rate": 3, "note": "3% popular streaming" },
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 3, "note": "3% grocery stores" }
+      ]
+    },
+    {
+      "id": "capital-one-venture-x",
+      "issuer": "Capital One",
+      "name": "Venture X",
+      "aliases": ["venture x", "capital one venture x"],
+      "currency": "miles",
+      "default_point_value_cents": 1.25,
+      "annual_fee_cents": 39500,
+      "base_rate": 2,
+      "rules": []
+    },
+    {
+      "id": "capital-one-venture",
+      "issuer": "Capital One",
+      "name": "Venture Rewards",
+      "aliases": ["capital one venture", "venture rewards"],
+      "currency": "miles",
+      "default_point_value_cents": 1.25,
+      "annual_fee_cents": 9500,
+      "base_rate": 2,
+      "rules": []
+    },
+    {
+      "id": "capital-one-quicksilver",
+      "issuer": "Capital One",
+      "name": "Quicksilver",
+      "aliases": ["quicksilver", "capital one quicksilver"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1.5,
+      "rules": []
+    },
+    {
+      "id": "citi-double-cash",
+      "issuer": "Citi",
+      "name": "Double Cash",
+      "aliases": ["double cash", "citi double cash"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 2,
+      "rules": []
+    },
+    {
+      "id": "citi-custom-cash",
+      "issuer": "Citi",
+      "name": "Custom Cash",
+      "aliases": ["custom cash", "citi custom cash"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 5, "cap_cents": 50000, "cap_period": "monthly", "note": "5% top eligible category up to $500/mo (set to your target category)" }
+      ]
+    },
+    {
+      "id": "citi-strata-premier",
+      "issuer": "Citi",
+      "name": "Strata Premier",
+      "aliases": ["citi premier", "strata premier"],
+      "currency": "points",
+      "default_point_value_cents": 1.25,
+      "annual_fee_cents": 9500,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3x restaurants" },
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 3, "note": "3x supermarkets" },
+        { "category": "Travel", "rate": 3, "note": "3x air travel & hotels" },
+        { "category": "Transportation", "rate": 3, "note": "3x gas & EV charging" }
+      ]
+    },
+    {
+      "id": "citi-costco-anywhere",
+      "issuer": "Citi",
+      "name": "Costco Anywhere Visa",
+      "aliases": ["costco visa", "costco anywhere", "costco card"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Transportation", "merchant_contains": ["gas", "fuel", "shell", "chevron", "exxon", "mobil", "bp", "costco gas", "ev", "supercharger", "electrify"], "rate": 4, "cap_cents": 700000, "cap_period": "annual", "note": "4% gas & EV charging up to $7,000/yr" },
+        { "category": "Dining Out", "rate": 3, "note": "3% restaurants" },
+        { "category": "Travel", "rate": 3, "note": "3% eligible travel" },
+        { "category": "", "merchant_contains": ["costco"], "rate": 2, "note": "2% Costco & Costco.com" }
+      ]
+    },
+    {
+      "id": "bofa-customized-cash",
+      "issuer": "Bank of America",
+      "name": "Customized Cash Rewards",
+      "aliases": ["bofa customized cash", "bank of america customized cash", "cash rewards"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Shopping", "rate": 3, "cap_cents": 250000, "cap_period": "quarterly", "note": "3% choice category up to $2,500/qtr (combined w/ grocery)" },
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco", "sam's club", "bj's"], "rate": 2, "cap_cents": 250000, "cap_period": "quarterly", "note": "2% grocery stores & wholesale clubs" }
+      ]
+    },
+    {
+      "id": "bofa-unlimited-cash",
+      "issuer": "Bank of America",
+      "name": "Unlimited Cash Rewards",
+      "aliases": ["bofa unlimited cash", "unlimited cash rewards"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1.5,
+      "rules": []
+    },
+    {
+      "id": "bofa-premium-rewards",
+      "issuer": "Bank of America",
+      "name": "Premium Rewards",
+      "aliases": ["bofa premium rewards", "bank of america premium rewards"],
+      "currency": "points",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 9500,
+      "base_rate": 1.5,
+      "rules": [
+        { "category": "Travel", "rate": 2, "note": "2x travel" },
+        { "category": "Dining Out", "rate": 2, "note": "2x dining" }
+      ]
+    },
+    {
+      "id": "discover-it-cash-back",
+      "issuer": "Discover",
+      "name": "Discover it Cash Back",
+      "aliases": ["discover it", "discover cash back", "discover card"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco"], "rate": 5, "cap_cents": 150000, "cap_period": "quarterly", "note": "Editable quarterly 5% rotating bonus ($1,500/qtr)" }
+      ]
+    },
+    {
+      "id": "fidelity-rewards-visa",
+      "issuer": "Fidelity",
+      "name": "Rewards Visa Signature",
+      "aliases": ["fidelity visa", "fidelity rewards", "elan fidelity"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 2,
+      "rules": []
+    },
+    {
+      "id": "apple-card",
+      "issuer": "Goldman Sachs",
+      "name": "Apple Card",
+      "aliases": ["apple card", "applecard"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 2,
+      "rules": [
+        { "category": "", "merchant_contains": ["apple.com", "apple store", "uber", "walgreens", "t-mobile", "nike", "panera", "exxon", "mobil", "ace hardware"], "rate": 3, "note": "3% Daily Cash w/ Apple & select partners" }
+      ]
+    },
+    {
+      "id": "wells-fargo-active-cash",
+      "issuer": "Wells Fargo",
+      "name": "Active Cash",
+      "aliases": ["active cash", "wells fargo active cash"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 2,
+      "rules": []
+    },
+    {
+      "id": "wells-fargo-autograph",
+      "issuer": "Wells Fargo",
+      "name": "Autograph",
+      "aliases": ["wells fargo autograph", "autograph card"],
+      "currency": "points",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3x restaurants" },
+        { "category": "Travel", "rate": 3, "note": "3x travel" },
+        { "category": "Transportation", "rate": 3, "note": "3x gas & transit" },
+        { "category": "Subscriptions", "rate": 3, "note": "3x streaming & phone plans" }
+      ]
+    },
+    {
+      "id": "bilt-mastercard",
+      "issuer": "Bilt",
+      "name": "Bilt Mastercard",
+      "aliases": ["bilt", "bilt mastercard", "bilt card"],
+      "currency": "points",
+      "default_point_value_cents": 1.5,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 3, "note": "3x dining" },
+        { "category": "Travel", "rate": 2, "note": "2x travel" },
+        { "category": "Housing", "rate": 1, "cap_cents": 10000000, "cap_period": "annual", "note": "1x rent w/o fee up to $100k/yr" }
+      ]
+    },
+    {
+      "id": "target-circle-card",
+      "issuer": "TD Bank",
+      "name": "Target Circle Card",
+      "aliases": ["target redcard", "redcard", "target circle"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "", "merchant_contains": ["target"], "rate": 5, "note": "5% off at Target" }
+      ]
+    },
+    {
+      "id": "us-bank-cash-plus",
+      "issuer": "US Bank",
+      "name": "Cash+ Visa Signature",
+      "aliases": ["cash+", "cash plus", "us bank cash+"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Utilities", "rate": 5, "cap_cents": 200000, "cap_period": "quarterly", "note": "5% utilities/choice up to $2,000/qtr" }
+      ]
+    },
+    {
+      "id": "us-bank-altitude-go",
+      "issuer": "US Bank",
+      "name": "Altitude Go",
+      "aliases": ["altitude go", "us bank altitude go"],
+      "currency": "points",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 1,
+      "rules": [
+        { "category": "Dining Out", "rate": 4, "note": "4x dining" },
+        { "category": "Groceries", "exclude_merchants": ["walmart", "target", "costco"], "rate": 2, "note": "2x grocery stores" },
+        { "category": "Transportation", "rate": 2, "note": "2x gas & EV charging" },
+        { "category": "Subscriptions", "rate": 2, "note": "2x streaming" }
+      ]
+    },
+    {
+      "id": "robinhood-gold-card",
+      "issuer": "Robinhood",
+      "name": "Gold Card",
+      "aliases": ["robinhood gold", "rh gold card"],
+      "currency": "cashback",
+      "default_point_value_cents": 1,
+      "annual_fee_cents": 0,
+      "base_rate": 3,
+      "rules": []
+    }
+  ]
+}

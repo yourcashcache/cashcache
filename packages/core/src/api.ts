@@ -6,6 +6,9 @@ import type {
   BackupInfo,
   BackupsResponse,
   BrokerageCSVImportResult,
+  CardProfile,
+  CardRewardsCatalog,
+  CardRewardsSettings,
   CashFlowReport,
   Category,
   CategoryGroup,
@@ -57,6 +60,7 @@ import type {
   RetirementProfile,
   RetirementSnapshot,
   ReviewQueueResponse,
+  RewardsReport,
   Rule,
   RuleApplyResult,
   SavedRetirementScenario,
@@ -1013,7 +1017,43 @@ export function createApiClient(options: ApiClientOptions = {}) {
       request<{ layout: DashboardLayout; saved: boolean }>('/dashboard/layout', {
         method: 'PUT',
         body: JSON.stringify(layout)
-      })
+      }),
+
+    // Opt-in Credit Card Rewards Optimizer
+    getCardRewardsSettings: () =>
+      request<CardRewardsSettings>('/card-rewards/settings'),
+    saveCardRewardsSettings: (enabled: boolean) =>
+      request<CardRewardsSettings>('/card-rewards/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled })
+      }),
+    getCardRewardsCatalog: () =>
+      request<CardRewardsCatalog>('/card-rewards/catalog'),
+    getCardRewardsReport: (range: '90d' | 'ytd' | '12m' = '90d') =>
+      request<RewardsReport>(`/card-rewards/report?range=${encodeURIComponent(range)}`),
+    saveCardRewardsProfile: (accountId: string, profile: Partial<CardProfile>) =>
+      request<CardProfile>(`/card-rewards/cards/${encodeURIComponent(accountId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(profile)
+      }),
+    resetCardRewardsProfile: (accountId: string) =>
+      request<{ reset: boolean; account_id: string }>(
+        `/card-rewards/cards/${encodeURIComponent(accountId)}`,
+        { method: 'DELETE' }
+      ),
+    refreshCardRewardsCatalog: (body: { url?: string; catalog?: Partial<CardRewardsCatalog> }) =>
+      request<Omit<CardRewardsSettings, 'enabled'>>(
+        '/system/integrations/card-rewards-catalog/refresh',
+        {
+          method: 'POST',
+          body: JSON.stringify(body)
+        }
+      ),
+    resetCardRewardsCatalog: () =>
+      request<Omit<CardRewardsSettings, 'enabled'>>(
+        '/system/integrations/card-rewards-catalog',
+        { method: 'DELETE' }
+      )
   };
 }
 

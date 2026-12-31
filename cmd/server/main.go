@@ -233,14 +233,23 @@ func main() {
 	if cfg.SyncIntervalHours > 0 {
 		go func() {
 			interval := time.Duration(cfg.SyncIntervalHours) * time.Hour
-			ticker := time.NewTicker(interval)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(20 * time.Second):
+			}
+			if err := syncSvc.SyncAllDueWithInterval(ctx, interval); err != nil {
+				logger.Warn("startup provider sync error", "error", err)
+			}
+			checkInterval := min(30*time.Minute, interval)
+			ticker := time.NewTicker(checkInterval)
 			defer ticker.Stop()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					if err := syncSvc.SyncAllDue(ctx); err != nil {
+					if err := syncSvc.SyncAllDueWithInterval(ctx, interval); err != nil {
 						logger.Warn("scheduled provider sync error", "error", err)
 					}
 				}

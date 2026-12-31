@@ -38,19 +38,21 @@ type Service struct {
 	icons     *icons.Service
 	logger    *slog.Logger
 
-	mu       sync.Mutex
-	inFlight map[string]bool
+	mu          sync.Mutex
+	inFlight    map[string]bool
+	lastAttempt map[string]time.Time
 }
 
 // NewService constructs a sync Service.
 func NewService(st store.Store, cipher *crypto.Cipher, sfin *simplefin.Client, plaidClient *plaid.Client, logger *slog.Logger) *Service {
 	return &Service{
-		store:     st,
-		cipher:    cipher,
-		simplefin: sfin,
-		plaid:     plaidClient,
-		logger:    logger,
-		inFlight:  make(map[string]bool),
+		store:       st,
+		cipher:      cipher,
+		simplefin:   sfin,
+		plaid:       plaidClient,
+		logger:      logger,
+		inFlight:    make(map[string]bool),
+		lastAttempt: make(map[string]time.Time),
 	}
 }
 
@@ -585,11 +587,25 @@ func (s *Service) SyncConnectionWithOptions(ctx context.Context, connectionID st
 
 // SyncAllDue syncs all healthy/error connections that haven't synced in the last hour.
 func (s *Service) SyncAllDue(ctx context.Context) error {
+	return s.SyncAllDueWithInterval(ctx, time.Hour)
+}
+
+// SyncAllDueWithInterval syncs all enabled, non-reauth connections whose last successful sync
+// is older than minAge (or missing), applying an in-memory retry backoff to avoid spamming failing links.
+func (s *Service) SyncAllDueWithInterval(ctx context.Context, minAge time.Duration) error {
+	if minAge <= 0 {
+		minAge = time.Hour
+	}
 	conns, err := s.store.ListConnections(ctx)
 	if err != nil {
 		return err
 	}
-	cutoff := time.Now().UTC().Add(-1 * time.Hour)
+	now := time.Now().UTC()
+	cutoff := now.Add(-minAge)
+	retryBackoff := min(minAge, 2*time.Hour)
+	retryCutoff := now.Add(-retryBackoff)
+
+	var syncedCount, errCount, added, updated, removed int
 	for _, c := range conns {
 		if !c.SyncEnabled || c.Status == "needs_reauth" {
 			continue
@@ -597,11 +613,44 @@ func (s *Service) SyncAllDue(ctx context.Context) error {
 		if c.LastSyncedAt != nil {
 			if t, err := time.Parse(time.RFC3339, *c.LastSyncedAt); err == nil && t.After(cutoff) {
 				continue
+			} else if t, err := time.Parse(time.RFC3339Nano, *c.LastSyncedAt); err == nil && t.After(cutoff) {
+				continue
 			}
 		}
-		if _, err := s.SyncConnection(ctx, c.ID); err != nil && s.logger != nil {
-			s.logger.Warn("scheduled sync failed", "connection_id", c.ID, "error", err)
+		s.mu.Lock()
+		if last, ok := s.lastAttempt[c.ID]; ok && last.After(retryCutoff) {
+			s.mu.Unlock()
+			continue
 		}
+		s.lastAttempt[c.ID] = now
+		s.mu.Unlock()
+
+		run, err := s.SyncConnection(ctx, c.ID)
+		if err != nil {
+			if errors.Is(err, ErrSyncInProgress) || errors.Is(err, ErrSyncPaused) {
+				continue
+			}
+			errCount++
+			if s.logger != nil {
+				s.logger.Warn("scheduled sync failed", "connection_id", c.ID, "provider", c.Provider, "error", err)
+			}
+			continue
+		}
+		syncedCount++
+		if run != nil {
+			added += run.AddedCount
+			updated += run.UpdatedCount
+			removed += run.RemovedCount
+		}
+	}
+	if s.logger != nil && (syncedCount > 0 || errCount > 0) {
+		s.logger.Info("scheduled provider sync completed",
+			"synced", syncedCount,
+			"errors", errCount,
+			"added", added,
+			"updated", updated,
+			"removed", removed,
+		)
 	}
 	return nil
 }

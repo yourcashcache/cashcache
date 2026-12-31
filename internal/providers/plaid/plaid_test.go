@@ -282,3 +282,145 @@ func TestPlaidRemoveItem(t *testing.T) {
 		t.Fatalf("expected ITEM_NOT_FOUND treated as success, got %v", err)
 	}
 }
+
+func TestPlaidSyncMutationDuringPaginationAndProductNotReady(t *testing.T) {
+	t.Run("mutation during pagination retries from original cursor", func(t *testing.T) {
+		var cursors []string
+		call := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			switch r.URL.Path {
+			case "/accounts/get":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"accounts": []map[string]any{
+						{
+							"account_id": "acc-1",
+							"name":       "Checking",
+							"type":       "depository",
+							"subtype":    "checking",
+							"balances":   map[string]any{"current": 100.0, "iso_currency_code": "USD"},
+						},
+					},
+				})
+			case "/transactions/sync":
+				call++
+				cur, _ := body["cursor"].(string)
+				cursors = append(cursors, cur)
+				switch call {
+				case 1:
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"added": []map[string]any{
+							{"account_id": "acc-1", "transaction_id": "t-stale", "amount": 10.0, "date": "2026-12-28", "name": "Stale"},
+						},
+						"modified":    []any{},
+						"removed":     []any{},
+						"next_cursor": "cur-mid",
+						"has_more":    true,
+					})
+				case 2:
+					w.WriteHeader(http.StatusBadRequest)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"error_type":    "TRANSACTIONS_ERROR",
+						"error_code":    "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+						"error_message": "Underlying transaction data changed during pagination",
+					})
+				case 3:
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"added": []map[string]any{
+							{"account_id": "acc-1", "transaction_id": "t-fresh-1", "amount": 12.0, "date": "2026-12-29", "name": "Fresh 1"},
+						},
+						"modified":    []any{},
+						"removed":     []any{},
+						"next_cursor": "cur-fresh-1",
+						"has_more":    true,
+					})
+				case 4:
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"added": []map[string]any{
+							{"account_id": "acc-1", "transaction_id": "t-fresh-2", "amount": 15.0, "date": "2026-12-30", "name": "Fresh 2"},
+						},
+						"modified":    []any{},
+						"removed":     []any{},
+						"next_cursor": "cur-final",
+						"has_more":    false,
+					})
+				default:
+					t.Fatalf("unexpected sync call %d", call)
+				}
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer ts.Close()
+
+		client := NewClient("cid", crypto.RedactedString("sec"), "sandbox", "")
+		client.BaseURL = ts.URL
+
+		batch, err := client.Sync(t.Context(), "access-mut", "cur-start")
+		if err != nil {
+			t.Fatalf("Sync: %v", err)
+		}
+		wantCursors := []string{"cur-start", "cur-mid", "cur-start", "cur-fresh-1"}
+		if len(cursors) != len(wantCursors) {
+			t.Fatalf("cursors=%v want %v", cursors, wantCursors)
+		}
+		for i := range wantCursors {
+			if cursors[i] != wantCursors[i] {
+				t.Fatalf("cursor[%d]=%q want %q (all=%v)", i, cursors[i], wantCursors[i], cursors)
+			}
+		}
+		if len(batch.Transactions) != 2 || batch.Transactions[0].ExternalID != "t-fresh-1" || batch.Transactions[1].ExternalID != "t-fresh-2" {
+			t.Fatalf("unexpected transactions after retry: %+v", batch.Transactions)
+		}
+		if batch.NextCursor != "cur-final" {
+			t.Fatalf("NextCursor=%q want cur-final", batch.NextCursor)
+		}
+	})
+
+	t.Run("product not ready preserves accounts and original cursor", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/accounts/get":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"accounts": []map[string]any{
+						{
+							"account_id": "acc-1",
+							"name":       "Checking",
+							"type":       "depository",
+							"subtype":    "checking",
+							"balances":   map[string]any{"current": 250.0, "iso_currency_code": "USD"},
+						},
+					},
+				})
+			case "/transactions/sync":
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"error_type":    "ITEM_ERROR",
+					"error_code":    "PRODUCT_NOT_READY",
+					"error_message": "the requested product is not yet ready",
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer ts.Close()
+
+		client := NewClient("cid", crypto.RedactedString("sec"), "sandbox", "")
+		client.BaseURL = ts.URL
+
+		batch, err := client.Sync(t.Context(), "access-pnr", "cur-orig")
+		if err != nil {
+			t.Fatalf("expected PRODUCT_NOT_READY to succeed with warning, got %v", err)
+		}
+		if len(batch.Accounts) != 1 {
+			t.Fatalf("expected 1 account preserved, got %d", len(batch.Accounts))
+		}
+		if len(batch.Warnings) != 1 {
+			t.Fatalf("expected 1 warning, got %v", batch.Warnings)
+		}
+		if batch.NextCursor != "cur-orig" {
+			t.Fatalf("NextCursor=%q want cur-orig", batch.NextCursor)
+		}
+	})
+}

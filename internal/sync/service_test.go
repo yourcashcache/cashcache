@@ -486,3 +486,131 @@ func TestPauseResumePurgeAndPlaidRevoke(t *testing.T) {
 		t.Fatalf("expected 1 /item/remove call with access-pause-1, got calls=%d tok=%q", removedCalls, removedToken)
 	}
 }
+
+func TestSyncAllDueWithIntervalRespectsIntervalAndRetryBackoff(t *testing.T) {
+	st, cipher := setupTestEnv(t)
+	ctx := t.Context()
+
+	syncCalls := make(map[string]int)
+	failToken := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		tok, _ := body["access_token"].(string)
+
+		switch r.URL.Path {
+		case "/item/public_token/exchange":
+			pub, _ := body["public_token"].(string)
+			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "access-" + pub, "item_id": "item-" + pub})
+		case "/accounts/get":
+			syncCalls[tok]++
+			if failToken && tok == "access-fail" {
+				w.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"error_type":    "API_ERROR",
+					"error_code":    "INTERNAL_SERVER_ERROR",
+					"error_message": "temporary upstream failure",
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"accounts": []map[string]any{
+					{
+						"account_id": "acc-" + tok,
+						"name":       "Checking " + tok,
+						"type":       "depository",
+						"subtype":    "checking",
+						"balances":   map[string]any{"current": 100.00, "iso_currency_code": "USD"},
+					},
+				},
+			})
+		case "/transactions/sync":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"added":       []any{},
+				"modified":    []any{},
+				"removed":     []any{},
+				"next_cursor": "cur-" + tok,
+				"has_more":    false,
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	owner := &domain.User{
+		ID:           domain.NewID(),
+		Username:     "interval-owner",
+		PasswordHash: "hash",
+		Role:         "owner",
+		CreatedAt:    domain.NowUTC(),
+	}
+	if err := st.CreateUser(ctx, owner); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	pc := plaid.NewClient("cid", crypto.RedactedString("sec"), "sandbox", "")
+	pc.BaseURL = ts.URL
+	svc := NewService(st, cipher, simplefin.NewClient(), pc, nil)
+
+	recentConn, _, err := svc.ConnectPlaid(ctx, owner.ID, "recent", "Recent Bank")
+	if err != nil {
+		t.Fatalf("ConnectPlaid recent: %v", err)
+	}
+	overdueConn, _, err := svc.ConnectPlaid(ctx, owner.ID, "overdue", "Overdue Bank")
+	if err != nil {
+		t.Fatalf("ConnectPlaid overdue: %v", err)
+	}
+	failConn, _, err := svc.ConnectPlaid(ctx, owner.ID, "fail", "Failing Bank")
+	if err != nil {
+		t.Fatalf("ConnectPlaid fail: %v", err)
+	}
+
+	// Reset counters after initial connects and position last_synced_at timestamps.
+	syncCalls = make(map[string]int)
+	twoHoursAgo := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
+	fifteenHoursAgo := time.Now().UTC().Add(-15 * time.Hour).Format(time.RFC3339)
+	if err := st.UpdateConnectionStatus(ctx, recentConn.ID, "healthy", nil, nil, &twoHoursAgo); err != nil {
+		t.Fatalf("UpdateConnectionStatus recent: %v", err)
+	}
+	if err := st.UpdateConnectionStatus(ctx, overdueConn.ID, "healthy", nil, nil, &fifteenHoursAgo); err != nil {
+		t.Fatalf("UpdateConnectionStatus overdue: %v", err)
+	}
+	if err := st.UpdateConnectionStatus(ctx, failConn.ID, "healthy", nil, nil, &fifteenHoursAgo); err != nil {
+		t.Fatalf("UpdateConnectionStatus fail: %v", err)
+	}
+	failToken = true
+
+	// 12h interval: recent (2h) skipped, overdue (15h) synced, failing (15h) attempted once.
+	if err := svc.SyncAllDueWithInterval(ctx, 12*time.Hour); err != nil {
+		t.Fatalf("SyncAllDueWithInterval(12h): %v", err)
+	}
+	if syncCalls["access-recent"] != 0 {
+		t.Fatalf("expected recent skipped at 12h interval, got %d calls", syncCalls["access-recent"])
+	}
+	if syncCalls["access-overdue"] != 1 {
+		t.Fatalf("expected overdue synced once at 12h interval, got %d calls", syncCalls["access-overdue"])
+	}
+	if syncCalls["access-fail"] != 1 {
+		t.Fatalf("expected failing attempted once at 12h interval, got %d calls", syncCalls["access-fail"])
+	}
+
+	// Immediate second 12h call: failing must be skipped due to retry backoff.
+	if err := svc.SyncAllDueWithInterval(ctx, 12*time.Hour); err != nil {
+		t.Fatalf("second SyncAllDueWithInterval(12h): %v", err)
+	}
+	if syncCalls["access-fail"] != 1 {
+		t.Fatalf("expected failing skipped by retry backoff, got %d calls", syncCalls["access-fail"])
+	}
+	if syncCalls["access-recent"] != 0 {
+		t.Fatalf("expected recent still skipped at 12h interval, got %d calls", syncCalls["access-recent"])
+	}
+
+	// 1h interval: recent (2h ago) is now due and gets synced.
+	if err := svc.SyncAllDueWithInterval(ctx, 1*time.Hour); err != nil {
+		t.Fatalf("SyncAllDueWithInterval(1h): %v", err)
+	}
+	if syncCalls["access-recent"] != 1 {
+		t.Fatalf("expected recent synced at 1h interval, got %d calls", syncCalls["access-recent"])
+	}
+}

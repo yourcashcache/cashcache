@@ -378,41 +378,83 @@ func (c *Client) Sync(ctx context.Context, accessToken string, cursor string) (*
 		})
 	}
 
-	// 2. Paginated /transactions/sync loop
-	cur := cursor
-	for page := 0; page < 50; page++ {
-		reqBody := map[string]any{
-			"access_token": accessToken,
-			"count":        500,
-		}
-		if cur != "" {
-			reqBody["cursor"] = cur
-		}
-		var syncRes txnSyncResponse
-		if err := c.post(ctx, "/transactions/sync", reqBody, &syncRes); err != nil {
-			var pErr *apiError
-			if errors.As(err, &pErr) && pErr.ErrorCode == "ITEM_LOGIN_REQUIRED" {
-				batch.NeedsReauth = true
-				batch.Warnings = append(batch.Warnings, pErr.ErrorMessage)
-				return batch, nil
+	// 2. Paginated /transactions/sync loop with retry on TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION
+	for attempt := 0; attempt < 3; attempt++ {
+		cur := cursor
+		var pageTxns []providers.ProviderTransaction
+		var pageRemoved []string
+		mutated := false
+		skipTxnSync := false
+
+		for page := 0; page < 50; page++ {
+			reqBody := map[string]any{
+				"access_token": accessToken,
+				"count":        500,
 			}
-			return nil, err
+			if cur != "" {
+				reqBody["cursor"] = cur
+			}
+			var syncRes txnSyncResponse
+			if err := c.post(ctx, "/transactions/sync", reqBody, &syncRes); err != nil {
+				var pErr *apiError
+				if errors.As(err, &pErr) {
+					switch pErr.ErrorCode {
+					case "ITEM_LOGIN_REQUIRED":
+						batch.NeedsReauth = true
+						batch.Warnings = append(batch.Warnings, pErr.ErrorMessage)
+						return batch, nil
+					case "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION":
+						if attempt < 2 {
+							mutated = true
+						} else {
+							return nil, err
+						}
+					case "PRODUCT_NOT_READY":
+						batch.Warnings = append(batch.Warnings, "transactions sync: Plaid is still preparing initial transaction history — try syncing again shortly")
+						skipTxnSync = true
+					case "PRODUCTS_NOT_SUPPORTED", "NO_ACCOUNTS":
+						if hasInvestment {
+							skipTxnSync = true
+						} else {
+							return nil, err
+						}
+					default:
+						return nil, err
+					}
+					if mutated || skipTxnSync {
+						break
+					}
+				}
+				return nil, err
+			}
+
+			for _, t := range syncRes.Added {
+				pageTxns = append(pageTxns, convertPlaidTxn(t))
+			}
+			for _, t := range syncRes.Modified {
+				pageTxns = append(pageTxns, convertPlaidTxn(t))
+			}
+			for _, rem := range syncRes.Removed {
+				if rem.TransactionID != "" {
+					pageRemoved = append(pageRemoved, rem.TransactionID)
+				}
+			}
+
+			cur = syncRes.NextCursor
+			if !syncRes.HasMore {
+				break
+			}
 		}
 
-		for _, t := range append(syncRes.Added, syncRes.Modified...) {
-			batch.Transactions = append(batch.Transactions, convertPlaidTxn(t))
+		if mutated {
+			continue
 		}
-		for _, rem := range syncRes.Removed {
-			if rem.TransactionID != "" {
-				batch.RemovedExternalIDs = append(batch.RemovedExternalIDs, rem.TransactionID)
-			}
+		if !skipTxnSync {
+			batch.Transactions = append(batch.Transactions, pageTxns...)
+			batch.RemovedExternalIDs = append(batch.RemovedExternalIDs, pageRemoved...)
+			batch.NextCursor = cur
 		}
-
-		cur = syncRes.NextCursor
-		batch.NextCursor = cur
-		if !syncRes.HasMore {
-			break
-		}
+		break
 	}
 
 	// 3. Best-effort investments sync when investment accounts exist

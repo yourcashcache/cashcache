@@ -16,7 +16,7 @@ import type { Account, CategoryGroup, Transaction } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
 import { CategorizeSheet } from '@/components/CategorizeSheet';
 import { QuickAddSheet } from '@/components/QuickAddSheet';
-import { radius, spacing, typography } from '@/theme';
+import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const PAGE_SIZE = 30;
 
@@ -180,7 +180,7 @@ export default function TransactionsScreen() {
             {item.display_name || item.original_description}
           </Text>
           <View style={styles.metaRow}>
-            <Text style={[styles.caption, { color: colors.textSubtle }]}>
+            <Text style={[styles.caption, { color: colors.textSubtle }]} numberOfLines={1}>
               {formatDateHeading(item.date)}
               {item.account_name ? ` · ${item.account_name}` : ''}
             </Text>
@@ -214,6 +214,7 @@ export default function TransactionsScreen() {
             styles.amount,
             { color: isPositive ? colors.primaryBright : colors.text },
           ]}
+          numberOfLines={1}
         >
           {formatMoney(item.amount_cents, item.currency, { masked: privacyMask })}
         </Text>
@@ -245,6 +246,8 @@ export default function TransactionsScreen() {
             onChangeText={setSearchInput}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="search"
+            keyboardAppearance={colors.mode}
           />
           {searchInput ? (
             <Pressable onPress={() => setSearchInput('')}>
@@ -255,6 +258,7 @@ export default function TransactionsScreen() {
 
         <ScrollView
           horizontal
+          style={styles.chipsScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipsRow}
         >
@@ -301,6 +305,7 @@ export default function TransactionsScreen() {
           data={items}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
+          keyboardDismissMode="on-drag"
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
           refreshControl={
@@ -392,7 +397,11 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    paddingVertical: 0,
     ...typography.body,
+  },
+  chipsScroll: {
+    flexGrow: 0,
   },
   chipsRow: {
     gap: spacing.sm,
@@ -436,6 +445,7 @@ const styles = StyleSheet.create({
   },
   rowLeft: {
     flex: 1,
+    minWidth: 0,
   },
   title: {
     ...typography.bodyMedium,
@@ -471,6 +481,8 @@ const styles = StyleSheet.create({
   },
   amount: {
     ...typography.bodyBold,
+    ...tabularNums,
+    flexShrink: 0,
   },
   emptyWrap: {
     paddingVertical: 80,

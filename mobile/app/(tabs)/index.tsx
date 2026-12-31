@@ -28,7 +28,7 @@ import type {
 } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
 import { CategorizeSheet } from '@/components/CategorizeSheet';
-import { radius, spacing, typography } from '@/theme';
+import { radius, spacing, tabularNums, typography } from '@/theme';
 
 function currentMonthKey(): string {
   return new Date().toISOString().slice(0, 7);
@@ -105,8 +105,8 @@ export default function HomeScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={[styles.greeting, { color: colors.textMuted }]}>
+          <View style={styles.headerLeft}>
+            <Text style={[styles.greeting, { color: colors.textMuted }]} numberOfLines={1}>
               {user ? `Welcome back, ${user.username}` : 'CashCache'}
             </Text>
             <Text style={[styles.screenTitle, { color: colors.text }]}>Overview</Text>
@@ -156,25 +156,45 @@ export default function HomeScreen() {
                 </Text>
                 <ChevronRight size={18} color={colors.textSubtle} />
               </View>
-              <Text style={[styles.heroValue, { color: colors.text }]}>
+              <Text
+                style={[styles.heroValue, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.68}
+              >
                 {formatMoney(dashboard.net_worth_cents, 'USD', { masked: privacyMask })}
               </Text>
               <View style={styles.heroStats}>
                 <View style={styles.heroStatItem}>
                   <Text style={[styles.statLabel, { color: colors.textSubtle }]}>Assets</Text>
-                  <Text style={[styles.statValue, { color: colors.primaryBright }]}>
+                  <Text
+                    style={[styles.statValue, { color: colors.primaryBright }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                  >
                     {formatMoney(dashboard.total_assets_cents, 'USD', { masked: privacyMask })}
                   </Text>
                 </View>
                 <View style={styles.heroStatItem}>
                   <Text style={[styles.statLabel, { color: colors.textSubtle }]}>Liabilities</Text>
-                  <Text style={[styles.statValue, { color: colors.danger }]}>
+                  <Text
+                    style={[styles.statValue, { color: colors.danger }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                  >
                     {formatMoney(dashboard.total_liabilities_cents, 'USD', { masked: privacyMask })}
                   </Text>
                 </View>
                 <View style={styles.heroStatItem}>
                   <Text style={[styles.statLabel, { color: colors.textSubtle }]}>30d Cash</Text>
-                  <Text style={[styles.statValue, { color: colors.info }]}>
+                  <Text
+                    style={[styles.statValue, { color: colors.info }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                  >
                     {formatMoney(dashboard.projected_30d_cash_cents, 'USD', {
                       masked: privacyMask,
                     })}
@@ -195,7 +215,12 @@ export default function HomeScreen() {
                   <TrendingUp size={15} color={colors.primaryBright} />
                   <Text style={[styles.halfLabel, { color: colors.textMuted }]}>Income</Text>
                 </View>
-                <Text style={[styles.halfValue, { color: colors.primaryBright }]}>
+                <Text
+                  style={[styles.halfValue, { color: colors.primaryBright }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatMoney(dashboard.monthly_income_cents, 'USD', { masked: privacyMask })}
                 </Text>
               </View>
@@ -209,7 +234,12 @@ export default function HomeScreen() {
                   <TrendingDown size={15} color={colors.danger} />
                   <Text style={[styles.halfLabel, { color: colors.textMuted }]}>Spending</Text>
                 </View>
-                <Text style={[styles.halfValue, { color: colors.text }]}>
+                <Text
+                  style={[styles.halfValue, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatMoney(dashboard.monthly_expense_cents, 'USD', { masked: privacyMask })}
                 </Text>
               </View>
@@ -385,6 +415,7 @@ export default function HomeScreen() {
                           styles.txnAmount,
                           { color: isPositive ? colors.primaryBright : colors.text },
                         ]}
+                        numberOfLines={1}
                       >
                         {formatMoney(txn.amount_cents, txn.currency, {
                           masked: privacyMask,
@@ -427,6 +458,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: spacing.xs,
   },
+  headerLeft: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing.md,
+  },
   greeting: {
     ...typography.caption,
   },
@@ -462,6 +498,7 @@ const styles = StyleSheet.create({
   },
   heroValue: {
     ...typography.hero,
+    ...tabularNums,
     marginTop: spacing.xs,
     marginBottom: spacing.lg,
   },
@@ -472,6 +509,7 @@ const styles = StyleSheet.create({
   },
   heroStatItem: {
     flex: 1,
+    minWidth: 0,
   },
   statLabel: {
     ...typography.micro,
@@ -479,6 +517,7 @@ const styles = StyleSheet.create({
   },
   statValue: {
     ...typography.captionBold,
+    ...tabularNums,
   },
   rowCards: {
     flexDirection: 'row',
@@ -486,6 +525,7 @@ const styles = StyleSheet.create({
   },
   halfCard: {
     flex: 1,
+    minWidth: 0,
     borderRadius: radius.lg,
     borderWidth: 1,
     padding: spacing.lg,
@@ -501,6 +541,7 @@ const styles = StyleSheet.create({
   },
   halfValue: {
     ...typography.heading,
+    ...tabularNums,
   },
   card: {
     borderRadius: radius.lg,
@@ -554,6 +595,7 @@ const styles = StyleSheet.create({
   },
   flex1: {
     flex: 1,
+    minWidth: 0,
   },
   txnRow: {
     flexDirection: 'row',
@@ -564,12 +606,14 @@ const styles = StyleSheet.create({
   },
   txnLeft: {
     flex: 1,
+    minWidth: 0,
   },
   txnTitle: {
     ...typography.bodyMedium,
   },
   txnMeta: {
     flexDirection: 'row',
+    flexWrap: 'nowrap',
     alignItems: 'center',
     gap: spacing.sm,
     marginTop: 4,
@@ -577,6 +621,7 @@ const styles = StyleSheet.create({
   catBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
     gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -590,9 +635,12 @@ const styles = StyleSheet.create({
   },
   catBadgeText: {
     ...typography.micro,
+    flexShrink: 1,
   },
   txnAmount: {
     ...typography.bodyBold,
+    ...tabularNums,
+    flexShrink: 0,
   },
   errorText: {
     ...typography.body,

@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { dollarsToCents, todayISO } from '@cashcache/core';
 import type { Account, CategoryGroup, Transaction } from '@cashcache/core';
@@ -58,6 +59,7 @@ export function QuickAddSheet({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (visible) {
@@ -137,7 +139,11 @@ export function QuickAddSheet({
         <View
           style={[
             styles.sheet,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, spacing.lg),
+            },
           ]}
         >
           <View style={styles.handleWrap}>
@@ -154,7 +160,9 @@ export function QuickAddSheet({
           </View>
 
           <ScrollView
+            style={styles.scroll}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentContainerStyle={styles.content}
             showsVerticalScrollIndicator={false}
           >
@@ -204,6 +212,7 @@ export function QuickAddSheet({
               ]}
               placeholder="Coffee Shop, Paycheck..."
               placeholderTextColor={colors.textSubtle}
+              keyboardAppearance={colors.mode}
               value={displayName}
               onChangeText={setDisplayName}
             />
@@ -223,6 +232,7 @@ export function QuickAddSheet({
                   placeholder="0.00"
                   placeholderTextColor={colors.textSubtle}
                   keyboardType="decimal-pad"
+                  keyboardAppearance={colors.mode}
                   value={amount}
                   onChangeText={setAmount}
                 />
@@ -241,6 +251,7 @@ export function QuickAddSheet({
                   placeholder="YYYY-MM-DD"
                   placeholderTextColor={colors.textSubtle}
                   autoCapitalize="none"
+                  keyboardAppearance={colors.mode}
                   value={date}
                   onChangeText={setDate}
                 />
@@ -346,6 +357,7 @@ export function QuickAddSheet({
               ]}
               placeholder="Memo or details"
               placeholderTextColor={colors.textSubtle}
+              keyboardAppearance={colors.mode}
               value={notes}
               onChangeText={setNotes}
             />
@@ -381,7 +393,9 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     borderTopWidth: 1,
-    paddingBottom: spacing.xxl,
+  },
+  scroll: {
+    flexShrink: 1,
   },
   handleWrap: {
     alignItems: 'center',
@@ -445,6 +459,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    paddingVertical: 0,
     height: 46,
     ...typography.body,
   },

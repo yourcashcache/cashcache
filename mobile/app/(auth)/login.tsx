@@ -58,6 +58,7 @@ export default function LoginScreen() {
         <ScrollView
           contentContainerStyle={styles.container}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           <Pressable
             onPress={() => router.replace('/(auth)/connect')}
@@ -96,6 +97,7 @@ export default function LoginScreen() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 textContentType="username"
+                keyboardAppearance={colors.mode}
                 value={username}
                 onChangeText={setUsername}
               />
@@ -118,6 +120,7 @@ export default function LoginScreen() {
                 secureTextEntry
                 autoCapitalize="none"
                 textContentType="password"
+                keyboardAppearance={colors.mode}
                 value={password}
                 onChangeText={setPassword}
                 onSubmitEditing={() => {
@@ -154,6 +157,7 @@ export default function LoginScreen() {
                     keyboardType="number-pad"
                     maxLength={8}
                     textContentType="oneTimeCode"
+                    keyboardAppearance={colors.mode}
                     value={totpCode}
                     onChangeText={setTotpCode}
                     onSubmitEditing={() => void handleLogin()}
@@ -248,6 +252,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    paddingVertical: 0,
     ...typography.body,
   },
   totpToggle: {

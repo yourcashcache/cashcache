@@ -21,7 +21,7 @@ import {
 import { dollarsToCents, formatMoney, safeHexColor } from '@cashcache/core';
 import type { BudgetCategoryView, MonthlyBudgetSummary } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
-import { radius, spacing, typography } from '@/theme';
+import { radius, spacing, tabularNums, typography } from '@/theme';
 
 function shiftMonth(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split('-').map(Number);
@@ -162,7 +162,12 @@ export default function BudgetsScreen() {
               <View style={styles.summaryGrid}>
                 <View style={styles.summaryItem}>
                   <Text style={[styles.micro, { color: colors.textSubtle }]}>Budgeted</Text>
-                  <Text style={[styles.summaryVal, { color: colors.text }]}>
+                  <Text
+                    style={[styles.summaryVal, { color: colors.text }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                  >
                     {formatMoney(summary.total_budgeted_cents, 'USD', {
                       masked: privacyMask,
                     })}
@@ -170,7 +175,12 @@ export default function BudgetsScreen() {
                 </View>
                 <View style={styles.summaryItem}>
                   <Text style={[styles.micro, { color: colors.textSubtle }]}>Spent</Text>
-                  <Text style={[styles.summaryVal, { color: colors.text }]}>
+                  <Text
+                    style={[styles.summaryVal, { color: colors.text }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                  >
                     {formatMoney(summary.total_spent_cents, 'USD', {
                       masked: privacyMask,
                     })}
@@ -188,6 +198,9 @@ export default function BudgetsScreen() {
                             : colors.primaryBright,
                       },
                     ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
                   >
                     {formatMoney(summary.total_available_cents, 'USD', {
                       masked: privacyMask,
@@ -218,10 +231,10 @@ export default function BudgetsScreen() {
                 ]}
               >
                 <View style={styles.groupHeader}>
-                  <Text style={[styles.groupTitle, { color: colors.text }]}>
+                  <Text style={[styles.groupTitle, { color: colors.text }]} numberOfLines={1}>
                     {group.name}
                   </Text>
-                  <Text style={[styles.captionBold, { color: colors.textMuted }]}>
+                  <Text style={[styles.groupTotals, { color: colors.textMuted }]} numberOfLines={1}>
                     {formatMoney(group.spent_cents, 'USD', { masked: privacyMask })} /{' '}
                     {formatMoney(group.budgeted_cents, 'USD', { masked: privacyMask })}
                   </Text>
@@ -278,6 +291,7 @@ export default function BudgetsScreen() {
                             styles.availText,
                             { color: isOver ? colors.danger : colors.primaryBright },
                           ]}
+                          numberOfLines={1}
                         >
                           {formatMoney(item.available_cents, 'USD', {
                             masked: privacyMask,
@@ -295,10 +309,10 @@ export default function BudgetsScreen() {
                         />
                       </View>
                       <View style={styles.catMeta}>
-                        <Text style={[styles.caption, { color: colors.textSubtle }]}>
+                        <Text style={[styles.caption, { color: colors.textSubtle, ...tabularNums }]} numberOfLines={1}>
                           Spent {formatMoney(item.spent_cents, 'USD', { masked: privacyMask })}
                         </Text>
-                        <Text style={[styles.caption, { color: colors.textMuted }]}>
+                        <Text style={[styles.caption, { color: colors.textMuted, ...tabularNums, flexShrink: 1 }]} numberOfLines={1}>
                           Target{' '}
                           {formatMoney(item.budgeted_cents, 'USD', {
                             masked: privacyMask,
@@ -326,6 +340,7 @@ export default function BudgetsScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={[styles.backdrop, { backgroundColor: colors.overlay }]}
         >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditing(null)} />
           <View
             style={[
               styles.modalCard,
@@ -358,6 +373,7 @@ export default function BudgetsScreen() {
                     },
                   ]}
                   keyboardType="decimal-pad"
+                  keyboardAppearance={colors.mode}
                   value={targetInput}
                   onChangeText={setTargetInput}
                   autoFocus
@@ -434,9 +450,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  summaryItem: { flex: 1 },
+  summaryItem: { flex: 1, minWidth: 0 },
   micro: { ...typography.micro, marginBottom: 2 },
-  summaryVal: { ...typography.heading },
+  summaryVal: { ...typography.bodyBold, ...tabularNums },
   rolloverPill: {
     marginTop: spacing.md,
     alignSelf: 'flex-start',
@@ -452,9 +468,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
     marginBottom: spacing.sm,
   },
-  groupTitle: { ...typography.heading },
+  groupTitle: { ...typography.heading, flex: 1, minWidth: 0 },
+  groupTotals: { ...typography.captionBold, ...tabularNums, flexShrink: 0 },
   catRow: {
     paddingVertical: spacing.md,
   },
@@ -467,21 +485,23 @@ const styles = StyleSheet.create({
   },
   catNameWrap: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  catName: { ...typography.bodyMedium },
+  catName: { ...typography.bodyMedium, flexShrink: 1 },
   miniBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 4,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.full,
   },
   miniBadgeText: { ...typography.micro },
-  availText: { ...typography.bodyBold },
+  availText: { ...typography.bodyBold, ...tabularNums, flexShrink: 0 },
   track: {
     height: 6,
     borderRadius: 3,
@@ -494,6 +514,7 @@ const styles = StyleSheet.create({
   catMeta: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: spacing.sm,
     marginTop: 5,
   },
   caption: { ...typography.caption },
@@ -523,6 +544,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    paddingVertical: 0,
     height: 46,
     ...typography.body,
   },

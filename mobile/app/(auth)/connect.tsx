@@ -49,6 +49,7 @@ export default function ConnectServerScreen() {
         <ScrollView
           contentContainerStyle={styles.container}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           <View
             style={[
@@ -86,6 +87,7 @@ export default function ConnectServerScreen() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
+                keyboardAppearance={colors.mode}
                 returnKeyType="go"
                 value={urlInput}
                 onChangeText={setUrlInput}
@@ -181,6 +183,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    paddingVertical: 0,
     ...typography.body,
   },
   hint: {

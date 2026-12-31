@@ -23,7 +23,7 @@ import {
 import type { Account, NetWorthHistory } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
 import { BalanceChart } from '@/components/BalanceChart';
-import { radius, spacing, typography } from '@/theme';
+import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const RANGES = ['3M', '6M', '1Y', 'ALL'] as const;
 type RangeKey = (typeof RANGES)[number];
@@ -155,7 +155,12 @@ export default function NetWorthScreen() {
             ]}
           >
             <Text style={[styles.label, { color: colors.textMuted }]}>Current Net Worth</Text>
-            <Text style={[styles.heroValue, { color: colors.text }]}>
+            <Text
+              style={[styles.heroValue, { color: colors.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.68}
+            >
               {formatMoney(data.current_net_worth_cents, 'USD', { masked: privacyMask })}
             </Text>
             <Text
@@ -163,6 +168,7 @@ export default function NetWorthScreen() {
                 styles.deltaText,
                 { color: changePositive ? colors.primaryBright : colors.danger },
               ]}
+              numberOfLines={1}
             >
               {changePositive ? '+' : ''}
               {formatMoney(data.change_cents, 'USD', { masked: privacyMask })} (
@@ -208,13 +214,23 @@ export default function NetWorthScreen() {
             <View style={styles.breakdownRow}>
               <View style={styles.breakdownItem}>
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>Cash</Text>
-                <Text style={[styles.breakdownVal, { color: colors.text }]}>
+                <Text
+                  style={[styles.breakdownVal, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatCompactDollars(data.cash_cents / 100, { masked: privacyMask })}
                 </Text>
               </View>
               <View style={styles.breakdownItem}>
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>Investments</Text>
-                <Text style={[styles.breakdownVal, { color: colors.text }]}>
+                <Text
+                  style={[styles.breakdownVal, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatCompactDollars(data.investments_cents / 100, {
                     masked: privacyMask,
                   })}
@@ -222,7 +238,12 @@ export default function NetWorthScreen() {
               </View>
               <View style={styles.breakdownItem}>
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>Other</Text>
-                <Text style={[styles.breakdownVal, { color: colors.text }]}>
+                <Text
+                  style={[styles.breakdownVal, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatCompactDollars(data.other_assets_cents / 100, {
                     masked: privacyMask,
                   })}
@@ -230,7 +251,12 @@ export default function NetWorthScreen() {
               </View>
               <View style={styles.breakdownItem}>
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>Debt</Text>
-                <Text style={[styles.breakdownVal, { color: colors.danger }]}>
+                <Text
+                  style={[styles.breakdownVal, { color: colors.danger }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatCompactDollars(data.liabilities_cents / 100, {
                     masked: privacyMask,
                   })}
@@ -270,7 +296,7 @@ export default function NetWorthScreen() {
                     </Text>
                   </View>
                   <View style={styles.accRight}>
-                    <Text style={[styles.accBalance, { color: colors.text }]}>
+                    <Text style={[styles.accBalance, { color: colors.text }]} numberOfLines={1}>
                       {formatMoney(acc.current_balance_cents, acc.currency, {
                         masked: privacyMask,
                       })}
@@ -299,6 +325,7 @@ export default function NetWorthScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={[styles.backdrop, { backgroundColor: colors.overlay }]}
         >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSnapshotAccount(null)} />
           <View
             style={[
               styles.modalCard,
@@ -337,6 +364,7 @@ export default function NetWorthScreen() {
                     },
                   ]}
                   keyboardType="numbers-and-punctuation"
+                  keyboardAppearance={colors.mode}
                   value={balanceInput}
                   onChangeText={setBalanceInput}
                 />
@@ -359,6 +387,7 @@ export default function NetWorthScreen() {
                     },
                   ]}
                   autoCapitalize="none"
+                  keyboardAppearance={colors.mode}
                   value={snapshotDate}
                   onChangeText={setSnapshotDate}
                 />
@@ -422,10 +451,12 @@ const styles = StyleSheet.create({
   },
   heroValue: {
     ...typography.hero,
+    ...tabularNums,
     marginTop: spacing.xs,
   },
   deltaText: {
     ...typography.captionBold,
+    ...tabularNums,
     marginTop: 4,
     marginBottom: spacing.md,
   },
@@ -448,9 +479,9 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     gap: spacing.sm,
   },
-  breakdownItem: { flex: 1 },
+  breakdownItem: { flex: 1, minWidth: 0 },
   micro: { ...typography.micro },
-  breakdownVal: { ...typography.captionBold, marginTop: 2 },
+  breakdownVal: { ...typography.captionBold, ...tabularNums, marginTop: 2 },
   groupTitle: { ...typography.heading, marginBottom: spacing.sm },
   accRow: {
     flexDirection: 'row',
@@ -459,10 +490,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     gap: spacing.md,
   },
-  flex1: { flex: 1 },
+  flex1: { flex: 1, minWidth: 0 },
   accName: { ...typography.bodyMedium },
-  accRight: { alignItems: 'flex-end' },
-  accBalance: { ...typography.bodyBold },
+  accRight: { alignItems: 'flex-end', flexShrink: 0 },
+  accBalance: { ...typography.bodyBold, ...tabularNums },
   snapHint: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -496,6 +527,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    paddingVertical: 0,
     height: 46,
     ...typography.body,
   },

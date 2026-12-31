@@ -44,7 +44,7 @@ import type {
   ProjectionSummary,
 } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
-import { radius, spacing, typography } from '@/theme';
+import { radius, spacing, tabularNums, typography } from '@/theme';
 
 function assetClassLabel(value: string): string {
   return ASSET_CLASS_OPTIONS.find((o) => o.value === value)?.label ?? value;
@@ -286,10 +286,10 @@ export default function MoreScreen() {
           { backgroundColor: colors.surface, borderColor: colors.border },
         ]}
       >
-        <View style={[styles.sectionHeader, { justifyContent: 'space-between' }]}>
-          <View style={styles.sectionHeader}>
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.sectionHeaderTitleWrap}>
             <TrendingUp size={18} color={colors.primaryBright} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
               Investments & Holdings
             </Text>
           </View>
@@ -351,7 +351,12 @@ export default function MoreScreen() {
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>
                   Holdings Value
                 </Text>
-                <Text style={[styles.summaryVal, { color: colors.text }]}>
+                <Text
+                  style={[styles.summaryVal, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatMoney(portfolio.total_holdings_value_cents, 'USD', {
                     masked: privacyMask,
                   })}
@@ -361,7 +366,12 @@ export default function MoreScreen() {
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>
                   Cost Basis
                 </Text>
-                <Text style={[styles.summaryVal, { color: colors.text }]}>
+                <Text
+                  style={[styles.summaryVal, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatMoney(portfolio.total_cost_basis_cents, 'USD', {
                     masked: privacyMask,
                   })}
@@ -376,6 +386,9 @@ export default function MoreScreen() {
                     styles.summaryVal,
                     { color: gainPositive ? colors.primaryBright : colors.danger },
                   ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
                 >
                   {formatMoney(portfolio.total_unrealized_gain_cents, 'USD', {
                     masked: privacyMask,
@@ -413,7 +426,7 @@ export default function MoreScreen() {
                     </Text>
                   </View>
                   <View style={styles.alignEnd}>
-                    <Text style={[styles.bodyBold, { color: colors.text }]}>
+                    <Text style={[styles.amountText, { color: colors.text }]} numberOfLines={1}>
                       {formatMoney(h.market_value_cents, 'USD', { masked: privacyMask })}
                     </Text>
                     <View
@@ -478,7 +491,12 @@ export default function MoreScreen() {
                 <Text style={[styles.micro, { color: colors.textSubtle }]}>
                   30d Cash Proj.
                 </Text>
-                <Text style={[styles.summaryVal, { color: colors.info }]}>
+                <Text
+                  style={[styles.summaryVal, { color: colors.info }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                >
                   {formatMoney(projection.projected_30d_cash_cents, 'USD', {
                     masked: privacyMask,
                   })}
@@ -498,6 +516,9 @@ export default function MoreScreen() {
                           : colors.text,
                     },
                   ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
                 >
                   {lowWaterAccount
                     ? formatMoney(lowWaterAccount.lowest_balance_cents, 'USD', {
@@ -535,12 +556,13 @@ export default function MoreScreen() {
                 </View>
                 <Text
                   style={[
-                    styles.bodyBold,
+                    styles.amountText,
                     {
                       color:
                         ev.type === 'income' ? colors.primaryBright : colors.text,
                     },
                   ]}
+                  numberOfLines={1}
                 >
                   {formatMoney(ev.amount_cents, 'USD', { masked: privacyMask })}
                 </Text>
@@ -577,6 +599,7 @@ export default function MoreScreen() {
           <Switch
             value={themeMode === 'dark'}
             onValueChange={(val) => void setThemeMode(val ? 'dark' : 'light')}
+            ios_backgroundColor={colors.border}
             trackColor={{ false: colors.border, true: colors.primary }}
           />
         </View>
@@ -589,6 +612,7 @@ export default function MoreScreen() {
           <Switch
             value={privacyMask}
             onValueChange={(val) => void setPrivacyMask(val)}
+            ios_backgroundColor={colors.border}
             trackColor={{ false: colors.border, true: colors.primary }}
           />
         </View>
@@ -610,6 +634,7 @@ export default function MoreScreen() {
           <Switch
             value={lockEnabled}
             onValueChange={(val) => void handleToggleLock(val)}
+            ios_backgroundColor={colors.border}
             trackColor={{ false: colors.border, true: colors.primary }}
           />
         </View>
@@ -643,7 +668,7 @@ export default function MoreScreen() {
             >
               <View style={styles.flex1}>
                 <View style={styles.deviceTitleRow}>
-                  <Text style={[styles.bodyMed, { color: colors.text }]} numberOfLines={1}>
+                  <Text style={[styles.bodyMed, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
                     {dev.device_name}
                   </Text>
                   {dev.current ? (
@@ -729,6 +754,7 @@ export default function MoreScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={[styles.backdrop, { backgroundColor: colors.overlay }]}
         >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setCbHolding(null)} />
           <View
             style={[
               styles.modalCard,
@@ -768,6 +794,7 @@ export default function MoreScreen() {
                   placeholder="e.g. 0 or 12500.00"
                   placeholderTextColor={colors.textSubtle}
                   keyboardType="decimal-pad"
+                  keyboardAppearance={colors.mode}
                   value={cbInput}
                   onChangeText={setCbInput}
                 />
@@ -828,20 +855,35 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginBottom: spacing.md,
   },
-  sectionTitle: { ...typography.heading },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  sectionHeaderTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+    minWidth: 0,
+  },
+  sectionTitle: { ...typography.heading, flexShrink: 1 },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  summaryVal: { ...typography.bodyBold, marginTop: 2 },
-  flex1: { flex: 1 },
-  alignEnd: { alignItems: 'flex-end' },
+  summaryVal: { ...typography.bodyBold, ...tabularNums, marginTop: 2 },
+  flex1: { flex: 1, minWidth: 0 },
+  alignEnd: { alignItems: 'flex-end', flexShrink: 0 },
   micro: { ...typography.micro },
   caption: { ...typography.caption },
   captionBold: { ...typography.captionBold },
   bodyMed: { ...typography.bodyMedium },
   bodyBold: { ...typography.bodyBold },
+  amountText: { ...typography.bodyBold, ...tabularNums, flexShrink: 0 },
   holdingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -948,6 +990,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    paddingVertical: 0,
     height: 46,
     ...typography.body,
   },
@@ -967,6 +1010,7 @@ const styles = StyleSheet.create({
   quoteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 5,
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,

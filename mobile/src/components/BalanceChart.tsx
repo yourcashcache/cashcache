@@ -8,7 +8,22 @@ import Svg, {
   Path,
   Stop,
 } from 'react-native-svg';
-import { spacing, ThemeColors, typography } from '@/theme';
+import { spacing, tabularNums, ThemeColors, typography } from '@/theme';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatAxisDate(raw: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const m = parseInt(raw.slice(5, 7), 10) - 1;
+    const d = parseInt(raw.slice(8, 10), 10);
+    return `${MONTHS[m] ?? raw.slice(5, 7)} ${d}`;
+  }
+  if (/^\d{4}-\d{2}$/.test(raw)) {
+    const m = parseInt(raw.slice(5, 7), 10) - 1;
+    return `${MONTHS[m] ?? raw.slice(5, 7)} '${raw.slice(2, 4)}`;
+  }
+  return raw;
+}
 
 export interface ChartPoint {
   date: string;
@@ -56,9 +71,9 @@ export function BalanceChart({
 
   const chart = useMemo(() => {
     if (width <= 0 || points.length === 0) return null;
-    const padX = 6;
-    const padTop = 14;
-    const padBottom = 14;
+    const padX = 10;
+    const padTop = 16;
+    const padBottom = 16;
     const innerW = Math.max(1, width - padX * 2);
     const innerH = Math.max(1, height - padTop - padBottom);
 
@@ -92,8 +107,8 @@ export function BalanceChart({
         : '';
 
     const last = coords[coords.length - 1];
-    const startLabel = points[0]?.date ?? '';
-    const endLabel = points[points.length - 1]?.date ?? '';
+    const startLabel = formatAxisDate(points[0]?.date ?? '');
+    const endLabel = formatAxisDate(points[points.length - 1]?.date ?? '');
     const hasZeroLine = min < 0 && max > 0;
     const zeroY = hasZeroLine ? padTop + (1 - (0 - min) / span) * innerH : null;
 
@@ -228,6 +243,7 @@ const styles = StyleSheet.create({
   },
   axisText: {
     ...typography.micro,
+    ...tabularNums,
   },
   empty: {
     alignItems: 'center',

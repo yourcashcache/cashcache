@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Tag, X } from 'lucide-react-native';
 import { formatMoney, safeHexColor } from '@cashcache/core';
 import type { Category, CategoryGroup, Transaction } from '@cashcache/core';
@@ -34,6 +35,7 @@ export function CategorizeSheet({
 }: CategorizeSheetProps) {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
 
   const activeGroups = useMemo(() => {
     return categoryGroups
@@ -66,13 +68,17 @@ export function CategorizeSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose}>
-        <Pressable
+      <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
           style={[
             styles.sheet,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, spacing.lg),
+            },
           ]}
-          onPress={() => undefined}
         >
           <View style={styles.handleWrap}>
             <View style={[styles.handle, { backgroundColor: colors.border }]} />
@@ -163,8 +169,8 @@ export function CategorizeSheet({
               </View>
             ))}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -179,7 +185,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     borderTopWidth: 1,
-    paddingBottom: spacing.xxl,
   },
   handleWrap: {
     alignItems: 'center',
@@ -226,6 +231,7 @@ const styles = StyleSheet.create({
   },
   scroll: {
     paddingHorizontal: spacing.lg,
+    flexShrink: 1,
   },
   scrollContent: {
     paddingBottom: spacing.xl,

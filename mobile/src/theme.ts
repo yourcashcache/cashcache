@@ -36,7 +36,7 @@ export const darkColors: ThemeColors = {
   surface: '#1E293B',
   surfaceAlt: '#0B1120',
   border: '#334155',
-  borderSubtle: '#1E293B',
+  borderSubtle: '#283548',
   text: '#F8FAFC',
   textMuted: '#94A3B8',
   textSubtle: '#64748B',
@@ -116,6 +116,8 @@ export const typography = {
   captionBold: { fontSize: 13, fontWeight: '600' as const },
   micro: { fontSize: 11, fontWeight: '600' as const, letterSpacing: 0.4 },
 } as const;
+
+export const tabularNums = { fontVariant: ['tabular-nums' as const] };
 
 export function getThemeColors(mode: ThemeMode): ThemeColors {
   return mode === 'light' ? lightColors : darkColors;

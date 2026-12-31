@@ -12,6 +12,7 @@
     formatAxisDate
   } from '../lib/charts';
   import { formatMoney, todayISO } from '../lib/format';
+  import { formatPrice, formatShares } from '../lib/investments';
   import type {
     Account,
     DividendForecast,
@@ -23,12 +24,81 @@
   let {
     dividendsByHolding,
     dividendForecast,
-    accounts
+    accounts,
+    onSelectHolding
   }: {
     dividendsByHolding: HoldingIncomeSummary[];
     dividendForecast?: DividendForecast;
     accounts: Account[];
+    onSelectHolding?: (opts: { securityId?: string; ticker?: string; accountId?: string }) => void;
   } = $props();
+
+  function subtypeBadgeClass(sub: string): string {
+    switch (sub.toLowerCase()) {
+      case 'buy':
+        return 'bg-emerald-500/15 text-emerald-300';
+      case 'sell':
+        return 'bg-rose-500/15 text-rose-300';
+      case 'dividend':
+      case 'interest':
+        return 'bg-sky-500/15 text-sky-300';
+      case 'fee':
+      case 'tax':
+        return 'bg-amber-500/15 text-amber-300';
+      default:
+        return 'bg-slate-700/60 text-slate-300';
+    }
+  }
+
+  function amountClass(sub: string): string {
+    switch (sub.toLowerCase()) {
+      case 'dividend':
+      case 'interest':
+      case 'sell':
+        return 'text-emerald-400';
+      case 'fee':
+      case 'tax':
+        return 'text-rose-300';
+      default:
+        return 'text-slate-100';
+    }
+  }
+
+  function formatTradeMeta(act: InvestmentTransactionView): string {
+    const parts: string[] = [];
+    if (act.quantity_micros !== 0) {
+      parts.push(`${formatShares(Math.abs(act.quantity_micros))} sh`);
+    }
+    if (act.price_micros > 0) {
+      parts.push(`@ ${formatPrice(act.price_micros)}`);
+    }
+    if (act.fees_cents > 0) {
+      parts.push(`Fee ${formatMoney(act.fees_cents)}`);
+    }
+    return parts.join(' ');
+  }
+
+  function hasDifferentDescription(act: InvestmentTransactionView): boolean {
+    if (!act.security_name) return false;
+    const desc = act.description.trim().toLowerCase();
+    const secName = act.security_name.trim().toLowerCase();
+    return Boolean(desc) && desc !== secName;
+  }
+
+  function canOpenHolding(act: InvestmentTransactionView): boolean {
+    return Boolean(onSelectHolding && (act.security_id || act.ticker));
+  }
+
+  function openActivityHolding(act: InvestmentTransactionView) {
+    if (!onSelectHolding) return;
+    if (act.security_id || act.ticker) {
+      onSelectHolding({
+        securityId: act.security_id || undefined,
+        ticker: act.ticker || undefined,
+        accountId: act.account_id
+      });
+    }
+  }
 
   let range = $state<'1M' | '3M' | '6M' | 'YTD' | '1Y' | 'ALL' | 'CUSTOM'>('1Y');
   let customStart = $state(new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10));
@@ -270,6 +340,10 @@
           <option value="dividend">Dividend</option>
           <option value="interest">Interest</option>
           <option value="fee">Fee</option>
+          <option value="tax">Tax</option>
+          <option value="transfer">Transfer</option>
+          <option value="split">Split</option>
+          <option value="other">Other</option>
         </select>
       </div>
 
@@ -332,13 +406,39 @@
     <div class="divide-y divide-slate-800/70 px-4 pb-2 md:hidden">
       {#each txns as act}
         <div class="flex items-start justify-between gap-3 py-2.5">
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-sm text-slate-100" title={act.description}>{act.description}</div>
-            <div class="mt-0.5 text-xs text-slate-500">
-              {act.date} · <span class="uppercase text-sky-300">{act.subtype}</span> · {act.account_name}
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase {subtypeBadgeClass(act.subtype)}">
+                {act.subtype}
+              </span>
+              {#if act.ticker}
+                <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  {act.ticker}
+                </span>
+              {/if}
+              {#if canOpenHolding(act)}
+                <button
+                  type="button"
+                  onclick={() => openActivityHolding(act)}
+                  class="min-w-0 truncate text-left text-sm font-medium text-slate-100 hover:text-emerald-300"
+                  title={act.security_name || act.description}
+                >
+                  {act.security_name || act.description}
+                </button>
+              {:else}
+                <span class="min-w-0 truncate text-sm font-medium text-slate-100" title={act.security_name || act.description}>
+                  {act.security_name || act.description}
+                </span>
+              {/if}
+            </div>
+            {#if formatTradeMeta(act)}
+              <div class="text-xs font-medium text-slate-300 tabular-nums">{formatTradeMeta(act)}</div>
+            {/if}
+            <div class="truncate text-xs text-slate-500">
+              {act.date} · {act.account_name}{#if hasDifferentDescription(act)} · {act.description}{/if}
             </div>
           </div>
-          <div class="shrink-0 text-sm font-medium whitespace-nowrap text-emerald-400 tabular-nums">
+          <div class="shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums {amountClass(act.subtype)}">
             {formatMoney(act.amount_cents)}
           </div>
         </div>
@@ -346,28 +446,75 @@
     </div>
 
     <div class="hidden overflow-x-auto md:block">
-      <table class="w-full min-w-[720px] text-left text-sm">
+      <table class="w-full min-w-[820px] text-left text-sm">
         <thead class="border-y border-slate-800 text-xs text-slate-400">
           <tr>
-            <th class="py-2.5 pr-4 pl-5 font-medium whitespace-nowrap">Date</th>
-            <th class="px-4 py-2.5 font-medium whitespace-nowrap">Type</th>
-            <th class="px-4 py-2.5 font-medium whitespace-nowrap">Description</th>
-            <th class="px-4 py-2.5 font-medium whitespace-nowrap">Account</th>
-            <th class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap">Amount</th>
+            <th class="py-2.5 pr-3 pl-5 font-medium whitespace-nowrap">Date</th>
+            <th class="px-3 py-2.5 font-medium whitespace-nowrap">Type</th>
+            <th class="px-3 py-2.5 font-medium whitespace-nowrap">Security &amp; Details</th>
+            <th class="px-3 py-2.5 text-right font-medium whitespace-nowrap">Shares / Price</th>
+            <th class="px-3 py-2.5 font-medium whitespace-nowrap">Account</th>
+            <th class="py-2.5 pr-5 pl-3 text-right font-medium whitespace-nowrap">Amount</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-800/70">
           {#each txns as act}
             <tr class="hover:bg-slate-800/25">
-              <td class="py-2.5 pr-4 pl-5 text-xs whitespace-nowrap text-slate-400">{act.date}</td>
-              <td class="px-4 py-2.5 text-xs uppercase whitespace-nowrap text-sky-300">{act.subtype}</td>
-              <td class="px-4 py-2.5">
-                <div class="max-w-[260px] truncate text-slate-100" title={act.description}>{act.description}</div>
+              <td class="py-2.5 pr-3 pl-5 text-xs whitespace-nowrap text-slate-400 tabular-nums">{act.date}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap">
+                <span class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase {subtypeBadgeClass(act.subtype)}">
+                  {act.subtype}
+                </span>
               </td>
-              <td class="px-4 py-2.5">
-                <div class="max-w-[200px] truncate text-xs text-slate-400" title={act.account_name}>{act.account_name}</div>
+              <td class="px-3 py-2.5">
+                <div class="max-w-[300px] xl:max-w-[360px]">
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    {#if act.ticker}
+                      <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        {act.ticker}
+                      </span>
+                    {/if}
+                    {#if canOpenHolding(act)}
+                      <button
+                        type="button"
+                        onclick={() => openActivityHolding(act)}
+                        class="min-w-0 truncate text-left font-medium text-slate-100 hover:text-emerald-300"
+                        title={act.security_name || act.description}
+                      >
+                        {act.security_name || act.description}
+                      </button>
+                    {:else}
+                      <span class="min-w-0 truncate font-medium text-slate-100" title={act.security_name || act.description}>
+                        {act.security_name || act.description}
+                      </span>
+                    {/if}
+                  </div>
+                  {#if hasDifferentDescription(act)}
+                    <div class="truncate text-xs text-slate-500" title={act.description}>{act.description}</div>
+                  {/if}
+                </div>
               </td>
-              <td class="py-2.5 pr-5 pl-4 text-right font-medium whitespace-nowrap text-emerald-400 tabular-nums">{formatMoney(act.amount_cents)}</td>
+              <td class="px-3 py-2.5 text-right text-xs whitespace-nowrap text-slate-300 tabular-nums">
+                {#if act.quantity_micros !== 0 || act.price_micros > 0 || act.fees_cents > 0}
+                  {#if act.quantity_micros !== 0}
+                    <div>{formatShares(Math.abs(act.quantity_micros))} sh</div>
+                  {/if}
+                  {#if act.price_micros > 0}
+                    <div class="text-[11px] text-slate-400">@ {formatPrice(act.price_micros)}</div>
+                  {/if}
+                  {#if act.fees_cents > 0}
+                    <div class="text-[11px] text-amber-300/90">Fee {formatMoney(act.fees_cents)}</div>
+                  {/if}
+                {:else}
+                  <span class="text-slate-600">—</span>
+                {/if}
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="max-w-[180px] truncate text-xs text-slate-400" title={act.account_name}>{act.account_name}</div>
+              </td>
+              <td class="py-2.5 pr-5 pl-3 text-right font-semibold whitespace-nowrap tabular-nums {amountClass(act.subtype)}">
+                {formatMoney(act.amount_cents)}
+              </td>
             </tr>
           {/each}
         </tbody>

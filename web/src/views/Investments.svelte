@@ -1130,6 +1130,7 @@
         dividendsByHolding={data.analytics?.dividends_by_holding ?? []}
         dividendForecast={data.analytics?.dividend_forecast}
         {accounts}
+        onSelectHolding={(opts) => (selectedHolding = opts)}
       />
     {/if}
   {/if}

@@ -1,6 +1,6 @@
 # CashCache Mobile
 
-Native iOS & Android app for **CashCache**, built with React Native, Expo SDK 52, Expo Router, and TypeScript (zero WebViews).
+Native iOS & Android app for **CashCache**, built with React Native, Expo SDK 58, Expo Router, and TypeScript (zero WebViews).
 
 Shares API client logic, formatters, investment helpers, and TypeScript models with the web app via `@cashcache/core`.
 
@@ -31,7 +31,9 @@ npx tsc --noEmit -p mobile/tsconfig.json
 npm start --workspace=cashcache-mobile
 ```
 
-Then press `i` for iOS Simulator, `a` for Android Emulator, or scan the QR code with an Expo development build.
+Then press `i` for iOS Simulator, `a` for Android Emulator, or scan the QR code with **Expo Go (SDK 58)** or an Expo development build.
+
+> **macOS note:** If this repository lives on a mounted network/external share (e.g. `/Volumes/...`), clone a local copy onto your Mac's SSD before running `npm install` and Expo so macOS gets native binaries and fast Metro file watching.
 
 > **Note**: When connecting to a local HTTP backend (e.g., `http://192.168.1.50:8080` or `http://localhost:8080`), plain HTTP is allowed on local/private hosts. Non-local hosts require `https://`.
 

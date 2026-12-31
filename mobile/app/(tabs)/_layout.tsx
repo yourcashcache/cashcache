@@ -45,35 +45,35 @@ export default function TabsLayout() {
         options={{
           title: 'Home',
           headerShown: false,
-          tabBarIcon: ({ color, size }) => <Home size={size - 1} color={color} />,
+          tabBarIcon: ({ color, size }) => <Home size={size - 1} color={typeof color === 'string' ? color : undefined} />,
         }}
       />
       <Tabs.Screen
         name="transactions"
         options={{
           title: 'Transactions',
-          tabBarIcon: ({ color, size }) => <ArrowLeftRight size={size - 1} color={color} />,
+          tabBarIcon: ({ color, size }) => <ArrowLeftRight size={size - 1} color={typeof color === 'string' ? color : undefined} />,
         }}
       />
       <Tabs.Screen
         name="budgets"
         options={{
           title: 'Budgets',
-          tabBarIcon: ({ color, size }) => <PieChart size={size - 1} color={color} />,
+          tabBarIcon: ({ color, size }) => <PieChart size={size - 1} color={typeof color === 'string' ? color : undefined} />,
         }}
       />
       <Tabs.Screen
         name="networth"
         options={{
           title: 'Net Worth',
-          tabBarIcon: ({ color, size }) => <TrendingUp size={size - 1} color={color} />,
+          tabBarIcon: ({ color, size }) => <TrendingUp size={size - 1} color={typeof color === 'string' ? color : undefined} />,
         }}
       />
       <Tabs.Screen
         name="more"
         options={{
           title: 'More',
-          tabBarIcon: ({ color, size }) => <MoreHorizontal size={size - 1} color={color} />,
+          tabBarIcon: ({ color, size }) => <MoreHorizontal size={size - 1} color={typeof color === 'string' ? color : undefined} />,
         }}
       />
     </Tabs>

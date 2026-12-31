@@ -315,7 +315,7 @@ export default function TransactionsScreen() {
               <Text style={[styles.countLabel, { color: colors.textSubtle }]}>
                 Showing {items.length} of {total}
               </Text>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <View style={styles.emptyWrap}>

@@ -112,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const lockEnabledRef = useRef(false);
   const tokenRef = useRef<string | null>(null);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<AppStateStatus>((AppState.currentState as AppStateStatus) || 'active');
   const backgroundedAtRef = useRef<number | null>(null);
 
   useEffect(() => {

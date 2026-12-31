@@ -98,7 +98,11 @@ export function LockScreen({ colors, username, onUnlock, onSignOut }: LockScreen
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     zIndex: 9998,
     alignItems: 'center',
     justifyContent: 'center',

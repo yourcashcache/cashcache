@@ -16,15 +16,19 @@ import {
   ArrowLeftRight,
   BarChart3,
   CalendarClock,
+  CreditCard,
   Eye,
   EyeOff,
   Home,
+  Link2,
   Lock,
   LogOut,
   Moon,
   PieChart,
   Settings,
+  Sparkles,
   Sun,
+  Target,
   TrendingUp,
   X,
 } from 'lucide-react-native';
@@ -34,11 +38,16 @@ import { radius, spacing, typography } from '@/theme';
 
 export type NavRouteKey =
   | 'index'
-  | 'transactions'
-  | 'budgets'
-  | 'recurring'
   | 'networth'
+  | 'reports'
+  | 'budgets'
+  | 'transactions'
+  | 'recurring'
+  | 'accounts'
   | 'investments'
+  | 'goals'
+  | 'connections'
+  | 'rules'
   | 'settings';
 
 interface NavItem {
@@ -49,24 +58,36 @@ interface NavItem {
 
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
-    label: 'EVERYDAY',
+    label: 'OVERVIEW',
     items: [
-      { key: 'index', label: 'Overview', Icon: Home },
-      { key: 'transactions', label: 'Transactions', Icon: ArrowLeftRight },
+      { key: 'index', label: 'Dashboard', Icon: Home },
+      { key: 'networth', label: 'Net Worth', Icon: TrendingUp },
+      { key: 'reports', label: 'Reports', Icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'DAY-TO-DAY',
+    items: [
       { key: 'budgets', label: 'Budgets', Icon: PieChart },
-      { key: 'recurring', label: 'Recurring & Forecast', Icon: CalendarClock },
+      { key: 'transactions', label: 'Transactions', Icon: ArrowLeftRight },
+      { key: 'recurring', label: 'Recurring', Icon: CalendarClock },
     ],
   },
   {
     label: 'WEALTH',
     items: [
-      { key: 'networth', label: 'Net Worth', Icon: TrendingUp },
-      { key: 'investments', label: 'Investments', Icon: BarChart3 },
+      { key: 'accounts', label: 'Accounts', Icon: CreditCard },
+      { key: 'investments', label: 'Investments', Icon: TrendingUp },
+      { key: 'goals', label: 'Goals & Planning', Icon: Target },
     ],
   },
   {
     label: 'SYSTEM',
-    items: [{ key: 'settings', label: 'Settings & Devices', Icon: Settings }],
+    items: [
+      { key: 'connections', label: 'Connections', Icon: Link2 },
+      { key: 'rules', label: 'Rules & Tags', Icon: Sparkles },
+      { key: 'settings', label: 'Settings', Icon: Settings },
+    ],
   },
 ];
 

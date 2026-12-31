@@ -7,32 +7,47 @@ import { useAuth } from '@/context/AuthContext';
 
 const ROUTE_TITLES: Record<NavRouteKey, string> = {
   index: '',
-  transactions: 'Transactions',
-  budgets: 'Budgets',
-  recurring: 'Recurring',
   networth: 'Net Worth',
+  reports: 'Reports',
+  budgets: 'Budgets',
+  transactions: 'Transactions',
+  recurring: 'Recurring',
+  accounts: 'Accounts',
   investments: 'Investments',
+  goals: 'Goals',
+  connections: 'Connections',
+  rules: 'Rules',
   settings: 'Settings',
 };
 
 const ROUTE_HREFS: Record<NavRouteKey, string> = {
   index: '/(tabs)',
-  transactions: '/(tabs)/transactions',
-  budgets: '/(tabs)/budgets',
-  recurring: '/(tabs)/recurring',
   networth: '/(tabs)/networth',
+  reports: '/(tabs)/reports',
+  budgets: '/(tabs)/budgets',
+  transactions: '/(tabs)/transactions',
+  recurring: '/(tabs)/recurring',
+  accounts: '/(tabs)/accounts',
   investments: '/(tabs)/investments',
+  goals: '/(tabs)/goals',
+  connections: '/(tabs)/connections',
+  rules: '/(tabs)/rules',
   settings: '/(tabs)/settings',
 };
 
 function resolveActiveKey(segments: readonly string[]): NavRouteKey {
   const seg = segments[1];
   if (
-    seg === 'transactions' ||
-    seg === 'budgets' ||
-    seg === 'recurring' ||
     seg === 'networth' ||
+    seg === 'reports' ||
+    seg === 'budgets' ||
+    seg === 'transactions' ||
+    seg === 'recurring' ||
+    seg === 'accounts' ||
     seg === 'investments' ||
+    seg === 'goals' ||
+    seg === 'connections' ||
+    seg === 'rules' ||
     seg === 'settings'
   ) {
     return seg;

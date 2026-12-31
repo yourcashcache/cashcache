@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, X } from 'lucide-react-native';
+import { History, Plus, X } from 'lucide-react-native';
 import {
   dollarsToCents,
   formatAccountType,
@@ -26,7 +27,7 @@ import { useAuth } from '@/context/AuthContext';
 import { BalanceChart } from '@/components/BalanceChart';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
-const RANGES = ['3M', '6M', '1Y', 'ALL'] as const;
+const RANGES = ['1M', '3M', '6M', 'YTD', '1Y', 'ALL'] as const;
 type RangeKey = (typeof RANGES)[number];
 
 export default function NetWorthScreen() {
@@ -36,6 +37,7 @@ export default function NetWorthScreen() {
   const [data, setData] = useState<NetWorthHistory | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [snapshotAccount, setSnapshotAccount] = useState<Account | null>(null);
@@ -69,6 +71,27 @@ export default function NetWorthScreen() {
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  const handleBackfill = async () => {
+    setBackfilling(true);
+    try {
+      const res = await api.backfillNetWorth();
+      await load(true);
+      Alert.alert(
+        'Backfill Complete',
+        res.inserted > 0
+          ? `Inserted ${res.inserted} historical snapshot${res.inserted === 1 ? '' : 's'}.`
+          : 'Historical net worth snapshots are already up to date.'
+      );
+    } catch (e) {
+      Alert.alert(
+        'Backfill Failed',
+        e instanceof Error ? e.message : 'Unable to backfill net worth history.'
+      );
+    } finally {
+      setBackfilling(false);
+    }
+  };
 
   const groupedAccounts = useMemo(() => {
     const groups = new Map<string, Account[]>();
@@ -135,6 +158,7 @@ export default function NetWorthScreen() {
         styles.scrollContent,
         { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.lg },
       ]}
+      keyboardDismissMode="on-drag"
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -159,7 +183,28 @@ export default function NetWorthScreen() {
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <Text style={[styles.label, { color: colors.textMuted }]}>Current Net Worth</Text>
+            <View style={styles.heroHeader}>
+              <Text style={[styles.label, { color: colors.textMuted }]} numberOfLines={1}>
+                Current Net Worth
+              </Text>
+              <Pressable
+                onPress={() => void handleBackfill()}
+                disabled={backfilling}
+                style={({ pressed }) => [
+                  styles.backfillBtn,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    borderColor: colors.border,
+                    opacity: backfilling || pressed ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <History size={12} color={colors.primaryBright} />
+                <Text style={[styles.backfillText, { color: colors.text }]}>
+                  {backfilling ? 'Working…' : 'Backfill'}
+                </Text>
+              </Pressable>
+            </View>
             <Text
               style={[styles.heroValue, { color: colors.text }]}
               numberOfLines={1}
@@ -174,6 +219,8 @@ export default function NetWorthScreen() {
                 { color: changePositive ? colors.primaryBright : colors.danger },
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.68}
             >
               {changePositive ? '+' : ''}
               {formatMoney(data.change_cents, 'USD', { masked: privacyMask })} (
@@ -200,6 +247,7 @@ export default function NetWorthScreen() {
                         styles.rangeText,
                         { color: active ? '#FFFFFF' : colors.textMuted },
                       ]}
+                      numberOfLines={1}
                     >
                       {r}
                     </Text>
@@ -278,7 +326,9 @@ export default function NetWorthScreen() {
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
-              <Text style={[styles.groupTitle, { color: colors.text }]}>{group.label}</Text>
+              <Text style={[styles.groupTitle, { color: colors.text }]} numberOfLines={1}>
+                {group.label}
+              </Text>
               {group.accounts.map((acc, idx) => (
                 <Pressable
                   key={acc.id}
@@ -295,7 +345,7 @@ export default function NetWorthScreen() {
                     <Text style={[styles.accName, { color: colors.text }]} numberOfLines={1}>
                       {acc.custom_name || acc.name}
                     </Text>
-                    <Text style={[styles.caption, { color: colors.textSubtle }]}>
+                    <Text style={[styles.caption, { color: colors.textSubtle }]} numberOfLines={1}>
                       {acc.institution_name || acc.subtype}
                       {acc.mask ? ` · ••${acc.mask}` : ''}
                     </Text>
@@ -338,10 +388,10 @@ export default function NetWorthScreen() {
             ]}
           >
             <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]} numberOfLines={1}>
                 Update Balance Snapshot
               </Text>
-              <Pressable onPress={() => setSnapshotAccount(null)}>
+              <Pressable onPress={() => setSnapshotAccount(null)} hitSlop={8}>
                 <X size={20} color={colors.textMuted} />
               </Pressable>
             </View>
@@ -352,6 +402,7 @@ export default function NetWorthScreen() {
                     styles.caption,
                     { color: colors.textMuted, marginBottom: spacing.md },
                   ]}
+                  numberOfLines={1}
                 >
                   {snapshotAccount.custom_name || snapshotAccount.name}
                 </Text>
@@ -448,10 +499,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: spacing.lg,
   },
+  heroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
   label: {
     ...typography.captionBold,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
+    flex: 1,
+    minWidth: 0,
+  },
+  backfillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  backfillText: {
+    ...typography.captionBold,
+    fontSize: 12,
   },
   heroValue: {
     ...typography.hero,
@@ -466,17 +539,17 @@ const styles = StyleSheet.create({
   },
   rangeRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: spacing.xs,
     marginBottom: spacing.md,
   },
   rangeBtn: {
     flex: 1,
-    paddingVertical: 7,
-    borderRadius: radius.md,
+    paddingVertical: 6,
+    borderRadius: radius.sm + 2,
     borderWidth: 1,
     alignItems: 'center',
   },
-  rangeText: { ...typography.captionBold },
+  rangeText: { ...typography.captionBold, fontSize: 12 },
   breakdownRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -524,9 +597,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
     marginBottom: spacing.xs,
   },
-  modalTitle: { ...typography.heading },
+  modalTitle: { ...typography.heading, flex: 1, minWidth: 0 },
   input: {
     borderWidth: 1,
     borderRadius: radius.md,

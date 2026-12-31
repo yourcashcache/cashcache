@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -11,17 +12,18 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, Search, Tag, X } from 'lucide-react-native';
-import { formatDateHeading, formatMoney, safeHexColor } from '@cashcache/core';
-import type { Account, CategoryGroup, Transaction } from '@cashcache/core';
+import { Plus, Search, Sparkles, Tag as TagIcon, X } from 'lucide-react-native';
+import { formatDateHeading, formatMoney, safeHexColor, todayISO } from '@cashcache/core';
+import type { Account, CategoryGroup, Tag, Transaction } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
-import { CategorizeSheet } from '@/components/CategorizeSheet';
+import { TransactionEditSheet } from '@/components/TransactionEditSheet';
 import { QuickAddSheet } from '@/components/QuickAddSheet';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const PAGE_SIZE = 30;
 
 type FilterChip = 'all' | 'uncategorized' | 'expense' | 'income' | 'transfer' | 'pending';
+type DateRangeKey = 'all' | '30D' | '90D' | 'YTD';
 
 const CHIPS: { id: FilterChip; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -32,6 +34,25 @@ const CHIPS: { id: FilterChip; label: string }[] = [
   { id: 'pending', label: 'Pending' },
 ];
 
+const DATE_RANGES: { id: DateRangeKey; label: string }[] = [
+  { id: 'all', label: 'All Dates' },
+  { id: '30D', label: '30D' },
+  { id: '90D', label: '90D' },
+  { id: 'YTD', label: 'YTD' },
+];
+
+function computeDateBounds(range: DateRangeKey): { start_date?: string; end_date?: string } {
+  if (range === 'all') return {};
+  const today = todayISO();
+  if (range === 'YTD') {
+    return { start_date: `${today.slice(0, 4)}-01-01`, end_date: today };
+  }
+  const days = range === '30D' ? 30 : 90;
+  const dt = new Date(`${today}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - days);
+  return { start_date: dt.toISOString().slice(0, 10), end_date: today };
+}
+
 export default function TransactionsScreen() {
   const { api, colors, privacyMask } = useAuth();
   const insets = useSafeAreaInsets();
@@ -39,15 +60,19 @@ export default function TransactionsScreen() {
   const [total, setTotal] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeChip, setActiveChip] = useState<FilterChip>('all');
+  const [dateRange, setDateRange] = useState<DateRangeKey>('all');
+  const [accountFilter, setAccountFilter] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [categorizeTxn, setCategorizeTxn] = useState<Transaction | null>(null);
+  const [editTxn, setEditTxn] = useState<Transaction | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const fetchSeqRef = useRef(0);
@@ -60,16 +85,18 @@ export default function TransactionsScreen() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Load metadata (accounts + categories) once
+  // Load metadata (accounts + categories + tags) once
   useEffect(() => {
     let active = true;
     Promise.all([
       api.listAccounts().catch(() => ({ accounts: [] })),
       api.listCategories().catch(() => ({ groups: [] })),
-    ]).then(([accRes, catRes]) => {
+      api.listTags().catch(() => ({ tags: [] })),
+    ]).then(([accRes, catRes, tagRes]) => {
       if (!active) return;
       setAccounts(accRes.accounts);
       setCategoryGroups(catRes.groups);
+      setTags(tagRes.tags);
     });
     return () => {
       active = false;
@@ -86,9 +113,13 @@ export default function TransactionsScreen() {
       if (activeChip === 'uncategorized') params.category_id = 'uncategorized';
       else if (activeChip === 'pending') params.status = 'pending';
       else if (activeChip !== 'all') params.type = activeChip;
+      if (accountFilter) params.account_id = accountFilter;
+      const bounds = computeDateBounds(dateRange);
+      if (bounds.start_date) params.start_date = bounds.start_date;
+      if (bounds.end_date) params.end_date = bounds.end_date;
       return params;
     },
-    [debouncedSearch, activeChip]
+    [debouncedSearch, activeChip, accountFilter, dateRange]
   );
 
   const loadPage = useCallback(
@@ -137,7 +168,7 @@ export default function TransactionsScreen() {
   useEffect(() => {
     void loadPage({ reset: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, debouncedSearch, activeChip]);
+  }, [api, debouncedSearch, activeChip, accountFilter, dateRange]);
 
   const handleLoadMore = () => {
     if (loading || loadingMore || refreshing) return;
@@ -145,12 +176,23 @@ export default function TransactionsScreen() {
     void loadPage({ reset: false });
   };
 
-  const handleCategorize = async (txnId: string, categoryId: string | null) => {
-    const updated = await api.updateTransaction(txnId, {
-      category_id: categoryId ?? '',
-      clear_category: categoryId === null,
-    });
-    setItems((prev) => prev.map((t) => (t.id === txnId ? { ...t, ...updated } : t)));
+  const handleAutoCategorize = async () => {
+    setAutoBusy(true);
+    try {
+      const res = await api.autoCategorizeTransactions();
+      await loadPage({ reset: true, isRefresh: true });
+      Alert.alert(
+        'Auto-Categorize Complete',
+        `Scanned ${res.scanned} transaction${res.scanned === 1 ? '' : 's'} and categorized ${res.categorized} (rules: ${res.by_rules}, history: ${res.by_history}, smart: ${res.by_heuristic}).`
+      );
+    } catch (e) {
+      Alert.alert(
+        'Auto-Categorize Failed',
+        e instanceof Error ? e.message : 'Unable to auto-categorize transactions.'
+      );
+    } finally {
+      setAutoBusy(false);
+    }
   };
 
   const handleCreate = async (payload: {
@@ -171,7 +213,7 @@ export default function TransactionsScreen() {
     const catColor = safeHexColor(item.category_color, colors.textSubtle);
     return (
       <Pressable
-        onPress={() => setCategorizeTxn(item)}
+        onPress={() => setEditTxn(item)}
         style={[
           styles.row,
           { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle },
@@ -192,7 +234,7 @@ export default function TransactionsScreen() {
               {item.category_name ? (
                 <View style={[styles.dot, { backgroundColor: catColor }]} />
               ) : (
-                <Tag size={10} color={colors.warning} />
+                <TagIcon size={10} color={colors.warning} />
               )}
               <Text
                 style={[
@@ -204,11 +246,39 @@ export default function TransactionsScreen() {
                 {item.category_name || 'Uncategorized'}
               </Text>
             </View>
+            {item.splits && item.splits.length > 0 ? (
+              <View style={[styles.catBadge, { backgroundColor: colors.accentMuted }]}>
+                <Text style={[styles.badgeText, { color: colors.accent }]}>
+                  Split ({item.splits.length})
+                </Text>
+              </View>
+            ) : null}
             {item.status === 'pending' ? (
               <View style={[styles.catBadge, { backgroundColor: colors.infoMuted }]}>
                 <Text style={[styles.badgeText, { color: colors.info }]}>Pending</Text>
               </View>
             ) : null}
+            {item.tags && item.tags.length > 0
+              ? item.tags.slice(0, 2).map((tg) => (
+                  <View
+                    key={tg.id}
+                    style={[styles.catBadge, { backgroundColor: colors.surfaceAlt }]}
+                  >
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: safeHexColor(tg.color, colors.accent) },
+                      ]}
+                    />
+                    <Text
+                      style={[styles.badgeText, { color: colors.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {tg.name}
+                    </Text>
+                  </View>
+                ))
+              : null}
           </View>
         </View>
         <Text
@@ -226,38 +296,58 @@ export default function TransactionsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Search + Chips Header */}
+      {/* Search + Auto + Chips Header */}
       <View
         style={[
           styles.controlsWrap,
           { backgroundColor: colors.bg, borderBottomColor: colors.border },
         ]}
       >
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Search size={16} color={colors.textSubtle} />
-          <TextInput
-            style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Search merchants, notes..."
-            placeholderTextColor={colors.textSubtle}
-            value={searchInput}
-            onChangeText={setSearchInput}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            keyboardAppearance={colors.mode}
-          />
-          {searchInput ? (
-            <Pressable onPress={() => setSearchInput('')}>
-              <X size={16} color={colors.textSubtle} />
-            </Pressable>
-          ) : null}
+        <View style={styles.searchRow}>
+          <View
+            style={[
+              styles.searchBox,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Search size={16} color={colors.textSubtle} />
+            <TextInput
+              style={[styles.searchInput, { color: colors.text }]}
+              placeholder="Search merchants, notes..."
+              placeholderTextColor={colors.textSubtle}
+              value={searchInput}
+              onChangeText={setSearchInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              keyboardAppearance={colors.mode}
+            />
+            {searchInput ? (
+              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
+                <X size={16} color={colors.textSubtle} />
+              </Pressable>
+            ) : null}
+          </View>
+          <Pressable
+            onPress={() => void handleAutoCategorize()}
+            disabled={autoBusy}
+            style={({ pressed }) => [
+              styles.autoBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                opacity: autoBusy || pressed ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Sparkles size={14} color={colors.primaryBright} />
+            <Text style={[styles.autoBtnText, { color: colors.text }]}>
+              {autoBusy ? '…' : 'Auto'}
+            </Text>
+          </Pressable>
         </View>
 
+        {/* Type / status filter chips */}
         <ScrollView
           horizontal
           style={styles.chipsScroll}
@@ -285,6 +375,90 @@ export default function TransactionsScreen() {
                   ]}
                 >
                   {chip.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* Date range + account filter chips */}
+        <ScrollView
+          horizontal
+          style={styles.chipsScroll}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {DATE_RANGES.map((dr) => {
+            const active = dateRange === dr.id;
+            return (
+              <Pressable
+                key={dr.id}
+                onPress={() => setDateRange(dr.id)}
+                style={[
+                  styles.subChip,
+                  {
+                    backgroundColor: active ? colors.infoMuted : colors.inputBg,
+                    borderColor: active ? colors.info : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.subChipText,
+                    { color: active ? colors.info : colors.textMuted },
+                  ]}
+                >
+                  {dr.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+          {accounts.length > 0 ? (
+            <View style={[styles.chipDivider, { backgroundColor: colors.border }]} />
+          ) : null}
+          {accounts.length > 0 ? (
+            <Pressable
+              onPress={() => setAccountFilter('')}
+              style={[
+                styles.subChip,
+                {
+                  backgroundColor: !accountFilter ? colors.accentMuted : colors.inputBg,
+                  borderColor: !accountFilter ? colors.accent : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.subChipText,
+                  { color: !accountFilter ? colors.accent : colors.textMuted },
+                ]}
+              >
+                All Accounts
+              </Text>
+            </Pressable>
+          ) : null}
+          {accounts.map((acc) => {
+            const active = accountFilter === acc.id;
+            return (
+              <Pressable
+                key={acc.id}
+                onPress={() => setAccountFilter(active ? '' : acc.id)}
+                style={[
+                  styles.subChip,
+                  {
+                    backgroundColor: active ? colors.accentMuted : colors.inputBg,
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.subChipText,
+                    { color: active ? colors.accent : colors.textMuted },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {acc.custom_name || acc.name}
                 </Text>
               </Pressable>
             );
@@ -361,14 +535,13 @@ export default function TransactionsScreen() {
         <Plus size={26} color="#FFFFFF" />
       </Pressable>
 
-      <CategorizeSheet
-        visible={categorizeTxn !== null}
-        transaction={categorizeTxn}
+      <TransactionEditSheet
+        visible={editTxn !== null}
+        transaction={editTxn}
         categoryGroups={categoryGroups}
-        colors={colors}
-        masked={privacyMask}
-        onClose={() => setCategorizeTxn(null)}
-        onSelectCategory={handleCategorize}
+        tags={tags}
+        onClose={() => setEditTxn(null)}
+        onSaved={() => void loadPage({ reset: true, isRefresh: true })}
       />
 
       <QuickAddSheet
@@ -392,7 +565,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     gap: spacing.sm,
   },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   searchBox: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
@@ -406,10 +586,25 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     ...typography.body,
   },
+  autoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 5,
+    height: 42,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  autoBtnText: {
+    ...typography.captionBold,
+    fontSize: 12,
+  },
   chipsScroll: {
     flexGrow: 0,
   },
   chipsRow: {
+    alignItems: 'center',
     gap: spacing.sm,
     paddingVertical: 2,
   },
@@ -421,6 +616,21 @@ const styles = StyleSheet.create({
   },
   chipText: {
     ...typography.captionBold,
+  },
+  subChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    maxWidth: 160,
+  },
+  subChipText: {
+    ...typography.micro,
+  },
+  chipDivider: {
+    width: 1,
+    height: 18,
+    marginHorizontal: 2,
   },
   errorBanner: {
     margin: spacing.md,
@@ -461,6 +671,7 @@ const styles = StyleSheet.create({
   },
   badgeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.xs,
     marginTop: 5,
@@ -481,6 +692,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     ...typography.micro,
+    flexShrink: 1,
   },
   caption: {
     ...typography.caption,

@@ -9,14 +9,19 @@ Shares API client logic, formatters, investment helpers, and TypeScript models w
 - **Server Setup & Device Auth**: Connects to any self-hosted CashCache instance (`https://cashcache.example.com` or local LAN/localhost in dev), verifies `GET /api/v1/meta`, and authenticates using Bearer device tokens (`POST /api/v1/auth/device/login`) stored in hardware-backed `expo-secure-store`.
 - **Security & Privacy**: Optional Face ID / Touch ID / Android Biometric unlock (`expo-local-authentication`), automatic privacy shield overlay when backgrounded, and global privacy mask (`••••`).
 - **Top Header & Slide-Over Hamburger Drawer**: Matches the mobile web app with CashCache's nested-C logo, screen title, quick privacy-mask toggle, avatar shortcut, and a grouped slide-over drawer containing Theme, Privacy Mask, Lock Now, and Sign Out.
-- **7 Native Screens**:
-  - **Overview**: Net worth hero card, monthly cash flow & budget summary, missing-info items, recent transactions with tap-to-categorize sheet.
-  - **Transactions**: Infinite-scroll `FlatList`, search bar, type/status filter chips, quick-add FAB, tap-to-categorize sheet.
-  - **Budgets**: Month selector, category groups with progress bars and rollover indicators, tap-to-edit monthly target modal.
-  - **Recurring & Forecast**: 30-day cash projection, 90-day low-water mark by account, and upcoming bills & income events.
-  - **Net Worth**: Interactive `react-native-svg` area/line trend chart (`3M`, `6M`, `1Y`, `ALL`), grouped accounts list, manual balance snapshot modal.
-  - **Investments**: Portfolio totals with one-tap quote refresh, benchmark comparison (`^GSPC`, `VTI`, `QQQ`, `VT`, `BND`), and holdings list with `$0`-capable cost basis override modal.
-  - **Settings & Devices**: Appearance, privacy mask, Face ID / biometric lock, connected mobile devices with revoke, and account/server actions.
+- **Full 12-View Native Parity** (zero WebViews):
+  - **Dashboard (`Overview`)**: Net worth hero card, monthly cash flow & budget summary, unhealthy connection banner, alerts, tappable missing-info links, upcoming recurring preview, and recent transactions with full edit/tags/splits sheet.
+  - **Net Worth**: Interactive `react-native-svg` area/line trend chart (`1M`, `3M`, `6M`, `YTD`, `1Y`, `ALL`), historical backfill button, grouped accounts list, and manual balance snapshot modal.
+  - **Reports**: Cash flow summary & grouped Income vs. Spending bar chart, Financial Health (runway, debt-to-asset, housing ratio, FIRE progress), period-over-period comparison & category movers, spending by category, top merchants, fixed vs. discretionary mix & subscriptions, budget forecast, outliers, and tag rollup.
+  - **Budgets**: Month selector, Auto-Fill from historical averages, `+ Cat` / category group creation, uncategorized spend warning, rollover badges & full rollover configuration/override modal.
+  - **Transactions**: Infinite-scroll `FlatList`, search, date range / account / type / status filters, Auto-Categorize button, quick-add FAB, and full edit sheet (display name, category, tags, splits, exclude from budget, delete).
+  - **Recurring**: 3 sub-tabs (**Forecast** with 90-day projected balance curve + Post/Skip actions, **Rules** CRUD with auto-post toggle, **Detect** recurring suggestions with one-tap creation).
+  - **Accounts**: Grouped accounts with net assets/liabilities totals, Add/Edit/Delete Account, balance snapshots, RentCast property valuation refresh, and native **Mortgage Refi Evaluator** (FRED 30Y/15Y/10Y rates, breakeven, payoff vs. invest).
+  - **Investments**: 4 sub-tabs (**Overview** with dual-line benchmark comparison `^GSPC`/`VTI`/`QQQ`/`VT`/`BND`, allocation bars & tax-aware rebalancing targets; **Analytics** with tax profile, concentration, cash-sweep after-tax comparisons, TLH & wash-sale checks, charitable lots, YTD tax & fee drag overrides; **Holdings** with ticker auto-lookup, `$0`-capable basis overrides & full Holding Detail modal; **Activity** with 12M dividend forecast bar chart, yields/YoC, time/type/account-filtered activity with ticker/shares/price/fees & Log Activity modal).
+  - **Goals & Planning**: Savings goals CRUD plus the full **Retirement Planner** (Monte Carlo P10/P50/P90 trajectory with Linear/Log & Real/Nominal toggles, sensitivities, tax-advantage contribution waterfall, asset location, RMD strategy, early-retirement bridge, children summary, and full profile editor).
+  - **Connections**: Plaid & SimpleFIN connection management, Add SimpleFIN token modal, auto-sync toggle, Sync/Full History triggers, sync run history modal, purge data, and delete options.
+  - **Rules & Tags**: Automated categorization rules CRUD with multi-condition builder, dry-run preview modal, apply all, and color-coded tag management.
+  - **Settings**: Preferences & privacy, Tax Profile editor, full Notification Preferences, Security (change password, 2FA TOTP setup/enable/disable, revoke other browser sessions), Connected Mobile Devices with revoke, Owner Admin (SQLite backups & household users), and account/server actions.
 
 ## Local Development
 

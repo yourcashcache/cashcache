@@ -9,11 +9,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import {
   AlertCircle,
+  AlertTriangle,
+  CalendarClock,
   ChevronRight,
-  Tag,
+  Link2Off,
+  Tag as TagIcon,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react-native';
@@ -22,14 +25,33 @@ import type {
   CategoryGroup,
   DashboardSummary,
   MonthlyBudgetSummary,
+  Tag,
   Transaction,
 } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
-import { CategorizeSheet } from '@/components/CategorizeSheet';
+import { TransactionEditSheet } from '@/components/TransactionEditSheet';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 function currentMonthKey(): string {
   return new Date().toISOString().slice(0, 7);
+}
+
+function missingInfoHref(actionKind: string): string {
+  switch (actionKind) {
+    case 'tax_profile':
+      return '/(tabs)/settings';
+    case 'investments_holdings':
+    case 'investments_targets':
+    case 'investments_fees':
+      return '/(tabs)/investments';
+    case 'goals_retirement':
+      return '/(tabs)/goals';
+    case 'accounts':
+      return '/(tabs)/accounts';
+    case 'settings':
+    default:
+      return '/(tabs)/settings';
+  }
 }
 
 export default function HomeScreen() {
@@ -40,6 +62,7 @@ export default function HomeScreen() {
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [budget, setBudget] = useState<MonthlyBudgetSummary | null>(null);
   const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,14 +78,16 @@ export default function HomeScreen() {
       }
       setError(null);
       try {
-        const [dashRes, budgetRes, catRes] = await Promise.all([
+        const [dashRes, budgetRes, catRes, tagRes] = await Promise.all([
           api.dashboard(),
           api.getBudgets(currentMonthKey()).catch(() => null),
           api.listCategories().catch(() => ({ groups: [] })),
+          api.listTags().catch(() => ({ tags: [] })),
         ]);
         setDashboard(dashRes);
         setBudget(budgetRes);
         setCategoryGroups(catRes.groups);
+        setTags(tagRes.tags);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Unable to load dashboard.');
       } finally {
@@ -77,14 +102,6 @@ export default function HomeScreen() {
     void loadData(false);
   }, [loadData]);
 
-  const handleCategorize = async (txnId: string, categoryId: string | null) => {
-    await api.updateTransaction(txnId, {
-      category_id: categoryId ?? '',
-      clear_category: categoryId === null,
-    });
-    await loadData(true);
-  };
-
   const budgetProgress =
     budget && budget.total_budgeted_cents > 0
       ? Math.min(100, Math.round((budget.total_spent_cents / budget.total_budgeted_cents) * 100))
@@ -97,6 +114,7 @@ export default function HomeScreen() {
           styles.scrollContent,
           { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.lg },
         ]}
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -128,6 +146,25 @@ export default function HomeScreen() {
           </View>
         ) : dashboard ? (
           <>
+            {/* Unhealthy connections banner */}
+            {dashboard.unhealthy_connections > 0 ? (
+              <Pressable
+                onPress={() => router.replace('/(tabs)/connections' as Href)}
+                style={[
+                  styles.connBanner,
+                  { backgroundColor: colors.dangerMuted, borderColor: colors.danger },
+                ]}
+              >
+                <Link2Off size={16} color={colors.danger} />
+                <Text style={[styles.connBannerText, { color: colors.text }]} numberOfLines={2}>
+                  {dashboard.unhealthy_connections} bank connection
+                  {dashboard.unhealthy_connections === 1 ? ' needs' : 's need'} attention.
+                  Tap to reconnect.
+                </Text>
+                <ChevronRight size={16} color={colors.danger} />
+              </Pressable>
+            ) : null}
+
             {/* Net Worth Hero Card */}
             <Pressable
               onPress={() => router.push('/(tabs)/networth')}
@@ -137,7 +174,7 @@ export default function HomeScreen() {
               ]}
             >
               <View style={styles.heroTop}>
-                <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
+                <Text style={[styles.heroLabel, { color: colors.textMuted }]} numberOfLines={1}>
                   Net Worth
                 </Text>
                 <ChevronRight size={18} color={colors.textSubtle} />
@@ -241,7 +278,7 @@ export default function HomeScreen() {
                 ]}
               >
                 <View style={styles.cardHeader}>
-                  <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
                     Budget · {budget.month}
                   </Text>
                   <Text style={[styles.cardAction, { color: colors.primaryBright }]}>
@@ -277,6 +314,77 @@ export default function HomeScreen() {
               </Pressable>
             ) : null}
 
+            {/* Dashboard Alerts (low balance, duplicate, price hike) */}
+            {(dashboard.alerts?.length ?? 0) > 0 ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={styles.titleWithIcon}>
+                    <AlertTriangle size={16} color={colors.warning} />
+                    <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
+                      Alerts
+                    </Text>
+                  </View>
+                </View>
+                {(dashboard.alerts ?? []).map((alert, idx) => {
+                  const isWarn = alert.severity === 'warning';
+                  return (
+                    <Pressable
+                      key={`${alert.kind}-${idx}`}
+                      onPress={() => {
+                        if (alert.kind === 'low_balance') {
+                          router.replace('/(tabs)/recurring' as Href);
+                        } else {
+                          router.replace('/(tabs)/transactions' as Href);
+                        }
+                      }}
+                      style={[
+                        styles.attentionRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: colors.borderSubtle },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.alertBadge,
+                          {
+                            backgroundColor: isWarn
+                              ? colors.warningMuted
+                              : colors.infoMuted,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.alertBadgeText,
+                            { color: isWarn ? colors.warning : colors.info },
+                          ]}
+                        >
+                          {alert.kind === 'low_balance'
+                            ? 'LOW'
+                            : alert.kind === 'price_hike'
+                              ? 'HIKE'
+                              : 'DUP'}
+                        </Text>
+                      </View>
+                      <View style={styles.flex1}>
+                        <Text style={[styles.attentionTitle, { color: colors.text }]} numberOfLines={1}>
+                          {alert.title}
+                        </Text>
+                        <Text style={[styles.caption, { color: colors.textMuted }]} numberOfLines={2}>
+                          {alert.detail}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={colors.textSubtle} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
             {/* Missing Info / Action Items */}
             {(dashboard.missing_info?.length ?? 0) > 0 || dashboard.uncategorized_count > 0 ? (
               <View
@@ -288,13 +396,15 @@ export default function HomeScreen() {
                 <View style={styles.cardHeader}>
                   <View style={styles.titleWithIcon}>
                     <AlertCircle size={16} color={colors.warning} />
-                    <Text style={[styles.cardTitle, { color: colors.text }]}>Needs Attention</Text>
+                    <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
+                      Needs Attention
+                    </Text>
                   </View>
                 </View>
                 {dashboard.uncategorized_count > 0 ? (
                   <Pressable
                     onPress={() => router.push('/(tabs)/transactions')}
-                    style={[styles.attentionRow, { borderColor: colors.borderSubtle }]}
+                    style={[styles.attentionRow, { borderTopWidth: 1, borderTopColor: colors.borderSubtle }]}
                   >
                     <View style={styles.flex1}>
                       <Text style={[styles.attentionTitle, { color: colors.text }]}>
@@ -308,22 +418,74 @@ export default function HomeScreen() {
                     <ChevronRight size={16} color={colors.textSubtle} />
                   </Pressable>
                 ) : null}
-                {(dashboard.missing_info ?? []).slice(0, 3).map((item) => (
-                  <View
+                {(dashboard.missing_info ?? []).slice(0, 5).map((item) => (
+                  <Pressable
                     key={item.id}
-                    style={[styles.attentionRow, { borderColor: colors.borderSubtle }]}
+                    onPress={() => router.replace(missingInfoHref(item.action_kind) as Href)}
+                    style={[styles.attentionRow, { borderTopWidth: 1, borderTopColor: colors.borderSubtle }]}
                   >
                     <View style={styles.flex1}>
-                      <Text style={[styles.attentionTitle, { color: colors.text }]}>
+                      <Text style={[styles.attentionTitle, { color: colors.text }]} numberOfLines={1}>
                         {item.title}
                       </Text>
-                      <Text style={[styles.caption, { color: colors.textMuted }]}>
+                      <Text style={[styles.caption, { color: colors.textMuted }]} numberOfLines={2}>
                         {item.detail}
                       </Text>
                     </View>
-                  </View>
+                    <ChevronRight size={16} color={colors.textSubtle} />
+                  </Pressable>
                 ))}
               </View>
+            ) : null}
+
+            {/* Upcoming Recurring Preview */}
+            {(dashboard.upcoming_recurring?.length ?? 0) > 0 ? (
+              <Pressable
+                onPress={() => router.push('/(tabs)/recurring')}
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={styles.titleWithIcon}>
+                    <CalendarClock size={16} color={colors.info} />
+                    <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
+                      Upcoming Bills
+                    </Text>
+                  </View>
+                  <Text style={[styles.cardAction, { color: colors.primaryBright }]}>
+                    Forecast
+                  </Text>
+                </View>
+                {dashboard.upcoming_recurring.slice(0, 4).map((ev, idx) => (
+                  <View
+                    key={`${ev.rule_id}-${ev.due_date}`}
+                    style={[
+                      styles.txnRow,
+                      idx > 0 && { borderTopWidth: 1, borderTopColor: colors.borderSubtle },
+                    ]}
+                  >
+                    <View style={styles.flex1}>
+                      <Text style={[styles.txnTitle, { color: colors.text }]} numberOfLines={1}>
+                        {ev.rule_name}
+                      </Text>
+                      <Text style={[styles.caption, { color: colors.textSubtle }]} numberOfLines={1}>
+                        {ev.due_date} · {ev.account_name}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.txnAmount,
+                        { color: ev.type === 'income' ? colors.primaryBright : colors.text },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {formatMoney(ev.amount_cents, 'USD', { masked: privacyMask })}
+                    </Text>
+                  </View>
+                ))}
+              </Pressable>
             ) : null}
 
             {/* Recent Transactions */}
@@ -334,7 +496,7 @@ export default function HomeScreen() {
               ]}
             >
               <View style={styles.cardHeader}>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
                   Recent Transactions
                 </Text>
                 <Pressable onPress={() => router.push('/(tabs)/transactions')}>
@@ -378,7 +540,7 @@ export default function HomeScreen() {
                             {txn.category_name ? (
                               <View style={[styles.catDot, { backgroundColor: catColor }]} />
                             ) : (
-                              <Tag size={10} color={colors.warning} />
+                              <TagIcon size={10} color={colors.warning} />
                             )}
                             <Text
                               style={[
@@ -416,14 +578,13 @@ export default function HomeScreen() {
         ) : null}
       </ScrollView>
 
-      <CategorizeSheet
+      <TransactionEditSheet
         visible={selectedTxn !== null}
         transaction={selectedTxn}
         categoryGroups={categoryGroups}
-        colors={colors}
-        masked={privacyMask}
+        tags={tags}
         onClose={() => setSelectedTxn(null)}
-        onSelectCategory={handleCategorize}
+        onSaved={() => void loadData(true)}
       />
     </View>
   );
@@ -447,6 +608,19 @@ const styles = StyleSheet.create({
     paddingVertical: 80,
     alignItems: 'center',
   },
+  connBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  connBannerText: {
+    ...typography.captionBold,
+    flex: 1,
+    minWidth: 0,
+  },
   heroCard: {
     borderRadius: radius.xl,
     borderWidth: 1,
@@ -461,6 +635,8 @@ const styles = StyleSheet.create({
     ...typography.captionBold,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
+    flex: 1,
+    minWidth: 0,
   },
   heroValue: {
     ...typography.hero,
@@ -518,18 +694,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
     marginBottom: spacing.md,
   },
   titleWithIcon: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flex: 1,
+    minWidth: 0,
   },
   cardTitle: {
     ...typography.heading,
+    flexShrink: 1,
   },
   cardAction: {
     ...typography.captionBold,
+    flexShrink: 0,
   },
   progressTrack: {
     height: 8,
@@ -552,8 +733,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: spacing.sm,
-    borderTopWidth: 1,
     gap: spacing.sm,
+  },
+  alertBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.sm,
+    flexShrink: 0,
+  },
+  alertBadgeText: {
+    ...typography.micro,
+    fontSize: 10,
   },
   attentionTitle: {
     ...typography.bodyMedium,

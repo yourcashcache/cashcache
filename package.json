@@ -1,0 +1,20 @@
+{
+  "name": "cashcache",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/core",
+    "web",
+    "mobile"
+  ],
+  "scripts": {
+    "gen:api": "openapi-typescript api/openapi.yaml -o packages/core/src/openapi.generated.ts",
+    "check:core": "tsc --noEmit -p packages/core/tsconfig.json",
+    "check:web": "npm run check --workspace=cashcache-web",
+    "build:web": "npm run build --workspace=cashcache-web"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.6.1",
+    "typescript": "^5.7.3"
+  }
+}

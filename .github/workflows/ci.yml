@@ -8,19 +8,37 @@ on:
 jobs:
   frontend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=@cashcache/core --workspace=cashcache-web
+      - name: Check @cashcache/core types
+        run: npm run check:core
+      - name: Check web app & form labels
+        run: npm run check:web
+      - name: Build web app
+        run: npm run build:web
+      - name: Check OpenAPI generated types freshness
+        run: |
+          npx openapi-typescript api/openapi.yaml -o /tmp/openapi.generated.ts
+          diff -u packages/core/src/openapi.generated.ts /tmp/openapi.generated.ts
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=@cashcache/core --workspace=cashcache-mobile
+      - name: Typecheck mobile app
+        run: npx tsc --noEmit -p mobile/tsconfig.json
 
   backend:
     runs-on: ubuntu-latest
@@ -30,14 +48,13 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: package-lock.json
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
           cache: true
       - name: Build embedded frontend assets
-        working-directory: web
-        run: npm ci && npm run build
+        run: npm ci --workspace=@cashcache/core --workspace=cashcache-web && npm run build:web
       - name: Vet
         run: go vet ./...
       - name: Test

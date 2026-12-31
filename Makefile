@@ -1,4 +1,4 @@
-.PHONY: dev-api dev-web build-web build test docker-build clean
+.PHONY: dev-api dev-web check-core check-web build-web gen-api build test docker-build clean
 
 BINARY := bin/cashcache
 
@@ -6,10 +6,19 @@ dev-api:
 	go run ./cmd/server
 
 dev-web:
-	cd web && npm run dev
+	npm run dev --workspace=cashcache-web
+
+check-core:
+	npm run check:core
+
+check-web:
+	npm run check:web
 
 build-web:
-	cd web && npm run build
+	npm run build:web
+
+gen-api:
+	npm run gen:api
 
 build: build-web
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/server

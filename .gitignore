@@ -14,7 +14,8 @@ data/
 .dev-encryption-key
 
 # Dependencies
-web/node_modules/
+node_modules/
+mobile/.expo/
 
 # Environment & secrets
 .env

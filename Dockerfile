@@ -1,12 +1,14 @@
-# Stage 1: Build Svelte 5 PWA frontend
-FROM node:24-alpine AS web-builder
-WORKDIR /src/web
+# Stage 1: Build Svelte 5 PWA frontend (npm workspaces)
+FROM node:24-slim AS web-builder
+WORKDIR /src
 
-COPY web/package.json web/package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY package.json package-lock.json ./
+COPY packages/core/ ./packages/core/
+COPY web/package.json ./web/package.json
+RUN npm ci --workspace=@cashcache/core --workspace=cashcache-web
 
-COPY web/ ./
-RUN npm run build
+COPY web/ ./web/
+RUN npm run build --workspace=cashcache-web
 
 # Stage 2: Build static pure-Go binary (CGO_ENABLED=0 via modernc.org/sqlite)
 FROM golang:1.24-alpine AS go-builder

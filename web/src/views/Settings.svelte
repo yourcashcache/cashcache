@@ -22,10 +22,11 @@
     Users
   } from 'lucide-svelte';
   import TaxProfileForm from '../components/TaxProfileForm.svelte';
-  import { api } from '../lib/api';
+  import { api, ApiError } from '../lib/api';
   import type {
     AppLockPrefs,
     BackupInfo,
+    DeviceTokenInfo,
     NotificationPrefs,
     PasskeyInfo,
     PushSubscriptionInfo,
@@ -137,6 +138,53 @@
     require_on_launch: true,
     privacy_blur_on_background: true
   });
+
+  // Connected mobile devices state
+  let mobileDevices = $state<DeviceTokenInfo[]>([]);
+  let mobileDevicesSupported = $state(true);
+  let revokingDeviceId = $state('');
+
+  function formatDevicePlatform(platform: DeviceTokenInfo['platform']): string {
+    if (platform === 'ios') return 'iOS';
+    if (platform === 'android') return 'Android';
+    return 'Other';
+  }
+
+  async function loadMobileDevices() {
+    try {
+      const res = await api.listDevices();
+      mobileDevices = res.devices ?? [];
+      mobileDevicesSupported = true;
+    } catch (err) {
+      mobileDevices = [];
+      if (err instanceof ApiError && err.status === 404) {
+        mobileDevicesSupported = false;
+      }
+    }
+  }
+
+  async function handleRevokeDevice(device: DeviceTokenInfo) {
+    const ok = await ui.confirmDialog({
+      title: 'Revoke mobile device',
+      message: `Sign out "${device.device_name}"? It will need to sign in again to reconnect.`,
+      confirmLabel: 'Revoke',
+      destructive: true
+    });
+    if (!ok) return;
+    revokingDeviceId = device.id;
+    error = '';
+    notice = '';
+    try {
+      await api.revokeDevice(device.id);
+      mobileDevices = mobileDevices.filter((d) => d.id !== device.id);
+      notice = `Revoked device "${device.device_name}".`;
+      ui.toast.success(`Revoked "${device.device_name}"`);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed revoking mobile device';
+    } finally {
+      revokingDeviceId = '';
+    }
+  }
 
   async function loadPasskeys() {
     passkeySupported = isWebAuthnSupported();
@@ -493,6 +541,7 @@
       }
       await loadNotifications();
       await loadPasskeys();
+      await loadMobileDevices();
       try {
         const tpRes = await api.getTaxProfile();
         taxProfile = tpRes.profile;
@@ -1205,6 +1254,74 @@
         </button>
       </div>
     </form>
+  </div>
+
+  <!-- Connected Mobile Devices -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-sm font-semibold text-white">
+        <Smartphone class="h-4 w-4 text-emerald-400" />
+        Connected Mobile Devices
+      </div>
+      {#if mobileDevicesSupported}
+        <span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+          {mobileDevices.length} {mobileDevices.length === 1 ? 'device' : 'devices'}
+        </span>
+      {/if}
+    </div>
+
+    {#if !mobileDevicesSupported}
+      <p class="text-xs text-slate-400">
+        Mobile device tokens are not available on this server version.
+      </p>
+    {:else if mobileDevices.length === 0}
+      <p class="text-xs text-slate-400">
+        No mobile devices connected yet. Sign in from the CashCache iOS or Android app to link a device.
+      </p>
+    {:else}
+      <div class="divide-y divide-slate-800/70 rounded-xl border border-slate-800 bg-slate-950/50 px-3 text-xs">
+        {#each mobileDevices as device}
+          <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <Smartphone class="h-4 w-4 shrink-0 text-emerald-400" />
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate font-medium text-slate-100">{device.device_name}</span>
+                  <span class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                    {formatDevicePlatform(device.platform)}
+                  </span>
+                  {#if device.current}
+                    <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      Current
+                    </span>
+                  {/if}
+                </div>
+                <div class="mt-0.5 text-[11px] text-slate-500">
+                  {#if device.last_used_at}
+                    Last used {new Date(device.last_used_at).toLocaleString()}
+                  {:else}
+                    Added {new Date(device.created_at).toLocaleDateString()}
+                  {/if}
+                  {#if device.expires_at}
+                    · Expires {new Date(device.expires_at).toLocaleDateString()}
+                  {/if}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onclick={() => handleRevokeDevice(device)}
+              disabled={revokingDeviceId === device.id}
+              aria-label="Revoke {device.device_name}"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+              {revokingDeviceId === device.id ? 'Revoking...' : 'Revoke'}
+            </button>
+          </div>
+        {/each}
+      </div>
+    {/if}
   </div>
 
   <div class="grid gap-6 lg:grid-cols-2">

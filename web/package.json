@@ -11,6 +11,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json && node scripts/check-form-labels.mjs"
   },
   "dependencies": {
+    "@cashcache/core": "*",
     "echarts": "^6.1.0",
     "lucide-svelte": "^0.475.0"
   },

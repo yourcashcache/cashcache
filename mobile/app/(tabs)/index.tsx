@@ -1,0 +1,610 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import {
+  AlertCircle,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Tag,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react-native';
+import { formatDateHeading, formatMoney, safeHexColor } from '@cashcache/core';
+import type {
+  CategoryGroup,
+  DashboardSummary,
+  MonthlyBudgetSummary,
+  Transaction,
+} from '@cashcache/core';
+import { useAuth } from '@/context/AuthContext';
+import { CategorizeSheet } from '@/components/CategorizeSheet';
+import { radius, spacing, typography } from '@/theme';
+
+function currentMonthKey(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+export default function HomeScreen() {
+  const { api, colors, privacyMask, setPrivacyMask, user } = useAuth();
+  const router = useRouter();
+
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [budget, setBudget] = useState<MonthlyBudgetSummary | null>(null);
+  const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null);
+
+  const loadData = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) {
+        api.invalidateApiCache();
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const [dashRes, budgetRes, catRes] = await Promise.all([
+          api.dashboard(),
+          api.getBudgets(currentMonthKey()).catch(() => null),
+          api.listCategories().catch(() => ({ groups: [] })),
+        ]);
+        setDashboard(dashRes);
+        setBudget(budgetRes);
+        setCategoryGroups(catRes.groups);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Unable to load dashboard.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api]
+  );
+
+  useEffect(() => {
+    void loadData(false);
+  }, [loadData]);
+
+  const handleCategorize = async (txnId: string, categoryId: string | null) => {
+    await api.updateTransaction(txnId, {
+      category_id: categoryId ?? '',
+      clear_category: categoryId === null,
+    });
+    await loadData(true);
+  };
+
+  const budgetProgress =
+    budget && budget.total_budgeted_cents > 0
+      ? Math.min(100, Math.round((budget.total_spent_cents / budget.total_budgeted_cents) * 100))
+      : 0;
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadData(true)}
+            tintColor={colors.primaryBright}
+          />
+        }
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={[styles.greeting, { color: colors.textMuted }]}>
+              {user ? `Welcome back, ${user.username}` : 'CashCache'}
+            </Text>
+            <Text style={[styles.screenTitle, { color: colors.text }]}>Overview</Text>
+          </View>
+          <Pressable
+            onPress={() => void setPrivacyMask(!privacyMask)}
+            style={[
+              styles.iconBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            {privacyMask ? (
+              <EyeOff size={18} color={colors.primaryBright} />
+            ) : (
+              <Eye size={18} color={colors.textMuted} />
+            )}
+          </Pressable>
+        </View>
+
+        {loading && !dashboard ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={colors.primaryBright} />
+          </View>
+        ) : error && !dashboard ? (
+          <View style={[styles.card, { backgroundColor: colors.dangerMuted, borderColor: colors.danger }]}>
+            <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
+            <Pressable
+              onPress={() => void loadData(true)}
+              style={[styles.retryBtn, { backgroundColor: colors.surface }]}
+            >
+              <Text style={[styles.retryText, { color: colors.text }]}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : dashboard ? (
+          <>
+            {/* Net Worth Hero Card */}
+            <Pressable
+              onPress={() => router.push('/(tabs)/networth')}
+              style={[
+                styles.heroCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.heroTop}>
+                <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
+                  Net Worth
+                </Text>
+                <ChevronRight size={18} color={colors.textSubtle} />
+              </View>
+              <Text style={[styles.heroValue, { color: colors.text }]}>
+                {formatMoney(dashboard.net_worth_cents, 'USD', { masked: privacyMask })}
+              </Text>
+              <View style={styles.heroStats}>
+                <View style={styles.heroStatItem}>
+                  <Text style={[styles.statLabel, { color: colors.textSubtle }]}>Assets</Text>
+                  <Text style={[styles.statValue, { color: colors.primaryBright }]}>
+                    {formatMoney(dashboard.total_assets_cents, 'USD', { masked: privacyMask })}
+                  </Text>
+                </View>
+                <View style={styles.heroStatItem}>
+                  <Text style={[styles.statLabel, { color: colors.textSubtle }]}>Liabilities</Text>
+                  <Text style={[styles.statValue, { color: colors.danger }]}>
+                    {formatMoney(dashboard.total_liabilities_cents, 'USD', { masked: privacyMask })}
+                  </Text>
+                </View>
+                <View style={styles.heroStatItem}>
+                  <Text style={[styles.statLabel, { color: colors.textSubtle }]}>30d Cash</Text>
+                  <Text style={[styles.statValue, { color: colors.info }]}>
+                    {formatMoney(dashboard.projected_30d_cash_cents, 'USD', {
+                      masked: privacyMask,
+                    })}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+
+            {/* Monthly Cash Flow */}
+            <View style={styles.rowCards}>
+              <View
+                style={[
+                  styles.halfCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.halfHeader}>
+                  <TrendingUp size={15} color={colors.primaryBright} />
+                  <Text style={[styles.halfLabel, { color: colors.textMuted }]}>Income</Text>
+                </View>
+                <Text style={[styles.halfValue, { color: colors.primaryBright }]}>
+                  {formatMoney(dashboard.monthly_income_cents, 'USD', { masked: privacyMask })}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.halfCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.halfHeader}>
+                  <TrendingDown size={15} color={colors.danger} />
+                  <Text style={[styles.halfLabel, { color: colors.textMuted }]}>Spending</Text>
+                </View>
+                <Text style={[styles.halfValue, { color: colors.text }]}>
+                  {formatMoney(dashboard.monthly_expense_cents, 'USD', { masked: privacyMask })}
+                </Text>
+              </View>
+            </View>
+
+            {/* Budget Summary */}
+            {budget ? (
+              <Pressable
+                onPress={() => router.push('/(tabs)/budgets')}
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.cardHeader}>
+                  <Text style={[styles.cardTitle, { color: colors.text }]}>
+                    Budget · {budget.month}
+                  </Text>
+                  <Text style={[styles.cardAction, { color: colors.primaryBright }]}>
+                    {budgetProgress}% used
+                  </Text>
+                </View>
+                <View style={[styles.progressTrack, { backgroundColor: colors.surfaceAlt }]}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${budgetProgress}%`,
+                        backgroundColor:
+                          budgetProgress > 100
+                            ? colors.danger
+                            : budgetProgress >= 85
+                              ? colors.warning
+                              : colors.primary,
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={styles.budgetMetaRow}>
+                  <Text style={[styles.caption, { color: colors.textMuted }]}>
+                    Spent{' '}
+                    {formatMoney(budget.total_spent_cents, 'USD', { masked: privacyMask })}
+                  </Text>
+                  <Text style={[styles.caption, { color: colors.textMuted }]}>
+                    of{' '}
+                    {formatMoney(budget.total_budgeted_cents, 'USD', { masked: privacyMask })}
+                  </Text>
+                </View>
+              </Pressable>
+            ) : null}
+
+            {/* Missing Info / Action Items */}
+            {(dashboard.missing_info?.length ?? 0) > 0 || dashboard.uncategorized_count > 0 ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={styles.titleWithIcon}>
+                    <AlertCircle size={16} color={colors.warning} />
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>Needs Attention</Text>
+                  </View>
+                </View>
+                {dashboard.uncategorized_count > 0 ? (
+                  <Pressable
+                    onPress={() => router.push('/(tabs)/transactions')}
+                    style={[styles.attentionRow, { borderColor: colors.borderSubtle }]}
+                  >
+                    <View style={styles.flex1}>
+                      <Text style={[styles.attentionTitle, { color: colors.text }]}>
+                        {dashboard.uncategorized_count} uncategorized transaction
+                        {dashboard.uncategorized_count === 1 ? '' : 's'}
+                      </Text>
+                      <Text style={[styles.caption, { color: colors.textMuted }]}>
+                        Tap to review and assign categories.
+                      </Text>
+                    </View>
+                    <ChevronRight size={16} color={colors.textSubtle} />
+                  </Pressable>
+                ) : null}
+                {(dashboard.missing_info ?? []).slice(0, 3).map((item) => (
+                  <View
+                    key={item.id}
+                    style={[styles.attentionRow, { borderColor: colors.borderSubtle }]}
+                  >
+                    <View style={styles.flex1}>
+                      <Text style={[styles.attentionTitle, { color: colors.text }]}>
+                        {item.title}
+                      </Text>
+                      <Text style={[styles.caption, { color: colors.textMuted }]}>
+                        {item.detail}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {/* Recent Transactions */}
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.cardHeader}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  Recent Transactions
+                </Text>
+                <Pressable onPress={() => router.push('/(tabs)/transactions')}>
+                  <Text style={[styles.cardAction, { color: colors.primaryBright }]}>
+                    See all
+                  </Text>
+                </Pressable>
+              </View>
+              {dashboard.recent_transactions.length === 0 ? (
+                <Text style={[styles.caption, { color: colors.textSubtle }]}>
+                  No recent transactions yet.
+                </Text>
+              ) : (
+                dashboard.recent_transactions.slice(0, 8).map((txn, idx) => {
+                  const isPositive = txn.amount_cents > 0;
+                  const catColor = safeHexColor(txn.category_color, colors.textSubtle);
+                  return (
+                    <Pressable
+                      key={txn.id}
+                      onPress={() => setSelectedTxn(txn)}
+                      style={[
+                        styles.txnRow,
+                        idx > 0 && {
+                          borderTopWidth: 1,
+                          borderTopColor: colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <View style={styles.txnLeft}>
+                        <Text
+                          style={[styles.txnTitle, { color: colors.text }]}
+                          numberOfLines={1}
+                        >
+                          {txn.display_name || txn.original_description}
+                        </Text>
+                        <View style={styles.txnMeta}>
+                          <Text style={[styles.caption, { color: colors.textSubtle }]}>
+                            {formatDateHeading(txn.date)}
+                          </Text>
+                          <View style={[styles.catBadge, { backgroundColor: colors.surfaceAlt }]}>
+                            {txn.category_name ? (
+                              <View style={[styles.catDot, { backgroundColor: catColor }]} />
+                            ) : (
+                              <Tag size={10} color={colors.warning} />
+                            )}
+                            <Text
+                              style={[
+                                styles.catBadgeText,
+                                {
+                                  color: txn.category_name
+                                    ? colors.textMuted
+                                    : colors.warning,
+                                },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {txn.category_name || 'Categorize'}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                      <Text
+                        style={[
+                          styles.txnAmount,
+                          { color: isPositive ? colors.primaryBright : colors.text },
+                        ]}
+                      >
+                        {formatMoney(txn.amount_cents, txn.currency, {
+                          masked: privacyMask,
+                        })}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </View>
+          </>
+        ) : null}
+      </ScrollView>
+
+      <CategorizeSheet
+        visible={selectedTxn !== null}
+        transaction={selectedTxn}
+        categoryGroups={categoryGroups}
+        colors={colors}
+        masked={privacyMask}
+        onClose={() => setSelectedTxn(null)}
+        onSelectCategory={handleCategorize}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: spacing.lg,
+    paddingBottom: spacing.xxxl,
+    gap: spacing.md,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.xs,
+  },
+  greeting: {
+    ...typography.caption,
+  },
+  screenTitle: {
+    ...typography.title,
+  },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  center: {
+    paddingVertical: 80,
+    alignItems: 'center',
+  },
+  heroCard: {
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    padding: spacing.xl,
+  },
+  heroTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heroLabel: {
+    ...typography.captionBold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  heroValue: {
+    ...typography.hero,
+    marginTop: spacing.xs,
+    marginBottom: spacing.lg,
+  },
+  heroStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  heroStatItem: {
+    flex: 1,
+  },
+  statLabel: {
+    ...typography.micro,
+    marginBottom: 2,
+  },
+  statValue: {
+    ...typography.captionBold,
+  },
+  rowCards: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  halfCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.lg,
+  },
+  halfHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  halfLabel: {
+    ...typography.captionBold,
+  },
+  halfValue: {
+    ...typography.heading,
+  },
+  card: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.lg,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  titleWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  cardTitle: {
+    ...typography.heading,
+  },
+  cardAction: {
+    ...typography.captionBold,
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  budgetMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  caption: {
+    ...typography.caption,
+  },
+  attentionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderTopWidth: 1,
+    gap: spacing.sm,
+  },
+  attentionTitle: {
+    ...typography.bodyMedium,
+    marginBottom: 2,
+  },
+  flex1: {
+    flex: 1,
+  },
+  txnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    gap: spacing.md,
+  },
+  txnLeft: {
+    flex: 1,
+  },
+  txnTitle: {
+    ...typography.bodyMedium,
+  },
+  txnMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: 4,
+  },
+  catBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    maxWidth: 150,
+  },
+  catDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  catBadgeText: {
+    ...typography.micro,
+  },
+  txnAmount: {
+    ...typography.bodyBold,
+  },
+  errorText: {
+    ...typography.body,
+    marginBottom: spacing.md,
+  },
+  retryBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+  },
+  retryText: {
+    ...typography.captionBold,
+  },
+});

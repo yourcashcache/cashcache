@@ -26,17 +26,56 @@ type Client struct {
 	allowInsecureHTTP bool
 }
 
+func newSafeSimpleFINHTTPClient() *http.Client {
+	tr := netguard.NewSafeTransport(6 * time.Second)
+	tr.ResponseHeaderTimeout = 45 * time.Second
+	return &http.Client{
+		Timeout:       60 * time.Second,
+		Transport:     tr,
+		CheckRedirect: simplefinCheckRedirect(false),
+	}
+}
+
+func simplefinCheckRedirect(allowInsecureHTTP bool) func(req *http.Request, via []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		if allowInsecureHTTP {
+			if (req.URL.Scheme != "https" && req.URL.Scheme != "http") || req.URL.Host == "" {
+				return errors.New("blocked redirect: invalid HTTP(S) URL")
+			}
+		} else {
+			if _, err := netguard.ValidateHTTPSURL(req.URL.String(), false); err != nil {
+				return fmt.Errorf("blocked redirect: %w", err)
+			}
+		}
+		if len(via) > 0 {
+			if !strings.EqualFold(req.URL.Scheme, via[0].URL.Scheme) || !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+				return errors.New("blocked cross-origin redirect")
+			}
+			if auth := via[0].Header.Get("Authorization"); auth != "" && req.Header.Get("Authorization") == "" {
+				req.Header.Set("Authorization", auth)
+			}
+		}
+		return nil
+	}
+}
+
 // NewClient constructs an SSRF-protected SimpleFIN client with sensible HTTP timeouts.
 func NewClient() *Client {
 	return &Client{
-		HTTPClient: netguard.NewSafeHTTPClient(45*time.Second, 0, false),
+		HTTPClient: newSafeSimpleFINHTTPClient(),
 	}
 }
 
 // EnableInsecureTestMode disables HTTPS/private-IP checks for local httptest servers only.
 func (c *Client) EnableInsecureTestMode() {
 	c.allowInsecureHTTP = true
-	c.HTTPClient = &http.Client{Timeout: 45 * time.Second}
+	c.HTTPClient = &http.Client{
+		Timeout:       45 * time.Second,
+		CheckRedirect: simplefinCheckRedirect(true),
+	}
 }
 
 func (c *Client) Type() string { return "simplefin" }
@@ -45,7 +84,7 @@ func (c *Client) httpClient() *http.Client {
 	if c != nil && c.HTTPClient != nil {
 		return c.HTTPClient
 	}
-	return netguard.NewSafeHTTPClient(45*time.Second, 0, false)
+	return newSafeSimpleFINHTTPClient()
 }
 
 func (c *Client) validateURL(raw string) (*url.URL, error) {
@@ -156,7 +195,7 @@ type holdingPayload struct {
 	Shares      string `json:"shares"`
 }
 
-// Sync fetches accounts, transactions (rolling 60d window, or 90d on initial sync), and optional holdings.
+// Sync fetches accounts, transactions (rolling 45d window, or 90d on initial sync), and optional holdings.
 func (c *Client) Sync(ctx context.Context, accessURL string, cursor string) (*providers.SyncBatch, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(accessURL), "/")
 	parsed, err := c.validateURL(trimmed)
@@ -164,7 +203,7 @@ func (c *Client) Sync(ctx context.Context, accessURL string, cursor string) (*pr
 		return nil, errors.New("invalid or disallowed SimpleFIN access URL")
 	}
 
-	windowDays := 60
+	windowDays := 45
 	if cursor == "" {
 		windowDays = 90
 	}

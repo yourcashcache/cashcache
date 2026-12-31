@@ -184,3 +184,102 @@ func TestInferAccountTypeCreditCards(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncFollowsSameOrigin307AndBlocksCrossOriginRedirect(t *testing.T) {
+	t.Run("follows same-origin 307 preserving Basic Auth", func(t *testing.T) {
+		redirected := false
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/simplefin/accounts":
+				http.Redirect(w, r, "/simplefin/accounts-ready", http.StatusTemporaryRedirect)
+			case "/simplefin/accounts-ready":
+				redirected = true
+				u, p, ok := r.BasicAuth()
+				if !ok || u != "user123" || p != "secretpass" {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"errors": []string{},
+					"accounts": []map[string]any{
+						{
+							"org":      map[string]string{"name": "Demo Bank"},
+							"id":       "sfin-307-1",
+							"name":     "Checking",
+							"currency": "USD",
+							"balance":  "500.00",
+						},
+					},
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer ts.Close()
+
+		client := NewClient()
+		client.EnableInsecureTestMode()
+		accessURL := strings.Replace(ts.URL, "http://", "http://user123:secretpass@", 1) + "/simplefin"
+		batch, err := client.Sync(t.Context(), accessURL, "prev-cursor")
+		if err != nil {
+			t.Fatalf("Sync failed on same-origin 307: %v", err)
+		}
+		if !redirected {
+			t.Fatal("expected request to follow 307 redirect")
+		}
+		if len(batch.Accounts) != 1 || batch.Accounts[0].ExternalID != "sfin-307-1" {
+			t.Fatalf("unexpected accounts: %+v", batch.Accounts)
+		}
+	})
+
+	t.Run("blocks cross-origin 307 without leaking credentials", func(t *testing.T) {
+		otherHits := 0
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			otherHits++
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer other.Close()
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+		}))
+		defer ts.Close()
+
+		client := NewClient()
+		client.EnableInsecureTestMode()
+		accessURL := strings.Replace(ts.URL, "http://", "http://alice:supersecret@", 1) + "/simplefin"
+		_, err := client.Sync(t.Context(), accessURL, "prev-cursor")
+		if err == nil {
+			t.Fatal("expected error on cross-origin redirect")
+		}
+		if strings.Contains(err.Error(), "supersecret") {
+			t.Fatalf("credentials leaked in error: %v", err)
+		}
+		if otherHits != 0 {
+			t.Fatalf("expected cross-origin server to receive 0 requests, got %d", otherHits)
+		}
+	})
+
+	t.Run("rejects redirect loop after max hops", func(t *testing.T) {
+		hits := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			http.Redirect(w, r, "/simplefin/accounts", http.StatusTemporaryRedirect)
+		}))
+		defer ts.Close()
+
+		client := NewClient()
+		client.EnableInsecureTestMode()
+		accessURL := strings.Replace(ts.URL, "http://", "http://alice:loopsecret@", 1) + "/simplefin"
+		_, err := client.Sync(t.Context(), accessURL, "prev-cursor")
+		if err == nil {
+			t.Fatal("expected error on redirect loop")
+		}
+		if strings.Contains(err.Error(), "loopsecret") {
+			t.Fatalf("credentials leaked in error: %v", err)
+		}
+		if hits > 6 {
+			t.Fatalf("expected redirect loop capped at 5 hops (<=6 requests), got %d", hits)
+		}
+	})
+}

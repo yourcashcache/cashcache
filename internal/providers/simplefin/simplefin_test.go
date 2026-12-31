@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClaimAndSync(t *testing.T) {
@@ -186,19 +187,23 @@ func TestInferAccountTypeCreditCards(t *testing.T) {
 }
 
 func TestSyncFollowsSameOrigin307AndBlocksCrossOriginRedirect(t *testing.T) {
-	t.Run("follows same-origin 307 preserving Basic Auth", func(t *testing.T) {
-		redirected := false
+	t.Run("follows multi-hop same-origin 307 preserving Basic Auth", func(t *testing.T) {
+		var paths []string
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			u, p, ok := r.BasicAuth()
+			if !ok || u != "user123" || p != "secretpass" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			paths = append(paths, r.URL.RequestURI())
 			switch r.URL.Path {
 			case "/simplefin/accounts":
-				http.Redirect(w, r, "/simplefin/accounts-ready", http.StatusTemporaryRedirect)
-			case "/simplefin/accounts-ready":
-				redirected = true
-				u, p, ok := r.BasicAuth()
-				if !ok || u != "user123" || p != "secretpass" {
-					w.WriteHeader(http.StatusForbidden)
+				if r.URL.Query().Get("poll") == "1" {
+					http.Redirect(w, r, "/simplefin/accounts-ready", http.StatusTemporaryRedirect)
 					return
 				}
+				http.Redirect(w, r, "/simplefin/accounts?poll=1", http.StatusTemporaryRedirect)
+			case "/simplefin/accounts-ready":
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"errors": []string{},
 					"accounts": []map[string]any{
@@ -222,10 +227,10 @@ func TestSyncFollowsSameOrigin307AndBlocksCrossOriginRedirect(t *testing.T) {
 		accessURL := strings.Replace(ts.URL, "http://", "http://user123:secretpass@", 1) + "/simplefin"
 		batch, err := client.Sync(t.Context(), accessURL, "prev-cursor")
 		if err != nil {
-			t.Fatalf("Sync failed on same-origin 307: %v", err)
+			t.Fatalf("Sync failed on multi-hop same-origin 307: %v", err)
 		}
-		if !redirected {
-			t.Fatal("expected request to follow 307 redirect")
+		if len(paths) != 3 || paths[1] != "/simplefin/accounts?poll=1" || paths[2] != "/simplefin/accounts-ready" {
+			t.Fatalf("unexpected poll paths: %v", paths)
 		}
 		if len(batch.Accounts) != 1 || batch.Accounts[0].ExternalID != "sfin-307-1" {
 			t.Fatalf("unexpected accounts: %+v", batch.Accounts)
@@ -252,6 +257,9 @@ func TestSyncFollowsSameOrigin307AndBlocksCrossOriginRedirect(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error on cross-origin redirect")
 		}
+		if !strings.Contains(err.Error(), "blocked cross-origin redirect") {
+			t.Fatalf("expected cross-origin redirect message, got: %v", err)
+		}
 		if strings.Contains(err.Error(), "supersecret") {
 			t.Fatalf("credentials leaked in error: %v", err)
 		}
@@ -275,11 +283,37 @@ func TestSyncFollowsSameOrigin307AndBlocksCrossOriginRedirect(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error on redirect loop")
 		}
+		if !strings.Contains(err.Error(), "exceeded redirect limit") {
+			t.Fatalf("expected redirect limit message, got: %v", err)
+		}
 		if strings.Contains(err.Error(), "loopsecret") {
 			t.Fatalf("credentials leaked in error: %v", err)
 		}
-		if hits > 6 {
-			t.Fatalf("expected redirect loop capped at 5 hops (<=6 requests), got %d", hits)
+		if hits != maxSimpleFINRedirects+1 {
+			t.Fatalf("expected exactly %d requests, got %d", maxSimpleFINRedirects+1, hits)
+		}
+	})
+
+	t.Run("reports timeout clearly without leaking credentials", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(250 * time.Millisecond)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer ts.Close()
+
+		client := NewClient()
+		client.EnableInsecureTestMode()
+		client.HTTPClient.Timeout = 50 * time.Millisecond
+		accessURL := strings.Replace(ts.URL, "http://", "http://alice:timeoutsecret@", 1) + "/simplefin"
+		_, err := client.Sync(t.Context(), accessURL, "prev-cursor")
+		if err == nil {
+			t.Fatal("expected timeout error")
+		}
+		if !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("expected timeout message, got: %v", err)
+		}
+		if strings.Contains(err.Error(), "timeoutsecret") {
+			t.Fatalf("credentials leaked in error: %v", err)
 		}
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,48 +19,49 @@ import (
 	"cashcache/internal/providers"
 )
 
-const maxSimpleFINResponseBytes = 32 << 20 // 32 MiB
+const (
+	maxSimpleFINResponseBytes = 32 << 20 // 32 MiB
+	maxSimpleFINRedirects     = 12
+)
 
 // Client talks to the SimpleFIN Bridge protocol.
 type Client struct {
 	HTTPClient        *http.Client
 	allowInsecureHTTP bool
+	retryBackoff      func(attempt int) time.Duration
 }
 
 func newSafeSimpleFINHTTPClient() *http.Client {
 	tr := netguard.NewSafeTransport(6 * time.Second)
-	tr.ResponseHeaderTimeout = 45 * time.Second
+	tr.ResponseHeaderTimeout = 90 * time.Second
 	return &http.Client{
-		Timeout:       60 * time.Second,
-		Transport:     tr,
-		CheckRedirect: simplefinCheckRedirect(false),
+		Timeout:   100 * time.Second,
+		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 
-func simplefinCheckRedirect(allowInsecureHTTP bool) func(req *http.Request, via []*http.Request) error {
-	return func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("too many redirects")
-		}
-		if allowInsecureHTTP {
-			if (req.URL.Scheme != "https" && req.URL.Scheme != "http") || req.URL.Host == "" {
-				return errors.New("blocked redirect: invalid HTTP(S) URL")
-			}
-		} else {
-			if _, err := netguard.ValidateHTTPSURL(req.URL.String(), false); err != nil {
-				return fmt.Errorf("blocked redirect: %w", err)
-			}
-		}
-		if len(via) > 0 {
-			if !strings.EqualFold(req.URL.Scheme, via[0].URL.Scheme) || !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
-				return errors.New("blocked cross-origin redirect")
-			}
-			if auth := via[0].Header.Get("Authorization"); auth != "" && req.Header.Get("Authorization") == "" {
-				req.Header.Set("Authorization", auth)
-			}
-		}
-		return nil
+func (c *Client) backoffDuration(attempt int) time.Duration {
+	if c != nil && c.retryBackoff != nil {
+		return c.retryBackoff(attempt)
 	}
+	return min(time.Duration(attempt+2)*time.Second, 5*time.Second)
+}
+
+func sanitizeSimpleFINRequestErr(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("SimpleFIN sync timed out waiting for response")
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return errors.New("SimpleFIN sync timed out waiting for response")
+	}
+	if errors.Is(err, context.Canceled) {
+		return errors.New("SimpleFIN sync canceled")
+	}
+	return errors.New("SimpleFIN sync request failed")
 }
 
 // NewClient constructs an SSRF-protected SimpleFIN client with sensible HTTP timeouts.
@@ -72,9 +74,12 @@ func NewClient() *Client {
 // EnableInsecureTestMode disables HTTPS/private-IP checks for local httptest servers only.
 func (c *Client) EnableInsecureTestMode() {
 	c.allowInsecureHTTP = true
+	c.retryBackoff = func(int) time.Duration { return 0 }
 	c.HTTPClient = &http.Client{
-		Timeout:       45 * time.Second,
-		CheckRedirect: simplefinCheckRedirect(true),
+		Timeout: 45 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 
@@ -209,23 +214,89 @@ func (c *Client) Sync(ctx context.Context, accessURL string, cursor string) (*pr
 	}
 	startUnix := time.Now().UTC().AddDate(0, 0, -windowDays).Unix()
 
-	endpoint := trimmed + "/accounts?start-date=" + strconv.FormatInt(startUnix, 10) + "&pending=1"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, errors.New("failed building SimpleFIN accounts request")
+	originScheme := parsed.Scheme
+	originHost := parsed.Host
+	var username, password string
+	hasAuth := parsed.User != nil
+	if hasAuth {
+		username = parsed.User.Username()
+		password, _ = parsed.User.Password()
 	}
 
-	// Explicitly extract Basic Auth from the Access URL and strip userinfo from the request URL
-	// so net/http errors never accidentally embed credentials in URL strings.
-	if parsed.User != nil {
-		pw, _ := parsed.User.Password()
-		req.SetBasicAuth(parsed.User.Username(), pw)
-		req.URL.User = nil
-	}
+	// Explicitly strip userinfo from the request URL so net/http errors never accidentally embed credentials.
+	initialURL := *parsed
+	initialURL.User = nil
+	currentURL := strings.TrimRight(initialURL.String(), "/") + "/accounts?start-date=" + strconv.FormatInt(startUnix, 10) + "&pending=1"
 
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return nil, errors.New("SimpleFIN sync request failed")
+	syncCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+
+	var resp *http.Response
+	for hop := 0; hop <= maxSimpleFINRedirects; hop++ {
+		req, err := http.NewRequestWithContext(syncCtx, http.MethodGet, currentURL, nil)
+		if err != nil {
+			return nil, errors.New("failed building SimpleFIN accounts request")
+		}
+		if hasAuth {
+			req.SetBasicAuth(username, password)
+		}
+
+		resp, err = c.httpClient().Do(req)
+		if err != nil {
+			return nil, sanitizeSimpleFINRequestErr(err)
+		}
+
+		switch resp.StatusCode {
+		case http.StatusMovedPermanently,
+			http.StatusFound,
+			http.StatusSeeOther,
+			http.StatusTemporaryRedirect,
+			http.StatusPermanentRedirect:
+			loc := strings.TrimSpace(resp.Header.Get("Location"))
+			retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
+			statusCode := resp.StatusCode
+			_ = resp.Body.Close()
+
+			if loc == "" {
+				return nil, fmt.Errorf("SimpleFIN sync failed with HTTP %d (missing Location header)", statusCode)
+			}
+			nextURL, parseErr := req.URL.Parse(loc)
+			if parseErr != nil {
+				return nil, fmt.Errorf("SimpleFIN sync received invalid redirect URL (HTTP %d)", statusCode)
+			}
+			nextURL.User = nil
+			if _, err := c.validateURL(nextURL.String()); err != nil {
+				return nil, fmt.Errorf("SimpleFIN sync blocked disallowed redirect (HTTP %d)", statusCode)
+			}
+			if !strings.EqualFold(nextURL.Scheme, originScheme) || !strings.EqualFold(nextURL.Host, originHost) {
+				return nil, fmt.Errorf("SimpleFIN sync blocked cross-origin redirect (HTTP %d to %s)", statusCode, nextURL.Host)
+			}
+			if hop == maxSimpleFINRedirects {
+				return nil, fmt.Errorf("SimpleFIN sync exceeded redirect limit (%d hops, last HTTP %d)", maxSimpleFINRedirects, statusCode)
+			}
+
+			var delay time.Duration
+			if retryAfter != "" {
+				if secs, err := strconv.Atoi(retryAfter); err == nil && secs > 0 {
+					delay = min(max(time.Duration(secs)*time.Second, time.Second), 15*time.Second)
+				}
+			}
+			if delay == 0 && statusCode == http.StatusTemporaryRedirect {
+				delay = c.backoffDuration(hop)
+			}
+			if delay > 0 {
+				timer := time.NewTimer(delay)
+				select {
+				case <-syncCtx.Done():
+					timer.Stop()
+					return nil, sanitizeSimpleFINRequestErr(syncCtx.Err())
+				case <-timer.C:
+				}
+			}
+			currentURL = nextURL.String()
+			continue
+		}
+		break
 	}
 	defer resp.Body.Close()
 

@@ -32,6 +32,17 @@ CashCache aims to stay lightweight and self-hosted—a single static Go binary w
 - Household member invites with granular visibility and edit roles (owner, partner/editor, read-only member).
 - Per-user dashboards and consolidated household net worth views (extending existing partial ownership percentages).
 
+### 4. Crypto & Alternative Assets
+*Goal: Track cryptocurrency, precious metals, vehicles, private equity, and collectibles as first-class holdings with live pricing and optional read-only sync.*
+- **Tier 1 — First-Class Crypto & Alternative Assets (Live Spot Pricing, Zero API Keys):**
+  - Dedicated asset account subtypes with tailored forms: **Crypto Wallet / Exchange**, **Precious Metals** (troy oz priced via `GC=F`, `SI=F`, `PL=F`), **Vehicle** (optional depreciation/valuation), **Private Equity / RSUs / Business**, **Collectibles**, and **Real Estate** (keeping property address, RentCast valuation, and linked mortgage fields Real-Estate-only).
+  - Smart crypto ticker normalization (e.g., `BTC`, `ETH`, `SOL`, `USDC` → `BTC-USD`, `ETH-USD`, `SOL-USD`) so spot crypto never collides with stock/ETF tickers on Yahoo Finance, with 24/7 spot quote refreshes.
+  - Dedicated **`Crypto`** asset class (separate from `Alternatives`) across Allocation Breakdown, Target Drift, Rebalancing, and Net Worth.
+- **Tier 2 — Read-Only On-Chain Wallet Sync (Self-Custody):**
+  - Optional read-only public address tracking for **Bitcoin** (Mempool.space / Blockstream), **Ethereum** (public JSON-RPC for ETH + major ERC-20 tokens), and **Solana** (public JSON-RPC) to keep wallet balances and Net Worth updated on schedule with zero keys or custody risk.
+- **Tier 3 — Optional Exchange Read-Only API Sync:**
+  - Encrypted read-only API key integrations for crypto exchanges (e.g., Kraken, Coinbase), complementing existing Plaid support for Coinbase and Robinhood.
+
 ---
 
 ## Additional Ideas

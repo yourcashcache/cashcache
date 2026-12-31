@@ -189,6 +189,19 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 		rmdStartAge, firstRMDReal, firstRMDNom, peakRMDReal,
 	)
 
+	histBacktest := runHistoricalBacktest(
+		snap, p, float64(projRetireReal), retireSpendReal, ssFactor, retEffTax, healthcareByYear, childByYear,
+	)
+	retireDefReal := 0.0
+	if retireIdx >= 0 && retireIdx < len(years) && years[retireIdx].Deflator > 0 {
+		retireDefReal = float64(years[retireIdx].TaxDeferredCents) / years[retireIdx].Deflator
+	}
+	retStatePct := p.StateTaxRatePct
+	if p.RetirementStateTaxRatePct != nil {
+		retStatePct = *p.RetirementStateTaxRatePct
+	}
+	rothOpt := buildRothOptimizer(p, snap, retireDefReal, rmdStartAge, realPct/100.0, retStatePct, hcSummary)
+
 	return PlanResult{
 		EffectiveCurrentAge:            p.CurrentAge,
 		BirthYear:                      birthYear,
@@ -220,6 +233,8 @@ func Evaluate(snap Snapshot, p Profile) PlanResult {
 		EarlyRetirementBridge:          earlyBridge,
 		ChildrenSummary:                childSummary,
 		PreMedicareHealthcare:          hcSummary,
+		HistoricalBacktest:             histBacktest,
+		RothOptimizer:                  rothOpt,
 	}
 }
 

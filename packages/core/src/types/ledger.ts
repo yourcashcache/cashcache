@@ -370,6 +370,66 @@ export interface ReviewQueueResponse {
   transfer_suggestions: TransferSuggestion[];
 }
 
+export interface AccountReconciliationItem {
+  account_id: string;
+  account_name: string;
+  account_type: string;
+  institution_name?: string;
+  provider?: string;
+  connection_status?: string;
+  last_synced_at?: string | null;
+  stale_hours?: number;
+  reported_balance_cents: number;
+  ledger_sum_cents: number;
+  drift_cents: number;
+  posted_count: number;
+  pending_count: number;
+  needs_attention: boolean;
+}
+
+export interface AccountReconciliationResponse {
+  accounts: AccountReconciliationItem[];
+  stale_connection_count: number;
+  total_abs_drift_cents: number;
+}
+
+export interface DocumentMeta {
+  id: string;
+  owner_user_id: string;
+  entity_type: 'transaction' | 'account' | 'mortgage' | 'general';
+  entity_id: string;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256_hex: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface CFOBriefing {
+  month: string;
+  prior_month: string;
+  net_worth_cents: number;
+  income_cents: number;
+  expense_cents: number;
+  prior_income_cents: number;
+  prior_expense_cents: number;
+  savings_rate_pct: number;
+  uncategorized_count: number;
+  unhealthy_connections: number;
+  tlh_candidate_count: number;
+  tlh_loss_cents: number;
+  taxable_cash_cents: number;
+  retirement_success_pct: number;
+  highlights: string[];
+}
+
+export interface OnboardingStatus {
+  account_count: number;
+  completed: boolean;
+  has_demo_data: boolean;
+}
+
 export interface RuleCondition {
   field: 'description' | 'merchant' | 'account_id' | 'amount_cents' | 'type';
   op: 'contains' | 'equals' | 'starts_with' | 'regex' | 'gt' | 'lt' | 'gte' | 'lte';

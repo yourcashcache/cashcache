@@ -18,10 +18,12 @@
   import { dismissMissingItem as persistDismissMissing, readDismissedMissing } from '../lib/missingInfo';
   import type {
     CategoryGroup,
+    CFOBriefing,
     DashboardSummary,
     MissingInfoItem,
     MonthlyBudgetSummary,
     NetWorthHistory,
+    OnboardingStatus,
     TaxProfileResponse,
     Transaction
   } from '../lib/types';
@@ -53,6 +55,10 @@
   let dismissedMissing = $state<string[]>([]);
   let taxModalOpen = $state(false);
   let taxProfileData = $state<TaxProfileResponse | null>(null);
+  let cfoBriefing = $state<CFOBriefing | null>(null);
+  let cfoExpanded = $state(false);
+  let onboarding = $state<OnboardingStatus | null>(null);
+  let demoBusy = $state(false);
   let lastDataVer = ui.dataVersion;
 
   function dismissMissingItem(id: string) {
@@ -290,9 +296,51 @@
     }
   }
 
+  async function loadFlagshipCards() {
+    try {
+      const [ob, cfo] = await Promise.all([
+        api.getOnboardingStatus().catch(() => null),
+        api.getCFOBriefing().catch(() => null)
+      ]);
+      onboarding = ob;
+      cfoBriefing = cfo;
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function handleSeedDemo() {
+    demoBusy = true;
+    try {
+      await api.seedDemoData();
+      ui.toast.success('Demo household created — explore freely!');
+      ui.bumpDataVersion();
+      await Promise.all([load(), loadFlagshipCards()]);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to create demo data';
+    } finally {
+      demoBusy = false;
+    }
+  }
+
+  async function handleClearDemo() {
+    demoBusy = true;
+    try {
+      await api.clearDemoData();
+      ui.toast.success('Demo data removed');
+      ui.bumpDataVersion();
+      await Promise.all([load(), loadFlagshipCards()]);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to clear demo data';
+    } finally {
+      demoBusy = false;
+    }
+  }
+
   onMount(() => {
     dismissedMissing = readDismissedMissing();
     void load();
+    void loadFlagshipCards();
   });
 </script>
 
@@ -383,6 +431,47 @@
       onAction={handleMissingAction}
       onDismiss={dismissMissingItem}
     />
+
+    <!-- First-Run Onboarding / Demo Mode -->
+    {#if onboarding?.has_demo_data}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2.5 text-xs text-indigo-200">
+        <span><strong>Demo Household Active</strong> — exploring synthetic sample accounts &amp; transactions.</span>
+        <button type="button" disabled={demoBusy} onclick={handleClearDemo} class="rounded-lg bg-indigo-500 px-3 py-1 text-[11px] font-semibold text-white hover:bg-indigo-400 disabled:opacity-50">
+          {demoBusy ? 'Clearing…' : 'Clear Demo Data'}
+        </button>
+      </div>
+    {:else if onboarding && !onboarding.completed}
+      <div class="rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.06] p-4 text-xs">
+        <div class="mb-2 text-sm font-semibold text-emerald-200">Welcome to CashCache — Get Started in 3 Steps</div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick={openTaxProfileModal} class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800">1. Set State &amp; Tax Profile</button>
+          <button type="button" onclick={() => onNavigate('budgets')} class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800">2. Pick Starter Categories</button>
+          <button type="button" onclick={() => onNavigate('connections')} class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800">3. Connect Bank</button>
+          <button type="button" disabled={demoBusy} onclick={handleSeedDemo} class="ml-auto rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">
+            {demoBusy ? 'Seeding…' : 'Try Demo Household'}
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Monthly CFO Briefing -->
+    {#if cfoBriefing && cfoBriefing.highlights.length > 0}
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-xs">
+        <button type="button" onclick={() => (cfoExpanded = !cfoExpanded)} class="flex w-full items-center justify-between gap-2 text-left">
+          <span class="font-semibold text-white">Monthly CFO Briefing ({cfoBriefing.month})</span>
+          <span class="text-[11px] text-slate-400 tabular-nums">
+            Savings {cfoBriefing.savings_rate_pct.toFixed(1)}% · Retire Success {cfoBriefing.retirement_success_pct.toFixed(0)}% · {cfoExpanded ? 'Hide' : 'Show highlights'}
+          </span>
+        </button>
+        {#if cfoExpanded}
+          <ul class="mt-2.5 list-disc space-y-1 pl-4 text-slate-300">
+            {#each cfoBriefing.highlights as h}
+              <li>{h}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
 
     <!-- Interactive KPI cards -->
     <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

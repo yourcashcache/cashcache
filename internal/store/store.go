@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"cashcache/internal/domain"
+	"cashcache/internal/investments"
 	"cashcache/internal/providers"
 )
 
@@ -126,6 +127,15 @@ type Store interface {
 	ListMerchantAliases(ctx context.Context) ([]domain.MerchantAlias, error)
 	UpsertMerchantAlias(ctx context.Context, alias *domain.MerchantAlias) error
 	DeleteMerchantAlias(ctx context.Context, id string) error
+
+	// Tax Lots & Encrypted Document Vault
+	ListTaxLots(ctx context.Context, accountID, securityID string) ([]investments.TaxLot, error)
+	CreateTaxLot(ctx context.Context, lot *investments.TaxLot) error
+	DeleteTaxLot(ctx context.Context, id string) error
+	ListDocuments(ctx context.Context, ownerUserID, entityType, entityID string) ([]domain.DocumentMeta, error)
+	GetDocument(ctx context.Context, id string) (*domain.DocumentMeta, error)
+	CreateDocument(ctx context.Context, doc *domain.DocumentMeta) error
+	DeleteDocument(ctx context.Context, id string) error
 
 	// Recurring Rules & Occurrences
 	ListRecurringRules(ctx context.Context) ([]domain.RecurringRule, error)

@@ -20,6 +20,7 @@
   } from 'lucide-svelte';
   import EChart from './EChart.svelte';
   import MoneyInput from './MoneyInput.svelte';
+  import RetirementAdvancedCards from './RetirementAdvancedCards.svelte';
   import SegmentedControl from './SegmentedControl.svelte';
   import TaxProfileModal from './TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -1914,6 +1915,8 @@
     {/if}
 
     <!-- Tax-Advantage Optimization Section -->
+    <RetirementAdvancedCards {plan} buildCurrentProfile={buildProfile} />
+
     <div class="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>

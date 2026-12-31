@@ -747,6 +747,11 @@ export default function InvestmentsScreen() {
                           masked: privacyMask,
                         })}
                       </Text>
+                      {portfolio.portfolio_xirr_pct != null ? (
+                        <Text style={[styles.micro, { color: colors.primaryBright }]}>
+                          XIRR {portfolio.portfolio_xirr_pct.toFixed(1)}%
+                        </Text>
+                      ) : null}
                     </View>
 
                     <View style={[styles.kpiBox, { backgroundColor: colors.surfaceAlt }]}>

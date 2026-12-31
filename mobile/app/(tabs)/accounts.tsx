@@ -35,7 +35,7 @@ import {
   formatMoney,
   todayISO,
 } from '@cashcache/core';
-import type { Account } from '@cashcache/core';
+import type { Account, AccountReconciliationResponse } from '@cashcache/core';
 import { MortgageEvalSheet } from '@/components/MortgageEvalSheet';
 import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
@@ -95,6 +95,11 @@ export default function AccountsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshingValId, setRefreshingValId] = useState<string | null>(null);
+  const [reconData, setReconData] = useState<AccountReconciliationResponse | null>(null);
+
+  useEffect(() => {
+    void api.getAccountReconciliation().then(setReconData).catch(() => {});
+  }, [api]);
 
   const [evalAccount, setEvalAccount] = useState<Account | null>(null);
 
@@ -376,6 +381,30 @@ export default function AccountsScreen() {
         </View>
 
         {/* Totals Strip */}
+        {reconData && (reconData.stale_connection_count > 0 || reconData.total_abs_drift_cents >= 100) ? (
+          <View
+            style={{
+              padding: spacing.md,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: colors.warning,
+              backgroundColor: colors.warningMuted,
+              marginBottom: spacing.sm,
+            }}
+          >
+            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 12 }}>
+              Sync Health &amp; Reconciliation
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
+              {reconData.stale_connection_count > 0
+                ? `${reconData.stale_connection_count} stale connection(s)`
+                : 'Connections healthy'}
+              {reconData.total_abs_drift_cents >= 100
+                ? ` · Drift ${formatMoney(reconData.total_abs_drift_cents, 'USD', { masked: privacyMask })}`
+                : ''}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.totalsRow}>
           <View style={[styles.totalCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
             <Text style={[styles.kpiLabel, { color: colors.textSubtle }]} numberOfLines={1}>

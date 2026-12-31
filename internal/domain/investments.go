@@ -447,6 +447,7 @@ type PortfolioSummary struct {
 	TotalInvestmentAccountsCents int64                      `json:"total_investment_accounts_cents"`
 	TotalCostBasisCents          int64                      `json:"total_cost_basis_cents"`
 	TotalUnrealizedGainCents     int64                      `json:"total_unrealized_gain_cents"`
+	PortfolioXIRRPct             *float64                   `json:"portfolio_xirr_pct,omitempty"`
 	HistoryRange                 string                     `json:"history_range,omitempty"`
 	Holdings                     []HoldingView              `json:"holdings"`
 	AllocationByAssetClass       []AllocationSlice          `json:"allocation_by_asset_class"`

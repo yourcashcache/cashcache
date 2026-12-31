@@ -419,6 +419,49 @@ export interface BenchmarkHoldingMover {
   price_date: string;
 }
 
+export interface TaxLot {
+  id: string;
+  account_id: string;
+  security_id: string;
+  ticker?: string;
+  security_name?: string;
+  account_name?: string;
+  acquired_date: string;
+  quantity_micros: number;
+  remaining_micros: number;
+  cost_basis_cents: number;
+  source: string;
+  notes?: string;
+  holding_period?: 'short_term' | 'long_term' | 'unknown';
+  unrealized_cents?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface LotSalePreview {
+  allocations: Array<{
+    lot_id: string;
+    acquired_date: string;
+    sold_quantity_micros: number;
+    basis_allocated_cents: number;
+    proceeds_cents: number;
+    gain_loss_cents: number;
+    term: 'short_term' | 'long_term';
+  }>;
+  short_term_cents: number;
+  long_term_cents: number;
+  wash_sale_risk: boolean;
+  wash_sale_date?: string;
+  wash_sale_account?: string;
+}
+
+export interface BrokerageCSVImportResult {
+  broker_detected: string;
+  parsed_count: number;
+  imported_txns: number;
+  created_lots: number;
+}
+
 export interface PortfolioBenchmarkResponse {
   benchmark_symbol: string;
   benchmark_label: string;
@@ -485,6 +528,7 @@ export interface PortfolioSummary {
   total_investment_accounts_cents: number;
   total_cost_basis_cents: number;
   total_unrealized_gain_cents: number;
+  portfolio_xirr_pct?: number | null;
   history_range?: string;
   holdings: HoldingView[];
   allocation_by_asset_class: AllocationSlice[];

@@ -3271,6 +3271,267 @@ paths:
             application/json:
               schema: { type: object }
 
+  /api/v1/retirement/scenarios:
+    get:
+      tags: [Retirement]
+      summary: List saved retirement scenarios for side-by-side comparison
+      responses:
+        "200":
+          description: Saved scenarios
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      tags: [Retirement]
+      summary: Save or update a named retirement scenario (max 6)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Saved scenario
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/retirement/scenarios/{id}:
+    delete:
+      tags: [Retirement]
+      summary: Delete a saved retirement scenario
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated scenario list
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/retirement/compare:
+    post:
+      tags: [Retirement]
+      summary: Evaluate 1 to 5 retirement scenarios side-by-side
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Side-by-side comparison results
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/investments/lots:
+    get:
+      tags: [Investments]
+      summary: List tax lots filtered optionally by account or security
+      responses:
+        "200":
+          description: Tax lots
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      tags: [Investments]
+      summary: Create a manual tax lot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: Created tax lot
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/investments/lots/{id}:
+    delete:
+      tags: [Investments]
+      summary: Delete a tax lot
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted confirmation
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/investments/lots/preview-sale:
+    post:
+      tags: [Investments]
+      summary: Preview FIFO STCG/LTCG allocation and cross-account 30-day wash-sale window
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Sale preview
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/investments/import/csv:
+    post:
+      tags: [Investments]
+      summary: Import brokerage trade CSV (Fidelity, Vanguard, Schwab, IBKR) into transactions and tax lots
+      responses:
+        "200":
+          description: Import summary
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/accounts/reconciliation:
+    get:
+      tags: [Accounts]
+      summary: Compute per-account ledger sum vs reported balance drift and sync staleness
+      responses:
+        "200":
+          description: Reconciliation report
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/accounts/{id}/reconcile:
+    post:
+      tags: [Accounts]
+      summary: Reconcile an account balance with optional adjustment transaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Reconciled account
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/documents:
+    get:
+      tags: [System]
+      summary: List encrypted vault document metadata
+      responses:
+        "200":
+          description: Document list
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      tags: [System]
+      summary: Upload an encrypted document to the user's DEK-protected vault
+      responses:
+        "201":
+          description: Uploaded document metadata
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/documents/{id}/download:
+    get:
+      tags: [System]
+      summary: Decrypt and download a vault document owned by the current user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Decrypted file stream
+
+  /api/v1/documents/{id}:
+    delete:
+      tags: [System]
+      summary: Delete a vault document and encrypted blob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted confirmation
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/reports/cfo-briefing:
+    get:
+      tags: [Reports]
+      summary: Generate monthly executive CFO briefing digest
+      responses:
+        "200":
+          description: CFO briefing summary
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/onboarding/status:
+    get:
+      tags: [System]
+      summary: Get first-run onboarding and demo-data status
+      responses:
+        "200":
+          description: Onboarding status
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/onboarding/complete:
+    post:
+      tags: [System]
+      summary: Mark onboarding wizard completed
+      responses:
+        "200":
+          description: Completed confirmation
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/onboarding/seed-demo:
+    post:
+      tags: [System]
+      summary: Seed a realistic synthetic demo household tagged for clean removal
+      responses:
+        "200":
+          description: Seeded summary
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/onboarding/clear-demo:
+    post:
+      tags: [System]
+      summary: Remove synthetic demo accounts seeded for the current user
+      responses:
+        "200":
+          description: Cleared summary
+          content:
+            application/json:
+              schema: { type: object }
+
 components:
   securitySchemes:
     BearerAuth:

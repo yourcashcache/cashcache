@@ -11,6 +11,7 @@
   import Modal from '../components/Modal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import PortfolioBenchmarkCard from '../components/PortfolioBenchmarkCard.svelte';
+  import TaxLotsModal from '../components/TaxLotsModal.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
@@ -142,6 +143,7 @@
 
   // Quick tax profile modal
   let taxModalOpen = $state(false);
+  let showTaxLots = $state(false);
   let taxProfileData = $state<TaxProfileResponse | null>(null);
 
   async function openTaxProfileModal() {
@@ -531,7 +533,13 @@
       <h2 class="text-2xl font-semibold tracking-tight text-white">Investments</h2>
       <p class="text-sm text-slate-400">Holdings, cost basis coverage, concentration, tax-loss harvesting &amp; dividend income</p>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
+      <button
+        onclick={() => (showTaxLots = true)}
+        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+      >
+        Tax Lots &amp; CSV
+      </button>
       <button
         onclick={() => (showAddTxn = true)}
         class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
@@ -624,7 +632,7 @@
           {formatMoney(data.analytics?.trailing_12m_dividends_cents ?? 0)}
         </div>
         <div class="mt-0.5 truncate text-[11px] text-slate-500 tabular-nums">
-          Yield {data.analytics?.trailing_portfolio_yield_pct.toFixed(2) ?? '0.00'}% · YoC {data.analytics?.portfolio_yield_on_cost_pct.toFixed(2) ?? '0.00'}%
+          Yield {data.analytics?.trailing_portfolio_yield_pct.toFixed(2) ?? '0.00'}% · YoC {data.analytics?.portfolio_yield_on_cost_pct.toFixed(2) ?? '0.00'}%{data.portfolio_xirr_pct != null ? ` · XIRR ${data.portfolio_xirr_pct.toFixed(1)}%` : ''}
         </div>
       </div>
     </div>
@@ -1350,6 +1358,14 @@
       selectedHolding = null;
       openCostBasisModal(h);
     }}
+  />
+{/if}
+
+{#if showTaxLots}
+  <TaxLotsModal
+    investmentAccounts={invAccounts}
+    onClose={() => (showTaxLots = false)}
+    onImported={() => void load()}
   />
 {/if}
 

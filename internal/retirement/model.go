@@ -406,4 +406,14 @@ type PlanResult struct {
 	EarlyRetirementBridge *EarlyRetirementBridge        `json:"early_retirement_bridge,omitempty"`
 	ChildrenSummary       *ChildrenExpenseSummary       `json:"children_summary,omitempty"`
 	PreMedicareHealthcare *PreMedicareHealthcareSummary `json:"pre_medicare_healthcare,omitempty"`
+	HistoricalBacktest    *HistoricalBacktestSummary    `json:"historical_backtest,omitempty"`
+	RothOptimizer         *RothOptimizerSummary         `json:"roth_optimizer,omitempty"`
+}
+
+// SavedScenario stores a named retirement profile for side-by-side comparison.
+type SavedScenario struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Profile   Profile `json:"profile"`
+	UpdatedAt string  `json:"updated_at"`
 }

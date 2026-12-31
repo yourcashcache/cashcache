@@ -1,12 +1,15 @@
 import type {
   Account,
+  AccountReconciliationResponse,
   AppLockPrefs,
   AuthStatus,
   BackupInfo,
   BackupsResponse,
+  BrokerageCSVImportResult,
   CashFlowReport,
   Category,
   CategoryGroup,
+  CFOBriefing,
   CMSIntegrationStatus,
   ConnectionsResponse,
   CSVImportResult,
@@ -14,10 +17,12 @@ import type {
   DeviceLoginRequest,
   DeviceLoginResponse,
   DeviceTokenInfo,
+  DocumentMeta,
   Goal,
   HealthcareQuoteResponse,
   HoldingDetail,
   InvestmentActivityResponse,
+  LotSalePreview,
   MerchantAlias,
   MerchantInsights,
   MerchantSummary,
@@ -29,6 +34,7 @@ import type {
   NotificationPrefs,
   NotificationStatusResponse,
   OFXImportResult,
+  OnboardingStatus,
   PasskeyAttestation,
   PasskeyAuthenticatorSelection,
   PasskeyInfo,
@@ -52,9 +58,11 @@ import type {
   ReviewQueueResponse,
   Rule,
   RuleApplyResult,
+  SavedRetirementScenario,
   ServerMeta,
   SyncRun,
   Tag,
+  TaxLot,
   TaxProfile,
   TaxProfileResponse,
   TOTPSetupResponse,
@@ -884,6 +892,119 @@ export function createApiClient(options: ApiClientOptions = {}) {
     deleteMerchantAlias: (id: string) =>
       request<{ deleted: boolean }>(`/merchants/aliases/${encodeURIComponent(id)}`, {
         method: 'DELETE'
+      }),
+
+    // Phase 2: Retirement Scenarios
+    listRetirementScenarios: () =>
+      request<{ scenarios: SavedRetirementScenario[] }>('/retirement/scenarios'),
+    saveRetirementScenario: (body: { id?: string; name: string; profile: RetirementProfile }) =>
+      request<{ scenario: SavedRetirementScenario; scenarios: SavedRetirementScenario[] }>(
+        '/retirement/scenarios',
+        { method: 'POST', body: JSON.stringify(body) }
+      ),
+    deleteRetirementScenario: (id: string) =>
+      request<{ scenarios: SavedRetirementScenario[] }>(
+        `/retirement/scenarios/${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      ),
+    compareRetirementScenarios: (
+      scenarios: Array<{ id: string; name: string; profile: RetirementProfile }>
+    ) =>
+      request<{ results: Array<{ id: string; name: string; plan: RetirementPlanResult }> }>(
+        '/retirement/compare',
+        { method: 'POST', body: JSON.stringify({ scenarios }) }
+      ),
+
+    // Phase 2: Tax Lots & Brokerage CSV Import
+    listTaxLots: (accountID = '', securityID = '') => {
+      const qs = new URLSearchParams();
+      if (accountID) qs.set('account_id', accountID);
+      if (securityID) qs.set('security_id', securityID);
+      const q = qs.toString();
+      return request<{ lots: TaxLot[] }>(`/investments/lots${q ? `?${q}` : ''}`);
+    },
+    createTaxLot: (body: {
+      account_id: string;
+      security_id: string;
+      acquired_date: string;
+      quantity_micros: number;
+      cost_basis_cents: number;
+      notes?: string;
+    }) => request<TaxLot>('/investments/lots', { method: 'POST', body: JSON.stringify(body) }),
+    deleteTaxLot: (id: string) =>
+      request<{ deleted: boolean }>(`/investments/lots/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      }),
+    previewLotSale: (body: {
+      account_id: string;
+      security_id: string;
+      sell_qty_micros: number;
+      price_micros: number;
+      sale_date?: string;
+    }) =>
+      request<LotSalePreview>('/investments/lots/preview-sale', {
+        method: 'POST',
+        body: JSON.stringify(body)
+      }),
+    importBrokerageCSV: (accountID: string, file: File) => {
+      const fd = new FormData();
+      fd.append('account_id', accountID);
+      fd.append('file', file);
+      return request<BrokerageCSVImportResult>('/investments/import/csv', {
+        method: 'POST',
+        body: fd
+      });
+    },
+
+    // Phase 3: Reconciliation & Encrypted Document Vault
+    getAccountReconciliation: () =>
+      request<AccountReconciliationResponse>('/accounts/reconciliation'),
+    reconcileAccount: (
+      id: string,
+      body: { target_balance_cents: number; notes?: string; create_adjustment?: boolean }
+    ) =>
+      request<{ account: Account; delta_cents: number; adjustment?: Transaction }>(
+        `/accounts/${encodeURIComponent(id)}/reconcile`,
+        { method: 'POST', body: JSON.stringify(body) }
+      ),
+    listDocuments: (entityType = '', entityID = '') => {
+      const qs = new URLSearchParams();
+      if (entityType) qs.set('entity_type', entityType);
+      if (entityID) qs.set('entity_id', entityID);
+      const q = qs.toString();
+      return request<{ documents: DocumentMeta[] }>(`/documents${q ? `?${q}` : ''}`);
+    },
+    uploadDocument: (body: {
+      entity_type: 'transaction' | 'account' | 'mortgage' | 'general';
+      entity_id: string;
+      file: File;
+      notes?: string;
+    }) => {
+      const fd = new FormData();
+      fd.append('entity_type', body.entity_type);
+      fd.append('entity_id', body.entity_id);
+      if (body.notes) fd.append('notes', body.notes);
+      fd.append('file', body.file);
+      return request<DocumentMeta>('/documents', { method: 'POST', body: fd });
+    },
+    deleteDocument: (id: string) =>
+      request<{ deleted: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    documentDownloadUrl: (id: string) =>
+      `${apiBase}/documents/${encodeURIComponent(id)}/download`,
+
+    // Phase 4: CFO Briefing, Onboarding & Demo Mode
+    getCFOBriefing: () => request<CFOBriefing>('/reports/cfo-briefing'),
+    getOnboardingStatus: () => request<OnboardingStatus>('/onboarding/status'),
+    completeOnboarding: () =>
+      request<{ completed: boolean }>('/onboarding/complete', { method: 'POST' }),
+    seedDemoData: () =>
+      request<{ seeded: boolean; already_present?: boolean; accounts_created: number }>(
+        '/onboarding/seed-demo',
+        { method: 'POST' }
+      ),
+    clearDemoData: () =>
+      request<{ cleared: boolean; accounts_removed: number }>('/onboarding/clear-demo', {
+        method: 'POST'
       })
   };
 }

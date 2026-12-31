@@ -23,8 +23,10 @@ import {
 import { formatDateHeading, formatMoney, safeHexColor } from '@cashcache/core';
 import type {
   CategoryGroup,
+  CFOBriefing,
   DashboardSummary,
   MonthlyBudgetSummary,
+  OnboardingStatus,
   Tag,
   Transaction,
 } from '@cashcache/core';
@@ -67,6 +69,15 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null);
+  const [cfoBriefing, setCfoBriefing] = useState<CFOBriefing | null>(null);
+  const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
+
+  useEffect(() => {
+    void Promise.all([
+      api.getCFOBriefing().then(setCfoBriefing).catch(() => {}),
+      api.getOnboardingStatus().then(setOnboarding).catch(() => {}),
+    ]);
+  }, [api]);
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -382,6 +393,61 @@ export default function HomeScreen() {
                     </Pressable>
                   );
                 })}
+              </View>
+            ) : null}
+
+            {/* Demo Mode Banner */}
+            {onboarding?.has_demo_data ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.accentMuted, borderColor: colors.accent },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={[styles.attentionTitle, { color: colors.text }]}>
+                    Demo Household Active
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      void api
+                        .clearDemoData()
+                        .then(() => {
+                          setOnboarding({ account_count: 0, completed: false, has_demo_data: false });
+                          void loadData(true);
+                        })
+                        .catch(() => {});
+                    }}
+                  >
+                    <Text style={[styles.attentionTitle, { color: colors.accent }]}>Clear</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Monthly CFO Briefing */}
+            {cfoBriefing && cfoBriefing.highlights.length > 0 ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  CFO Briefing ({cfoBriefing.month})
+                </Text>
+                <Text style={[styles.attentionTitle, { color: colors.primary, marginTop: 2 }]}>
+                  Savings {cfoBriefing.savings_rate_pct.toFixed(1)}% · Retire{' '}
+                  {cfoBriefing.retirement_success_pct.toFixed(0)}%
+                </Text>
+                {cfoBriefing.highlights.slice(0, 3).map((h, i) => (
+                  <Text
+                    key={i}
+                    style={{ color: colors.textMuted, fontSize: 12, marginTop: 3 }}
+                  >
+                    • {h}
+                  </Text>
+                ))}
               </View>
             ) : null}
 

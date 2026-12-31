@@ -14,6 +14,7 @@ import (
 
 	"cashcache/internal/auth"
 	"cashcache/internal/domain"
+	"cashcache/internal/investments"
 	"cashcache/internal/marketdata"
 	"cashcache/internal/networth"
 	"cashcache/internal/providers"
@@ -266,11 +267,46 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		now,
 	)
 
+	var portfolioXIRR *float64
+	if totalHoldings > 0 && len(allRecentTxns) > 0 {
+		flows := make([]investments.CashFlowPoint, 0, len(allRecentTxns)+1)
+		for _, tx := range allRecentTxns {
+			dt, err := time.Parse("2006-01-02", tx.Date)
+			if err != nil {
+				continue
+			}
+			amt := tx.AmountCents
+			if amt == 0 {
+				continue
+			}
+			sub := strings.ToLower(tx.Subtype)
+			switch sub {
+			case "buy", "contribution":
+				if amt > 0 {
+					amt = -amt
+				}
+				flows = append(flows, investments.CashFlowPoint{Date: dt, AmountCents: amt})
+			case "sell", "dividend", "interest", "distribution":
+				if amt < 0 {
+					amt = -amt
+				}
+				flows = append(flows, investments.CashFlowPoint{Date: dt, AmountCents: amt})
+			}
+		}
+		if len(flows) > 0 {
+			flows = append(flows, investments.CashFlowPoint{Date: now, AmountCents: totalHoldings})
+			if x, ok := investments.ComputeXIRR(flows); ok && x > -95 && x < 500 {
+				portfolioXIRR = &x
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, domain.PortfolioSummary{
 		TotalHoldingsValueCents:      totalHoldings,
 		TotalInvestmentAccountsCents: totalInvAccounts,
 		TotalCostBasisCents:          totalCost,
 		TotalUnrealizedGainCents:     totalGain,
+		PortfolioXIRRPct:             portfolioXIRR,
 		HistoryRange:                 histRange,
 		Holdings:                     holdings,
 		AllocationByAssetClass:       buildSlices(byAssetClass, totalHoldings, assetClassLabel),

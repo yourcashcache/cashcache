@@ -5,6 +5,7 @@
   import MoneyInput from '../components/MoneyInput.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Modal from '../components/Modal.svelte';
+  import ReconciliationCard from '../components/ReconciliationCard.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatAccountType, formatMoney, trimInput } from '../lib/format';
   import type { Account, MortgageProfile } from '../lib/types';
@@ -390,6 +391,7 @@
     </div>
   {:else}
     <div class="space-y-6">
+      <ReconciliationCard onReconciled={() => void load()} />
       {#each grouped as [type, items]}
         <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <button

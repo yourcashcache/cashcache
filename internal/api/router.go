@@ -301,10 +301,12 @@ func (s *Server) buildRouter() http.Handler {
 
 				priv.Get("/accounts", s.handleListAccounts)
 				priv.Post("/accounts", s.handleCreateAccount)
+				priv.Get("/accounts/reconciliation", s.handleAccountReconciliation)
 				priv.Get("/accounts/{id}", s.handleGetAccount)
 				priv.Patch("/accounts/{id}", s.handleUpdateAccount)
 				priv.Delete("/accounts/{id}", s.handleDeleteAccount)
 				priv.Post("/accounts/{id}/balance", s.handleUpdateAccountBalance)
+				priv.Post("/accounts/{id}/reconcile", s.handleReconcileAccount)
 
 				priv.Get("/transactions", s.handleListTransactions)
 				priv.Post("/transactions", s.handleCreateTransaction)
@@ -327,6 +329,17 @@ func (s *Server) buildRouter() http.Handler {
 
 				priv.Get("/reports/cashflow", s.handleCashFlowReport)
 				priv.Get("/reports/analytics", s.handleReportsAnalytics)
+				priv.Get("/reports/cfo-briefing", s.handleCFOBriefing)
+
+				priv.Get("/onboarding/status", s.handleOnboardingStatus)
+				priv.Post("/onboarding/complete", s.handleOnboardingComplete)
+				priv.Post("/onboarding/seed-demo", s.handleSeedDemo)
+				priv.Post("/onboarding/clear-demo", s.handleClearDemo)
+
+				priv.Get("/documents", s.handleListDocuments)
+				priv.Post("/documents", s.handleUploadDocument)
+				priv.Get("/documents/{id}/download", s.handleDownloadDocument)
+				priv.Delete("/documents/{id}", s.handleDeleteDocument)
 
 				priv.Get("/categories", s.handleListCategories)
 				priv.Post("/categories", s.handleCreateCategory)
@@ -387,6 +400,11 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Delete("/investments/holdings/{id}", s.handleDeleteHolding)
 				priv.Patch("/investments/securities/{id}", s.handleUpdateSecurity)
 				priv.Post("/investments/transactions", s.handleCreateInvestmentTxn)
+				priv.Get("/investments/lots", s.handleListTaxLots)
+				priv.Post("/investments/lots", s.handleCreateTaxLot)
+				priv.Delete("/investments/lots/{id}", s.handleDeleteTaxLot)
+				priv.Post("/investments/lots/preview-sale", s.handlePreviewLotSale)
+				priv.Post("/investments/import/csv", s.handleImportBrokerageCSV)
 
 				priv.Get("/tax-profile", s.handleGetTaxProfile)
 				priv.Put("/tax-profile", s.handleSaveTaxProfile)
@@ -413,6 +431,10 @@ func (s *Server) buildRouter() http.Handler {
 				priv.Put("/retirement/profile", s.handleSaveRetirementProfile)
 				priv.Post("/retirement/evaluate", s.handleEvaluateRetirement)
 				priv.Post("/retirement/healthcare-quote", s.handleLookupHealthcareQuote)
+				priv.Get("/retirement/scenarios", s.handleListRetirementScenarios)
+				priv.Post("/retirement/scenarios", s.handleSaveRetirementScenario)
+				priv.Delete("/retirement/scenarios/{id}", s.handleDeleteRetirementScenario)
+				priv.Post("/retirement/compare", s.handleCompareRetirementScenarios)
 			})
 		})
 	})

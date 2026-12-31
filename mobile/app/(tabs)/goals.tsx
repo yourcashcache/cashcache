@@ -1059,6 +1059,109 @@ export default function GoalsScreen() {
                   </View>
                 ) : null}
 
+                {/* Historical Sequence-of-Returns Backtest */}
+                {plan.historical_backtest ? (
+                  <View
+                    style={[
+                      styles.card,
+                      { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+                    ]}
+                  >
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>
+                      Historical Backtest (1928–2025)
+                    </Text>
+                    <View style={styles.listRow}>
+                      <Text style={[styles.captionText, { color: colors.textMuted }]}>
+                        Cohort Survival ({plan.historical_backtest.cohorts_tested} tested)
+                      </Text>
+                      <Text
+                        style={[
+                          styles.rowAmount,
+                          {
+                            color:
+                              plan.historical_backtest.success_rate_pct >= 85
+                                ? colors.primary
+                                : colors.warning,
+                          },
+                        ]}
+                      >
+                        {plan.historical_backtest.success_rate_pct.toFixed(1)}%
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                      {plan.historical_backtest.named_cohorts.map((c) => (
+                        <View
+                          key={c.start_year}
+                          style={{
+                            paddingHorizontal: spacing.sm,
+                            paddingVertical: 4,
+                            borderRadius: radius.sm,
+                            backgroundColor: c.survived
+                              ? colors.primaryMuted
+                              : colors.dangerMuted,
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.microText,
+                              { color: c.survived ? colors.primary : colors.danger },
+                            ]}
+                          >
+                            {c.start_year}: {c.survived ? 'Survived' : `Depl ${c.depletion_age}`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Roth Conversion & Cliff Optimizer */}
+                {plan.roth_optimizer?.applicable ? (
+                  <View
+                    style={[
+                      styles.card,
+                      { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+                    ]}
+                  >
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>
+                      Roth Conversion Optimizer ({plan.roth_optimizer.window_years} yrs)
+                    </Text>
+                    <Text style={[styles.microText, { color: colors.primary }]}>
+                      {plan.roth_optimizer.recommended_reason}
+                    </Text>
+                    {plan.roth_optimizer.strategies.map((st) => (
+                      <View key={st.key} style={styles.listRow}>
+                        <Text
+                          style={[
+                            styles.captionText,
+                            { color: st.recommended ? colors.text : colors.textMuted },
+                          ]}
+                        >
+                          {st.label}
+                          {st.recommended ? ' ★' : ''}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.rowAmount,
+                            {
+                              color:
+                                st.est_tax_savings_vs_baseline_cents > 0
+                                  ? colors.primary
+                                  : colors.textMuted,
+                            },
+                          ]}
+                        >
+                          {st.est_tax_savings_vs_baseline_cents > 0
+                            ? `Save ${formatCompactDollars(st.est_tax_savings_vs_baseline_cents / 100)}`
+                            : st.key === 'baseline'
+                              ? 'Base'
+                              : `${formatCompactDollars(st.est_tax_savings_vs_baseline_cents / 100)}`}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
                 {/* Pre-Medicare ACA Healthcare */}
                 {plan.pre_medicare_healthcare?.applicable ? (
                   <View

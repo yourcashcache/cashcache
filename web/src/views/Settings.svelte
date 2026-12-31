@@ -22,6 +22,7 @@
     Users
   } from 'lucide-svelte';
   import CategoriesManagerCard from '../components/CategoriesManagerCard.svelte';
+  import DocumentVaultPanel from '../components/DocumentVaultPanel.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import TaxProfileForm from '../components/TaxProfileForm.svelte';
   import { api, ApiError } from '../lib/api';
@@ -1590,6 +1591,10 @@
   {/if}
 
   <!-- Backups & Exports -->
+  <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+    <DocumentVaultPanel entityType="general" entityID="general" title="Encrypted Household Document Vault" />
+  </div>
+
   <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2 text-sm font-semibold text-white">

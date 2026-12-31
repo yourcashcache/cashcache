@@ -222,3 +222,17 @@ type ReviewQueueResponse struct {
 	Counts              ReviewQueueCounts    `json:"counts"`
 	TransferSuggestions []TransferSuggestion `json:"transfer_suggestions"`
 }
+
+type DocumentMeta struct {
+	ID          string `json:"id"`
+	OwnerUserID string `json:"owner_user_id"`
+	EntityType  string `json:"entity_type"` // transaction | account | mortgage | general
+	EntityID    string `json:"entity_id"`
+	Filename    string `json:"filename"`
+	MimeType    string `json:"mime_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+	SHA256Hex   string `json:"sha256_hex"`
+	StorageKey  string `json:"-"`
+	Notes       string `json:"notes,omitempty"`
+	CreatedAt   string `json:"created_at"`
+}

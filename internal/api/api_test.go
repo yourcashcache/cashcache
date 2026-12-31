@@ -4192,3 +4192,148 @@ func TestPhase1ReviewQueueMerchantsTransfersAndSinkingFunds(t *testing.T) {
 		t.Fatalf("expected suggested_monthly_cents=10000 for annual $1,200 sinking target")
 	}
 }
+
+func TestPhase2To4FlagshipEndpoints(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, _ := crypto.NewCipher(bytes.Repeat([]byte{0x77}, 32))
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	dataDir := t.TempDir()
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: dataDir})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// 1. Onboarding status -> seed demo -> verify CFO briefing -> clear demo
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/onboarding/status", nil)
+	var onb struct {
+		Completed   bool `json:"completed"`
+		HasDemoData bool `json:"has_demo_data"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&onb)
+	resp.Body.Close()
+	if onb.Completed || onb.HasDemoData {
+		t.Fatalf("expected fresh onboarding state, got %+v", onb)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/onboarding/seed-demo", map[string]any{})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed demo status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/reports/cfo-briefing", nil)
+	var cfo struct {
+		NetWorthCents int64    `json:"net_worth_cents"`
+		Highlights    []string `json:"highlights"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&cfo)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || cfo.NetWorthCents <= 0 || len(cfo.Highlights) == 0 {
+		t.Fatalf("unexpected CFO briefing: status=%d cfo=%+v", resp.StatusCode, cfo)
+	}
+
+	// 2. Account reconciliation
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/accounts/reconciliation", nil)
+	var rec struct {
+		Accounts []accountReconciliationItem `json:"accounts"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&rec)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(rec.Accounts) == 0 {
+		t.Fatalf("unexpected reconciliation response: status=%d", resp.StatusCode)
+	}
+
+	// 3. Retirement scenario save & compare (with Historical Backtest & Roth Optimizer)
+	baseProf := map[string]any{
+		"current_age":                   45,
+		"retirement_age":                58,
+		"life_expectancy_age":           90,
+		"filing_status":                 "mfj",
+		"annual_gross_income_cents":     18000000,
+		"annual_retirement_spend_cents": 9000000,
+		"safe_withdrawal_rate_pct":      4,
+		"social_security_start_age":     67,
+		"inflation_pct":                 2.5,
+		"custom_return_pct":             8,
+		"custom_volatility_pct":         13.5,
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/retirement/scenarios", map[string]any{
+		"name":    "Plan A (58)",
+		"profile": baseProf,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("save scenario status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/retirement/compare", map[string]any{
+		"scenarios": []map[string]any{{"id": "a", "name": "Plan A", "profile": baseProf}},
+	})
+	var cmp struct {
+		Results []struct {
+			Plan struct {
+				HistoricalBacktest *struct {
+					CohortsTested int `json:"cohorts_tested"`
+				} `json:"historical_backtest"`
+				RothOptimizer *struct {
+					Applicable bool `json:"applicable"`
+				} `json:"roth_optimizer"`
+			} `json:"plan"`
+		} `json:"results"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&cmp)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(cmp.Results) != 1 || cmp.Results[0].Plan.HistoricalBacktest == nil || cmp.Results[0].Plan.HistoricalBacktest.CohortsTested < 20 {
+		t.Fatalf("unexpected compare response: status=%d res=%+v", resp.StatusCode, cmp)
+	}
+
+	// 4. Encrypted document vault upload -> download -> verify roundtrip -> delete
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("entity_type", "general")
+	_ = mw.WriteField("entity_id", "general")
+	fw, _ := mw.CreateFormFile("file", "receipt.txt")
+	_, _ = fw.Write([]byte("Whole Foods Receipt $123.45"))
+	mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/documents", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Requested-With", "fetch")
+	resp, err = client.Do(req)
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload doc failed: status=%v err=%v", resp, err)
+	}
+	var doc domain.DocumentMeta
+	_ = json.NewDecoder(resp.Body).Decode(&doc)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/documents/"+doc.ID+"/download", nil)
+	plain, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(plain) != "Whole Foods Receipt $123.45" {
+		t.Fatalf("download doc mismatch: status=%d body=%q", resp.StatusCode, string(plain))
+	}
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/documents/"+doc.ID, nil)
+	resp.Body.Close()
+
+	// 5. Clear demo data cleanly
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/onboarding/clear-demo", map[string]any{})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("clear demo status=%d", resp.StatusCode)
+	}
+}

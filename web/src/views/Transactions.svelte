@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
+  import DocumentVaultPanel from '../components/DocumentVaultPanel.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import MerchantDetailModal from '../components/MerchantDetailModal.svelte';
   import Modal from '../components/Modal.svelte';
@@ -1873,6 +1874,7 @@
         <label class="flex items-center gap-2 text-xs text-slate-300">
           <input type="checkbox" bind:checked={editExcluded} /> Exclude from budget &amp; cash-flow reports
         </label>
+        <DocumentVaultPanel entityType="transaction" entityID={editTxn.id} title="Receipt & Document Attachments" />
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick={() => (editTxn = null)} class="rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-300">Cancel</button>
           <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Save Changes</button>

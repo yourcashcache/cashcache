@@ -372,6 +372,60 @@ export interface RetirementPlanResult {
   early_retirement_bridge?: RetirementEarlyBridge;
   children_summary?: RetirementChildrenSummary;
   pre_medicare_healthcare?: PreMedicareHealthcareSummary;
+  historical_backtest?: HistoricalBacktestSummary;
+  roth_optimizer?: RothOptimizerSummary;
+}
+
+export interface HistoricalCohortResult {
+  start_year: number;
+  label: string;
+  survived: boolean;
+  ending_real_cents: number;
+  min_balance_real_cents: number;
+  depletion_age: number;
+}
+
+export interface HistoricalBacktestSummary {
+  cohorts_tested: number;
+  success_rate_pct: number;
+  worst_start_year: number;
+  worst_ending_real_cents: number;
+  median_ending_real_cents: number;
+  stock_weight_used_pct: number;
+  named_cohorts: HistoricalCohortResult[];
+}
+
+export interface RothConversionStrategy {
+  key: string;
+  label: string;
+  description: string;
+  window_years: number;
+  annual_conversion_real_cents: number;
+  total_converted_real_cents: number;
+  est_conversion_tax_real_cents: number;
+  projected_first_rmd_real_cents: number;
+  est_lifetime_tax_real_cents: number;
+  est_tax_savings_vs_baseline_cents: number;
+  crosses_aca_400_fpl: boolean;
+  crosses_irmaa: boolean;
+  recommended: boolean;
+}
+
+export interface RothOptimizerSummary {
+  applicable: boolean;
+  window_years: number;
+  aca_400_limit_cents: number;
+  irmaa_threshold_cents: number;
+  recommended_key: string;
+  recommended_reason: string;
+  strategies: RothConversionStrategy[];
+}
+
+export interface SavedRetirementScenario {
+  id: string;
+  name: string;
+  profile: RetirementProfile;
+  updated_at: string;
 }
 
 export interface RetirementPlanResponse {

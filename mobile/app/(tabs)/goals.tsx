@@ -39,6 +39,7 @@ import type {
   RetirementProfile,
 } from '@cashcache/core';
 import { DualLineChart } from '@/components/DualLineChart';
+import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
@@ -1163,31 +1164,33 @@ export default function GoalsScreen() {
 
                 <View style={styles.twoCol}>
                   <View style={[styles.field, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Target ($)</Text>
-                    <TextInput
+                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Target</Text>
+                    <MoneyTextInput
                       value={gTarget}
                       onChangeText={setGTarget}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={true}
                       placeholderTextColor={colors.textSubtle}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
                   </View>
                   <View style={[styles.field, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Current ($)</Text>
-                    <TextInput
+                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Current</Text>
+                    <MoneyTextInput
                       value={gCurrent}
                       onChangeText={setGCurrent}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={true}
                       placeholderTextColor={colors.textSubtle}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
@@ -1362,6 +1365,9 @@ export default function GoalsScreen() {
                   <Text style={[styles.inlineError, { color: colors.danger }]}>{pError}</Text>
                 ) : null}
 
+                <Text style={[styles.subSectionLabel, { color: colors.textMuted }]}>
+                  Timeline &amp; Filing
+                </Text>
                 <View style={styles.field}>
                   <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
                     Birthday (YYYY-MM-DD)
@@ -1454,51 +1460,74 @@ export default function GoalsScreen() {
                   </ScrollView>
                 </View>
 
+                <Text style={[styles.subSectionLabel, { color: colors.textMuted }]}>
+                  Income &amp; Spending
+                </Text>
                 <View style={styles.field}>
                   <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-                    Annual Gross Income ($)
+                    Annual Gross Income
                   </Text>
-                  <TextInput
+                  <MoneyTextInput
                     value={pGrossIncome}
                     onChangeText={setPGrossIncome}
-                    keyboardType="decimal-pad"
+                    prefix="$"
+                    prefixColor={colors.textSubtle}
+                    allowCents={false}
                     keyboardAppearance={colors.mode}
                     style={[
                       styles.input,
-                      tabularNums,
+                      { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                    ]}
+                  />
+                </View>
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                    Annual Retire Spend
+                  </Text>
+                  <MoneyTextInput
+                    value={pRetSpend}
+                    onChangeText={setPRetSpend}
+                    prefix="$"
+                    prefixColor={colors.textSubtle}
+                    allowCents={false}
+                    keyboardAppearance={colors.mode}
+                    style={[
+                      styles.input,
                       { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                     ]}
                   />
                 </View>
 
                 <Text style={[styles.subSectionLabel, { color: colors.textMuted }]}>
-                  Annual Contributions ($)
+                  Annual Savings
                 </Text>
                 <View style={styles.twoCol}>
                   <View style={[styles.field, styles.flexOne]}>
                     <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Pre-Tax</Text>
-                    <TextInput
+                    <MoneyTextInput
                       value={pPretax}
                       onChangeText={setPPretax}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={false}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
                   </View>
                   <View style={[styles.field, styles.flexOne]}>
                     <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Roth</Text>
-                    <TextInput
+                    <MoneyTextInput
                       value={pRoth}
                       onChangeText={setPRoth}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={false}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
@@ -1507,82 +1536,71 @@ export default function GoalsScreen() {
                 <View style={styles.twoCol}>
                   <View style={[styles.field, styles.flexOne]}>
                     <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>HSA</Text>
-                    <TextInput
+                    <MoneyTextInput
                       value={pHsa}
                       onChangeText={setPHsa}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={false}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
                   </View>
                   <View style={[styles.field, styles.flexOne]}>
                     <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Taxable</Text>
-                    <TextInput
+                    <MoneyTextInput
                       value={pTaxable}
                       onChangeText={setPTaxable}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={false}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
                   </View>
                 </View>
 
-                <View style={styles.twoCol}>
-                  <View style={[styles.field, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-                      Annual Retire Spend ($)
-                    </Text>
-                    <TextInput
-                      value={pRetSpend}
-                      onChangeText={setPRetSpend}
-                      keyboardType="decimal-pad"
-                      keyboardAppearance={colors.mode}
-                      style={[
-                        styles.input,
-                        tabularNums,
-                        { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-                      ]}
-                    />
-                  </View>
-                  <View style={[styles.field, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-                      Pre-Medicare Health/mo ($)
-                    </Text>
-                    <TextInput
-                      value={pHealthcare}
-                      onChangeText={setPHealthcare}
-                      keyboardType="decimal-pad"
-                      keyboardAppearance={colors.mode}
-                      style={[
-                        styles.input,
-                        tabularNums,
-                        { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-                      ]}
-                    />
-                  </View>
+                <Text style={[styles.subSectionLabel, { color: colors.textMuted }]}>
+                  Social Security &amp; Healthcare
+                </Text>
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                    Pre-Medicare Health / mo
+                  </Text>
+                  <MoneyTextInput
+                    value={pHealthcare}
+                    onChangeText={setPHealthcare}
+                    prefix="$"
+                    prefixColor={colors.textSubtle}
+                    allowCents={false}
+                    keyboardAppearance={colors.mode}
+                    style={[
+                      styles.input,
+                      { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                    ]}
+                  />
                 </View>
 
                 <View style={styles.twoCol}>
                   <View style={[styles.field, styles.flexOne]}>
                     <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-                      Social Security / mo ($)
+                      Social Security / mo
                     </Text>
-                    <TextInput
+                    <MoneyTextInput
                       value={pSSMonthly}
                       onChangeText={setPSSMonthly}
-                      keyboardType="decimal-pad"
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={false}
                       keyboardAppearance={colors.mode}
                       style={[
                         styles.input,
-                        tabularNums,
                         { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                       ]}
                     />
@@ -1604,6 +1622,10 @@ export default function GoalsScreen() {
                     />
                   </View>
                 </View>
+
+                <Text style={[styles.subSectionLabel, { color: colors.textMuted }]}>
+                  Partner &amp; Glide Path
+                </Text>
 
                 <View style={styles.switchRow}>
                   <Text style={[styles.switchLabel, { color: colors.text }]}>Include Partner</Text>

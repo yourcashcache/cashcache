@@ -5,7 +5,6 @@
     AlertTriangle,
     Baby,
     CheckCircle2,
-    ChevronDown,
     HeartPulse,
     Home,
     Info,
@@ -20,11 +19,12 @@
     Users
   } from 'lucide-svelte';
   import EChart from './EChart.svelte';
+  import MoneyInput from './MoneyInput.svelte';
   import SegmentedControl from './SegmentedControl.svelte';
   import TaxProfileModal from './TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { buildRetirementChartOption } from '../lib/retirementCharts';
-  import { dollarsToCents, formatCompactDollars, formatMoney, trimInput } from '../lib/format';
+  import { centsToMoneyInput, dollarsToCents, formatCompactDollars, formatMoney, trimInput } from '../lib/format';
   import type {
     RetirementChildProfile,
     RetirementContributionStep,
@@ -66,8 +66,8 @@
   let displayMode = $state<'real' | 'nominal'>('real');
   let chartMode = $state<'montecarlo' | 'buckets' | 'cashflow'>('montecarlo');
   let yScale = $state<'linear' | 'log'>('linear');
-  let showHousehold = $state(false);
-  let showAdvanced = $state(false);
+  let editorTab = $state<'core' | 'savings' | 'family' | 'advanced'>('core');
+  let savedProfileSnapshot = $state('');
 
   // Form inputs (dollars as strings for smooth editing)
   let fBirthDate = $state('');
@@ -164,10 +164,10 @@
     fRetireAge = String(p.retirement_age);
     fLifeAge = String(p.life_expectancy_age);
     fFilingStatus = p.filing_status || 'single';
-    fGrossIncome = String(Math.round((p.annual_gross_income_cents ?? 0) / 100));
-    fRetireSpend = String(Math.round((p.annual_retirement_spend_cents ?? 0) / 100));
+    fGrossIncome = centsToMoneyInput(p.annual_gross_income_cents ?? 0, { allowCents: false });
+    fRetireSpend = centsToMoneyInput(p.annual_retirement_spend_cents ?? 0, { allowCents: false });
     fSWR = String(p.safe_withdrawal_rate_pct ?? 4);
-    fSSMonthly = String(Math.round((p.social_security_monthly_cents ?? 0) / 100));
+    fSSMonthly = centsToMoneyInput(p.social_security_monthly_cents ?? 0, { allowCents: false });
     fSSAge = String(p.social_security_start_age ?? 67);
     fSSHaircut = String(p.social_security_haircut_pct ?? 0);
 
@@ -176,31 +176,31 @@
     fPartnerAge = String(p.partner_current_age || p.current_age || 35);
     fPartnerRetireAge = String(p.partner_retirement_age || p.retirement_age || 60);
     fPartnerWorking = p.partner_working !== false;
-    fPartnerSSMonthly = String(Math.round((p.partner_social_security_monthly_cents ?? 0) / 100));
+    fPartnerSSMonthly = centsToMoneyInput(p.partner_social_security_monthly_cents ?? 0, { allowCents: false });
     fPartnerSSAge = String(p.partner_social_security_start_age || 67);
 
-    fPreMedHealthcare = String(Math.round((p.pre_medicare_healthcare_monthly_cents ?? 0) / 100));
+    fPreMedHealthcare = centsToMoneyInput(p.pre_medicare_healthcare_monthly_cents ?? 0, { allowCents: false });
     fAdjustChildSavings = p.adjust_savings_for_child_changes !== false;
     fChildren = (p.children ?? []).map((c) => ({
       id: c.id,
       name: c.name,
       birth_date: c.birth_date,
-      expense_override: c.annual_expense_override_cents > 0 ? String(Math.round(c.annual_expense_override_cents / 100)) : '',
+      expense_override: c.annual_expense_override_cents > 0 ? centsToMoneyInput(c.annual_expense_override_cents, { allowCents: false }) : '',
       include_college: Boolean(c.include_college),
-      college_cost: c.annual_college_cents > 0 ? String(Math.round(c.annual_college_cents / 100)) : ''
+      college_cost: c.annual_college_cents > 0 ? centsToMoneyInput(c.annual_college_cents, { allowCents: false }) : ''
     }));
     fMilestones = (p.milestones ?? []).map((m) => ({
       id: m.id,
       label: m.label,
       age: String(m.age),
-      amount: String(Math.round(m.amount_cents / 100))
+      amount: centsToMoneyInput(m.amount_cents, { allowCents: false })
     }));
 
-    fPreTax = String(Math.round((p.annual_pretax_contrib_cents ?? 0) / 100));
-    fMatch = String(Math.round((p.annual_employer_match_cents ?? 0) / 100));
-    fRoth = String(Math.round((p.annual_roth_contrib_cents ?? 0) / 100));
-    fHSA = String(Math.round((p.annual_hsa_contrib_cents ?? 0) / 100));
-    fTaxable = String(Math.round((p.annual_taxable_contrib_cents ?? 0) / 100));
+    fPreTax = centsToMoneyInput(p.annual_pretax_contrib_cents ?? 0, { allowCents: false });
+    fMatch = centsToMoneyInput(p.annual_employer_match_cents ?? 0, { allowCents: false });
+    fRoth = centsToMoneyInput(p.annual_roth_contrib_cents ?? 0, { allowCents: false });
+    fHSA = centsToMoneyInput(p.annual_hsa_contrib_cents ?? 0, { allowCents: false });
+    fTaxable = centsToMoneyInput(p.annual_taxable_contrib_cents ?? 0, { allowCents: false });
 
     fStateTax = String(p.state_tax_rate_pct ?? 5);
     fRetStateTax =
@@ -210,7 +210,7 @@
     fRetEffTax = p.retirement_effective_tax_pct > 0 ? String(p.retirement_effective_tax_pct) : '';
     fInflation = String(p.inflation_pct ?? 2.5);
     fContribGrowth = String(p.contrib_growth_pct ?? 2.5);
-    fOtherIncMonthly = String(Math.round((p.other_retirement_income_monthly_cents ?? 0) / 100));
+    fOtherIncMonthly = centsToMoneyInput(p.other_retirement_income_monthly_cents ?? 0, { allowCents: false });
     fHSAEligible = Boolean(p.hsa_eligible);
     fHSACoverage = p.hsa_coverage === 'family' ? 'family' : 'self';
     fMegaBackdoor = Boolean(p.has_mega_backdoor);
@@ -232,14 +232,7 @@
     fRetTargetReturn = String(p.retirement_target_return_pct ?? 6.5);
     fRetTargetVol = String(p.retirement_target_vol_pct ?? 9.5);
 
-    if (
-      p.has_partner ||
-      (p.children?.length ?? 0) > 0 ||
-      (p.milestones?.length ?? 0) > 0 ||
-      (p.pre_medicare_healthcare_monthly_cents ?? 0) > 0
-    ) {
-      showHousehold = true;
-    }
+    savedProfileSnapshot = JSON.stringify(buildProfile());
   }
 
   function num(s: string | number | null | undefined, fallback: number, min = -Infinity, max = Infinity): number {
@@ -270,7 +263,7 @@
         college_cost: ''
       }
     ];
-    showHousehold = true;
+    editorTab = 'family';
     scheduleEvaluate();
   }
 
@@ -287,10 +280,10 @@
         id: `m-${Date.now()}-${fMilestones.length}`,
         label: 'Major Event',
         age: String(defaultAge),
-        amount: '50000'
+        amount: centsToMoneyInput(50_000_00, { allowCents: false })
       }
     ];
-    showHousehold = true;
+    editorTab = 'family';
     scheduleEvaluate();
   }
 
@@ -442,6 +435,7 @@
       const res = await api.saveRetirementProfile(prof);
       savedFlag = res.saved;
       baseProfile = res.profile;
+      savedProfileSnapshot = JSON.stringify(buildProfile());
       ui.toast.success('Retirement plan saved');
       void runEvaluate();
     } catch (err) {
@@ -449,6 +443,13 @@
     } finally {
       saveBusy = false;
     }
+  }
+
+  function handleDiscard() {
+    if (!baseProfile) return;
+    applyProfileToForm(baseProfile);
+    ui.toast.info('Reverted unsaved changes');
+    void runEvaluate();
   }
 
   function handleResetToLive() {
@@ -475,12 +476,12 @@
       }
       if (rem > 0) taxable = rem;
     }
-    fGrossIncome = String(Math.round(inc / 100));
-    fRetireSpend = String(Math.round(exp / 100));
-    fPreTax = String(Math.round(preTax / 100));
-    fHSA = String(Math.round(hsa / 100));
-    fRoth = String(Math.round(roth / 100));
-    fTaxable = String(Math.round(taxable / 100));
+    fGrossIncome = centsToMoneyInput(inc, { allowCents: false });
+    fRetireSpend = centsToMoneyInput(exp, { allowCents: false });
+    fPreTax = centsToMoneyInput(preTax, { allowCents: false });
+    fHSA = centsToMoneyInput(hsa, { allowCents: false });
+    fRoth = centsToMoneyInput(roth, { allowCents: false });
+    fTaxable = centsToMoneyInput(taxable, { allowCents: false });
     fHSAEligible = snapshot.has_hsa_account;
     fDropMortgage = snapshot.mortgage_monthly_pi_cents > 0 && snapshot.mortgage_payoff_years > 0;
     ui.toast.info('Reset cash flow & savings inputs from live data');
@@ -497,6 +498,63 @@
   let totalPlannedAnnualContribCents = $derived(
     cents(fPreTax) + cents(fMatch) + cents(fRoth) + cents(fHSA) + cents(fTaxable)
   );
+
+  let isDirty = $derived(
+    initialized && savedProfileSnapshot !== '' && JSON.stringify(buildProfile()) !== savedProfileSnapshot
+  );
+
+  let effectiveAgeNum = $derived(
+    plan?.effective_current_age && plan.effective_current_age > 0
+      ? plan.effective_current_age
+      : Math.round(num(fCurrentAge, 35, 18, 90))
+  );
+
+  let retireAgeNum = $derived(Math.round(num(fRetireAge, 60, 18, 95)));
+  let yearsToRetire = $derived(Math.max(0, retireAgeNum - effectiveAgeNum));
+  let savingsRatePct = $derived.by(() => {
+    const gross = cents(fGrossIncome);
+    if (gross <= 0) return 0;
+    return Math.round((totalPlannedAnnualContribCents / gross) * 100);
+  });
+  let spendPctOfGross = $derived.by(() => {
+    const gross = cents(fGrossIncome);
+    if (gross <= 0) return 0;
+    return Math.round((cents(fRetireSpend) / gross) * 100);
+  });
+  let familyItemCount = $derived(
+    (fHasPartner ? 1 : 0) + fChildren.length + fMilestones.length + (snapshot?.mortgages?.length ?? 0)
+  );
+
+  function savingsCapFor(bucket: 'pretax' | 'roth' | 'hsa'): { limitCents: number; plannedCents: number; pct: number } {
+    const steps = plan?.tax_guidance.contribution_waterfall ?? [];
+    let step: RetirementContributionStep | undefined;
+    if (bucket === 'pretax') {
+      step = steps.find((s) => s.title.toLowerCase().includes('401') && s.annual_limit_cents > 0);
+    } else if (bucket === 'roth') {
+      step = steps.find((s) => s.title.toLowerCase().includes('roth ira') && s.annual_limit_cents > 0);
+    } else {
+      step = steps.find((s) => s.title.toLowerCase().includes('hsa') && s.annual_limit_cents > 0);
+    }
+    const mult = bucket === 'roth' && fHasPartner ? 2 : 1;
+    const fallbackLimit =
+      bucket === 'pretax'
+        ? (fHasPartner ? 49_000_00 : 24_500_00)
+        : bucket === 'roth'
+          ? (fHasPartner ? 15_000_00 : 7_500_00)
+          : fHSACoverage === 'family'
+            ? 8_750_00
+            : 4_400_00;
+    const limitCents = step && step.annual_limit_cents > 0 ? step.annual_limit_cents : fallbackLimit * (step ? 1 : mult > 1 ? 1 : 1);
+    const plannedCents = bucket === 'pretax' ? cents(fPreTax) : bucket === 'roth' ? cents(fRoth) : cents(fHSA);
+    const pct = limitCents > 0 ? Math.min(100, Math.round((plannedCents / limitCents) * 100)) : 0;
+    return { limitCents, plannedCents, pct };
+  }
+
+  let preTaxCap = $derived(savingsCapFor('pretax'));
+  let rothCap = $derived(savingsCapFor('roth'));
+  let hsaCap = $derived(savingsCapFor('hsa'));
+
+  let pre65Years = $derived(Math.max(0, 65 - retireAgeNum));
 
   let projectedRetireDisplayCents = $derived.by(() => {
     if (!plan) return 0;
@@ -629,6 +687,7 @@
     const target = initialFocus;
     if (!initialized || target !== 'dob' || handledFocusSeq === seq) return;
     handledFocusSeq = seq;
+    editorTab = 'core';
     void tick().then(() => {
       const el = document.getElementById('ret-dob');
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -720,9 +779,12 @@
           <button
             type="button"
             onclick={() => {
-              const el = document.getElementById('ret-dob');
-              el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              el?.focus();
+              editorTab = 'core';
+              void tick().then(() => {
+                const el = document.getElementById('ret-dob');
+                el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el?.focus();
+              });
             }}
             class="rounded-lg border border-amber-500/40 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-slate-800"
           >
@@ -732,7 +794,12 @@
         {#if missingMortgageCount > 0}
           <button
             type="button"
-            onclick={() => document.getElementById('ret-mortgages-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            onclick={() => {
+              editorTab = 'family';
+              void tick().then(() => {
+                document.getElementById('ret-mortgages-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              });
+            }}
             class="rounded-lg border border-amber-500/40 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-slate-800"
           >
             Add Mortgage APR ({missingMortgageCount})
@@ -871,194 +938,373 @@
       <EChart option={chartOption} height="330px" />
     </div>
 
-    <!-- Interactive Assumptions Panel -->
-    <div class="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+    <!-- Interactive Assumptions Editor (4-Tab Layout) -->
+    <div class="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 class="text-sm font-semibold text-white">Plan Inputs &amp; Contributions</h3>
-          <p class="text-xs text-slate-500">
-            Total planned savings: <span class="font-medium text-emerald-400 tabular-nums">{formatMoney(totalPlannedAnnualContribCents)}/yr</span>
-            {#if snapshot.active_history_months > 0}
-              · Detected cash flow ({snapshot.active_history_months} mo avg): {formatCompactDollars(snapshot.annualized_income_cents / 100)}/yr in, {formatCompactDollars(snapshot.annualized_expense_cents / 100)}/yr out ({snapshot.savings_rate_pct}% saved)
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-sm font-semibold text-white">Plan Inputs &amp; Assumptions</h3>
+            {#if isDirty}
+              <span class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+                Unsaved changes
+              </span>
+            {:else if savedFlag}
+              <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                Saved
+              </span>
             {/if}
-          </p>
+          </div>
+          <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 tabular-nums">
+            <span class="rounded-full bg-slate-950/80 px-2.5 py-0.5 text-slate-200">
+              {yearsToRetire} yrs to retire
+            </span>
+            <span class="rounded-full bg-slate-950/80 px-2.5 py-0.5 text-emerald-300">
+              {formatCompactDollars(totalPlannedAnnualContribCents / 100)}/yr saved ({savingsRatePct}%)
+            </span>
+            {#if plan.effective_current_age > 0}
+              <span class="rounded-full bg-slate-950/80 px-2.5 py-0.5 text-slate-300">
+                Age {plan.effective_current_age} · FRA {plan.full_retirement_age_label}
+              </span>
+            {/if}
+            {#if snapshot.active_history_months > 0}
+              <span class="text-slate-500">
+                Live ({snapshot.active_history_months}m): {formatCompactDollars(snapshot.annualized_income_cents / 100)} in · {formatCompactDollars(snapshot.annualized_expense_cents / 100)} out
+              </span>
+            {/if}
+          </div>
         </div>
-        {#if savedFlag}
-          <span class="text-[11px] font-medium text-emerald-400">Saved</span>
-        {/if}
+
+        <SegmentedControl
+          size="sm"
+          variant="slate"
+          ariaLabel="Retirement editor sections"
+          options={[
+            { value: 'core', label: 'Core Plan' },
+            { value: 'savings', label: `Savings (${formatCompactDollars(totalPlannedAnnualContribCents / 100)})` },
+            { value: 'family', label: familyItemCount > 0 ? `Family (${familyItemCount})` : 'Family & Loans' },
+            { value: 'advanced', label: 'Tax & Market' }
+          ]}
+          value={editorTab}
+          onChange={(t) => (editorTab = t)}
+        />
       </div>
 
-      <!-- Core Retirement Inputs -->
-      <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div class="min-w-0">
-          <label for="ret-dob" class="mb-1 flex items-center justify-between gap-1 text-xs text-slate-400">
-            <span>Birthday</span>
-            {#if plan.effective_current_age > 0}
-              <span class="text-[10px] font-medium text-emerald-400">Age {plan.effective_current_age} · FRA {plan.full_retirement_age_label}</span>
-            {/if}
-          </label>
-          <input id="ret-dob" type="date" bind:value={fBirthDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
-        </div>
-        {#if !trimInput(fBirthDate)}
-          <div>
-            <label for="ret-cur-age" class="mb-1 block text-xs text-slate-400">Current Age</label>
-            <input id="ret-cur-age" type="number" min="18" max="90" bind:value={fCurrentAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          </div>
-        {/if}
-        <div>
-          <label for="ret-age" class="mb-1 block text-xs text-slate-400">Retirement Age</label>
-          <input id="ret-age" type="number" min="18" max="95" bind:value={fRetireAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-        <div>
-          <label for="ret-life-age" class="mb-1 block text-xs text-slate-400">Life Expectancy</label>
-          <input id="ret-life-age" type="number" min="40" max="110" bind:value={fLifeAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-        <div>
-          <label for="ret-filing" class="mb-1 block text-xs text-slate-400">Filing Status</label>
-          <select id="ret-filing" bind:value={fFilingStatus} onchange={() => { if (fFilingStatus === 'mfj' && !fHasPartner) fHasPartner = true; scheduleEvaluate(); }} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
-            <option value="single">Single</option>
-            <option value="mfj">Married Joint</option>
-            <option value="hoh">Head of Household</option>
-            <option value="mfs">Married Separate</option>
-          </select>
-        </div>
-        <div>
-          <label for="ret-income" class="mb-1 block text-xs text-slate-400">Annual Income ($)</label>
-          <input id="ret-income" type="number" min="0" step="1000" bind:value={fGrossIncome} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-        <div>
-          <label for="ret-spend" class="mb-1 block text-xs text-slate-400">Retire Spend ($/yr)</label>
-          <input id="ret-spend" type="number" min="0" step="1000" bind:value={fRetireSpend} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-        <div>
-          <label for="ret-swr" class="mb-1 block text-xs text-slate-400">Safe Withdrawal (%)</label>
-          <input id="ret-swr" type="number" min="1" max="15" step="0.25" bind:value={fSWR} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-        <div>
-          <label for="ret-ss-mo" class="mb-1 flex items-center justify-between gap-1 text-xs text-slate-400">
-            <span>Social Security ($/mo)</span>
-            {#if plan.estimated_ss_monthly_cents > 0}
-              <button
-                type="button"
-                onclick={() => {
-                  fSSMonthly = String(Math.round(plan!.estimated_ss_monthly_cents / 100));
+      {#if editorTab === 'core'}
+        <div class="space-y-4">
+          <!-- Timeline & Household Basics -->
+          <div class="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Timeline &amp; Filing</div>
+              {#if taxProfileData}
+                <button
+                  type="button"
+                  onclick={() => (taxModalOpen = true)}
+                  class="text-[11px] font-medium text-sky-400 hover:text-sky-300 hover:underline"
+                >
+                  {taxProfileData.resolved.state_configured
+                    ? `State: ${taxProfileData.resolved.state_code} (${taxProfileData.resolved.effective_state_rate_pct.toFixed(1)}%) · Edit`
+                    : 'Set US State'}
+                </button>
+              {/if}
+            </div>
+            <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-4">
+              <div class="min-w-0">
+                <label for="ret-dob" class="mb-1 block text-xs text-slate-400">Birthday</label>
+                <input id="ret-dob" type="date" bind:value={fBirthDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              </div>
+              {#if !trimInput(fBirthDate)}
+                <div>
+                  <label for="ret-cur-age" class="mb-1 block text-xs text-slate-400">Current Age</label>
+                  <input id="ret-cur-age" type="number" min="18" max="90" bind:value={fCurrentAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white tabular-nums" />
+                </div>
+              {/if}
+              <div>
+                <label for="ret-life-age" class="mb-1 block text-xs text-slate-400">Life Expectancy</label>
+                <input id="ret-life-age" type="number" min="40" max="110" bind:value={fLifeAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="ret-filing" class="mb-1 block text-xs text-slate-400">Filing Status</label>
+                <select id="ret-filing" bind:value={fFilingStatus} onchange={() => { if (fFilingStatus === 'mfj' && !fHasPartner) fHasPartner = true; scheduleEvaluate(); }} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                  <option value="single">Single</option>
+                  <option value="mfj">Married Joint</option>
+                  <option value="hoh">Head of Household</option>
+                  <option value="mfs">Married Separate</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Interactive Retirement Age Slider -->
+            <div class="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label for="ret-age" class="text-xs font-medium text-slate-200">
+                  Target Retirement Age
+                </label>
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] text-slate-400 tabular-nums">
+                    {yearsToRetire === 0 ? 'Now' : `in ${yearsToRetire} yr${yearsToRetire === 1 ? '' : 's'}`}
+                  </span>
+                  <input
+                    id="ret-age"
+                    type="number"
+                    min="18"
+                    max="95"
+                    bind:value={fRetireAge}
+                    oninput={scheduleEvaluate}
+                    class="w-16 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-center text-sm font-semibold text-emerald-300 tabular-nums"
+                  />
+                </div>
+              </div>
+              <input
+                id="ret-age-slider"
+                type="range"
+                aria-label="Target retirement age slider"
+                min={effectiveAgeNum}
+                max={Math.max(75, retireAgeNum)}
+                step="1"
+                value={retireAgeNum}
+                oninput={(e) => {
+                  fRetireAge = (e.currentTarget as HTMLInputElement).value;
                   scheduleEvaluate();
                 }}
-                class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25 tabular-nums"
-                title="Apply rough 2026 SSA bend-point estimate"
-              >
-                Est {formatCompactDollars(plan.estimated_ss_monthly_cents / 100)}
-              </button>
-            {/if}
-          </label>
-          <input id="ret-ss-mo" type="number" min="0" step="100" bind:value={fSSMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-        <div>
-          <label for="ret-ss-age" class="mb-1 block text-xs text-slate-400">SS Claim Age</label>
-          <input id="ret-ss-age" type="number" min="62" max="70" bind:value={fSSAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-        </div>
-      </div>
-
-      <!-- Early-Retirement (<59.5) Bridge Callout -->
-      {#if plan.early_retirement_bridge?.applicable}
-        <div class="rounded-xl border p-3.5 text-xs {plan.early_retirement_bridge.covered_by_taxable ? 'border-emerald-500/35 bg-emerald-500/[0.06] text-emerald-100' : 'border-amber-500/45 bg-amber-500/10 text-amber-100'}">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 font-semibold">
-              <ShieldCheck class="h-4 w-4 shrink-0" />
-              Early-Retirement Bridge (Age {fRetireAge} → 59½ · {plan.early_retirement_bridge.bridge_years} yrs)
+                class="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-emerald-500"
+              />
+              <div class="mt-1 flex justify-between text-[10px] text-slate-500 tabular-nums">
+                <span>Age {effectiveAgeNum}</span>
+                <span>59½</span>
+                <span>65</span>
+                <span>{Math.max(75, retireAgeNum)}</span>
+              </div>
             </div>
-            <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {plan.early_retirement_bridge.covered_by_taxable ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'}">
-              {plan.early_retirement_bridge.covered_by_taxable ? 'Covered by Taxable' : `Gap: ${formatCompactDollars(plan.early_retirement_bridge.gap_real_cents / 100)}`}
+          </div>
+
+          <!-- Income, Spending & Social Security -->
+          <div class="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Income, Spending &amp; Social Security</div>
+            <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div>
+                <label for="ret-income" class="mb-1 block text-xs text-slate-400">Annual Gross Income</label>
+                <MoneyInput id="ret-income" prefix="$" allowCents={false} bind:value={fGrossIncome} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              </div>
+              <div>
+                <label for="ret-spend" class="mb-1 flex items-center justify-between gap-1 text-xs text-slate-400">
+                  <span>Retire Spend / yr</span>
+                  {#if spendPctOfGross > 0}
+                    <span class="text-[10px] text-slate-500 tabular-nums">{spendPctOfGross}% gross</span>
+                  {/if}
+                </label>
+                <MoneyInput id="ret-spend" prefix="$" allowCents={false} bind:value={fRetireSpend} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              </div>
+              <div>
+                <label for="ret-swr" class="mb-1 block text-xs text-slate-400">Safe Withdrawal (%)</label>
+                <input id="ret-swr" type="number" min="1" max="15" step="0.25" bind:value={fSWR} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white tabular-nums" />
+              </div>
+              <div>
+                <label for="ret-ss-mo" class="mb-1 flex items-center justify-between gap-1 text-xs text-slate-400">
+                  <span>Social Security / mo</span>
+                  {#if plan.estimated_ss_monthly_cents > 0}
+                    <button
+                      type="button"
+                      onclick={() => {
+                        fSSMonthly = centsToMoneyInput(plan!.estimated_ss_monthly_cents, { allowCents: false });
+                        scheduleEvaluate();
+                      }}
+                      class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25 tabular-nums"
+                      title="Apply rough 2026 SSA bend-point estimate"
+                    >
+                      Est {formatCompactDollars(plan.estimated_ss_monthly_cents / 100)}
+                    </button>
+                  {/if}
+                </label>
+                <MoneyInput id="ret-ss-mo" prefix="$" allowCents={false} bind:value={fSSMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              </div>
+              <div>
+                <label for="ret-ss-age" class="mb-1 block text-xs text-slate-400">SS Claim Age</label>
+                <input id="ret-ss-age" type="number" min="62" max="70" bind:value={fSSAge} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white tabular-nums" />
+              </div>
+            </div>
+            {#if plan.children_summary && plan.children_summary.current_annual_cost_real_cents > 0}
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/50 px-3 py-2 text-[11px] text-slate-400">
+                <span>Current child cost estimate: <strong class="text-slate-200 tabular-nums">{formatCompactDollars(plan.children_summary.current_annual_cost_real_cents / 100)}/yr</strong></span>
+                <button
+                  type="button"
+                  onclick={() => {
+                    const next = Math.max(0, cents(fRetireSpend) - plan!.children_summary!.current_annual_cost_real_cents);
+                    fRetireSpend = centsToMoneyInput(next, { allowCents: false });
+                    ui.toast.info('Subtracted current child cost from base retirement spend');
+                    scheduleEvaluate();
+                  }}
+                  class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  Exclude child cost from base retire spend
+                </button>
+              </div>
+            {/if}
+          </div>
+
+          <!-- Early-Retirement (<59.5) Bridge Callout -->
+          {#if plan.early_retirement_bridge?.applicable}
+            <div class="rounded-xl border p-3.5 text-xs {plan.early_retirement_bridge.covered_by_taxable ? 'border-emerald-500/35 bg-emerald-500/[0.06] text-emerald-100' : 'border-amber-500/45 bg-amber-500/10 text-amber-100'}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-semibold">
+                  <ShieldCheck class="h-4 w-4 shrink-0" />
+                  Early-Retirement Bridge (Age {fRetireAge} → 59½ · {plan.early_retirement_bridge.bridge_years} yrs)
+                </div>
+                <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {plan.early_retirement_bridge.covered_by_taxable ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'}">
+                  {plan.early_retirement_bridge.covered_by_taxable ? 'Covered by Taxable' : `Gap: ${formatCompactDollars(plan.early_retirement_bridge.gap_real_cents / 100)}`}
+                </span>
+              </div>
+              <p class="mt-1 text-[11px] opacity-90 tabular-nums">
+                Estimated net withdrawal need before 59½: {formatMoney(plan.early_retirement_bridge.bridge_need_real_cents)} vs. projected Taxable Brokerage {formatMoney(plan.early_retirement_bridge.projected_taxable_at_retire_real_cents)}.
+              </p>
+              <ul class="mt-1.5 space-y-0.5 text-[11px] opacity-85">
+                {#each plan.early_retirement_bridge.guidance.slice(0, 2) as tip}
+                  <li>• {tip}</li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if editorTab === 'savings'}
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] px-4 py-3 text-xs">
+            <div class="text-slate-300">
+              Total Planned Annual Savings
+              <span class="ml-2 font-semibold text-emerald-300 tabular-nums">{formatMoney(totalPlannedAnnualContribCents)}/yr</span>
+              <span class="ml-1.5 text-slate-400 tabular-nums">({formatMoney(Math.round(totalPlannedAnnualContribCents / 12))}/mo)</span>
+            </div>
+            <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 tabular-nums">
+              {savingsRatePct}% of gross income
             </span>
           </div>
-          <p class="mt-1 text-[11px] opacity-90 tabular-nums">
-            Estimated net withdrawal need before 59½: {formatMoney(plan.early_retirement_bridge.bridge_need_real_cents)} vs. projected Taxable Brokerage {formatMoney(plan.early_retirement_bridge.projected_taxable_at_retire_real_cents)}.
-          </p>
-          <ul class="mt-1.5 space-y-0.5 text-[11px] opacity-85">
-            {#each plan.early_retirement_bridge.guidance.slice(0, 2) as tip}
-              <li>• {tip}</li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
 
-      <!-- Tracked Mortgages Strip -->
-      {#if (snapshot.mortgages?.length ?? 0) > 0}
-        <div id="ret-mortgages-section" class="scroll-mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
-              <Home class="h-3.5 w-3.5 text-indigo-400" />
-              Tracked Mortgages &amp; Loans
-            </div>
-            <span class="text-[11px] text-slate-500">Terms synced from Accounts &amp; Mortgage Evaluator</span>
-          </div>
-          <div class="grid gap-2 sm:grid-cols-2">
-            {#each snapshot.mortgages ?? [] as m}
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/70 px-3 py-2 text-xs">
-                <div class="min-w-0">
-                  <div class="truncate font-medium text-slate-100">{m.name}</div>
-                  <div class="text-[11px] text-slate-400 tabular-nums">
-                    {formatMoney(m.balance_cents)}
-                    {#if m.has_saved_terms}
-                      · <span class="text-emerald-300">{m.interest_rate_pct.toFixed(2)}% APR</span>
-                      {#if m.monthly_pi_cents > 0}
-                        · {formatMoney(m.monthly_pi_cents)}/mo P&amp;I
-                      {/if}
-                      {#if m.payoff_year > 0}
-                        · Payoff {m.payoff_year}
-                      {/if}
-                    {:else}
-                      · <span class="text-amber-300">No APR saved</span>
-                    {/if}
-                  </div>
-                </div>
-                {#if onOpenMortgageEvaluator}
-                  <button
-                    type="button"
-                    onclick={() => onOpenMortgageEvaluator?.(m.account_id)}
-                    class="rounded-md border border-slate-700 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-slate-800"
-                  >
-                    {m.has_saved_terms ? 'Edit Terms' : 'Add APR'}
-                  </button>
-                {/if}
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <!-- Pre-Tax 401k / IRA -->
+            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="ret-pretax" class="text-xs font-medium text-slate-200">Pre-Tax 401k / IRA</label>
+                <button
+                  type="button"
+                  onclick={() => {
+                    fPreTax = centsToMoneyInput(preTaxCap.limitCents, { allowCents: false });
+                    scheduleEvaluate();
+                  }}
+                  class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25 tabular-nums"
+                >
+                  Max {formatCompactDollars(preTaxCap.limitCents / 100)}
+                </button>
               </div>
-            {/each}
+              <MoneyInput id="ret-pretax" prefix="$" allowCents={false} bind:value={fPreTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div class="h-full rounded-full bg-indigo-400 transition-all" style="width: {preTaxCap.pct}%"></div>
+              </div>
+              <div class="flex justify-between text-[10px] text-slate-500 tabular-nums">
+                <span>{preTaxCap.pct}% of 2026 limit</span>
+                <span>{formatCompactDollars(preTaxCap.limitCents / 100)} cap</span>
+              </div>
+            </div>
+
+            <!-- Roth IRA / 401k -->
+            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="ret-roth" class="text-xs font-medium text-slate-200">Roth IRA / 401k</label>
+                <button
+                  type="button"
+                  onclick={() => {
+                    fRoth = centsToMoneyInput(rothCap.limitCents, { allowCents: false });
+                    scheduleEvaluate();
+                  }}
+                  class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25 tabular-nums"
+                >
+                  Max {formatCompactDollars(rothCap.limitCents / 100)}
+                </button>
+              </div>
+              <MoneyInput id="ret-roth" prefix="$" allowCents={false} bind:value={fRoth} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div class="h-full rounded-full bg-emerald-400 transition-all" style="width: {rothCap.pct}%"></div>
+              </div>
+              <div class="flex justify-between text-[10px] text-slate-500 tabular-nums">
+                <span>{rothCap.pct}% of IRA limit</span>
+                <span>{formatCompactDollars(rothCap.limitCents / 100)} cap</span>
+              </div>
+            </div>
+
+            <!-- HSA Contribution -->
+            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="ret-hsa" class="text-xs font-medium text-slate-200">HSA Contribution</label>
+                <button
+                  type="button"
+                  onclick={() => {
+                    fHSAEligible = true;
+                    fHSA = centsToMoneyInput(hsaCap.limitCents, { allowCents: false });
+                    scheduleEvaluate();
+                  }}
+                  class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25 tabular-nums"
+                >
+                  Max {formatCompactDollars(hsaCap.limitCents / 100)}
+                </button>
+              </div>
+              <MoneyInput id="ret-hsa" prefix="$" allowCents={false} bind:value={fHSA} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div class="h-full rounded-full bg-sky-400 transition-all" style="width: {hsaCap.pct}%"></div>
+              </div>
+              <div class="flex justify-between text-[10px] text-slate-500 tabular-nums">
+                <span>{hsaCap.pct}% of 2026 limit</span>
+                <span>{formatCompactDollars(hsaCap.limitCents / 100)} cap</span>
+              </div>
+            </div>
+
+            <!-- Employer Match -->
+            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
+              <label for="ret-match" class="block text-xs font-medium text-slate-200">Employer Match</label>
+              <MoneyInput id="ret-match" prefix="$" allowCents={false} bind:value={fMatch} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              <p class="text-[10px] text-slate-500">Annual free match deposited into pre-tax or Roth 401k.</p>
+            </div>
+
+            <!-- Taxable Brokerage -->
+            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
+              <label for="ret-taxable" class="block text-xs font-medium text-slate-200">Taxable Brokerage</label>
+              <MoneyInput id="ret-taxable" prefix="$" allowCents={false} bind:value={fTaxable} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              <p class="text-[10px] text-slate-500">Liquid bridge funds usable before age 59½ without penalty.</p>
+            </div>
+
+            <!-- Plan Eligibility Options -->
+            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5 text-xs text-slate-300">
+              <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Account Eligibility</div>
+              <label class="inline-flex items-center gap-2">
+                <input type="checkbox" bind:checked={fHSAEligible} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                HSA eligible (HDHP)
+              </label>
+              <div>
+                <label for="ret-hsa-cov" class="mb-1 block text-[10px] text-slate-400">HSA Plan Type</label>
+                <select id="ret-hsa-cov" bind:value={fHSACoverage} onchange={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white">
+                  <option value="self">Self ($4,400)</option>
+                  <option value="family">Family ($8,750)</option>
+                </select>
+              </div>
+              <label class="inline-flex items-center gap-2">
+                <input type="checkbox" bind:checked={fMegaBackdoor} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                Mega Backdoor Roth plan
+              </label>
+            </div>
           </div>
         </div>
       {/if}
 
-      <!-- Toggle Buttons for Expandable Sections -->
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onclick={() => (showHousehold = !showHousehold)}
-          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        >
-          <Users class="h-3.5 w-3.5 text-sky-400" />
-          Household, Children &amp; Healthcare
-          <ChevronDown class="h-3.5 w-3.5 transition-transform {showHousehold ? 'rotate-180' : ''}" />
-        </button>
-        <button
-          type="button"
-          onclick={() => (showAdvanced = !showAdvanced)}
-          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        >
-          <ChevronDown class="h-3.5 w-3.5 transition-transform {showAdvanced ? 'rotate-180' : ''}" />
-          {showAdvanced ? 'Hide Tax & Market' : 'Tax, Glide Path & Market'}
-        </button>
-      </div>
-
-      <!-- Expandable Household, Partner, Children, Healthcare & Milestones Panel -->
-      {#if showHousehold}
-        <div class="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+      {#if editorTab === 'family'}
+        <div class="space-y-4">
           <!-- Partner / Spouse -->
-          <div class="space-y-2.5">
+          <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <label class="inline-flex items-center gap-2 text-xs font-semibold text-white">
               <input type="checkbox" bind:checked={fHasPartner} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+              <Users class="h-3.5 w-3.5 text-sky-400" />
               Include Partner / Spouse (doubles MFJ 401k &amp; IRA caps)
             </label>
             {#if fHasPartner}
-              <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div class="grid grid-cols-2 items-end gap-3 pt-1 sm:grid-cols-3 lg:grid-cols-5">
                 <div class="min-w-0">
                   <label for="ret-partner-dob" class="mb-1 block text-[11px] text-slate-400">Partner Birthday</label>
                   <input id="ret-partner-dob" type="date" bind:value={fPartnerBirthDate} oninput={scheduleEvaluate} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
@@ -1069,12 +1315,12 @@
                 </div>
                 <div>
                   <label for="ret-partner-ss" class="mb-1 flex items-center justify-between gap-1 text-[11px] text-slate-400">
-                    <span>Partner SS ($/mo)</span>
+                    <span>Partner SS / mo</span>
                     {#if plan.partner_estimated_ss_monthly_cents > 0}
                       <button
                         type="button"
                         onclick={() => {
-                          fPartnerSSMonthly = String(Math.round(plan!.partner_estimated_ss_monthly_cents / 100));
+                          fPartnerSSMonthly = centsToMoneyInput(plan!.partner_estimated_ss_monthly_cents, { allowCents: false });
                           scheduleEvaluate();
                         }}
                         class="rounded bg-sky-500/15 px-1 py-0.5 text-[9px] text-sky-300"
@@ -1083,7 +1329,7 @@
                       </button>
                     {/if}
                   </label>
-                  <input id="ret-partner-ss" type="number" min="0" step="100" bind:value={fPartnerSSMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+                  <MoneyInput id="ret-partner-ss" prefix="$" allowCents={false} bind:value={fPartnerSSMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
                 </div>
                 <div>
                   <label for="ret-partner-ss-age" class="mb-1 block text-[11px] text-slate-400">Partner SS Age</label>
@@ -1098,19 +1344,27 @@
           </div>
 
           <!-- Pre-Medicare Healthcare Bridge -->
-          <div class="grid gap-3 border-t border-slate-800 pt-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label for="ret-hc-mo" class="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-300">
-                <HeartPulse class="h-3.5 w-3.5 text-rose-400" />
-                Pre-Medicare Healthcare ($/mo)
-              </label>
-              <input id="ret-hc-mo" type="number" min="0" step="50" placeholder="e.g. 1200" bind:value={fPreMedHealthcare} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-              <p class="mt-1 text-[10px] text-slate-500">Added while retired &amp; under age 65 (ACA/COBRA estimate).</p>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label for="ret-hc-mo" class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <HeartPulse class="h-3.5 w-3.5 text-rose-400" />
+                  Pre-Medicare Healthcare / mo
+                </label>
+                <MoneyInput id="ret-hc-mo" prefix="$" allowCents={false} placeholder="e.g. 1,200" bind:value={fPreMedHealthcare} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+                <p class="mt-1 text-[10px] text-slate-500">
+                  {#if pre65Years > 0}
+                    Applies for {pre65Years} yr{pre65Years === 1 ? '' : 's'} (age {retireAgeNum} → 65) before Medicare.
+                  {:else}
+                    Retiring at 65+ (Medicare eligible).
+                  {/if}
+                </p>
+              </div>
             </div>
           </div>
 
           <!-- Children & College Estimator -->
-          <div class="space-y-2.5 border-t border-slate-800 pt-3">
+          <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
                 <Baby class="h-3.5 w-3.5 text-amber-300" />
@@ -1137,20 +1391,6 @@
                 {#if plan.tax_guidance.child_tax_credit_cents > 0}
                   <span class="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">2026 CTC: {formatMoney(plan.tax_guidance.child_tax_credit_cents)}</span>
                 {/if}
-                {#if plan.children_summary.current_annual_cost_real_cents > 0}
-                  <button
-                    type="button"
-                    onclick={() => {
-                      const next = Math.max(0, cents(fRetireSpend) - plan!.children_summary!.current_annual_cost_real_cents);
-                      fRetireSpend = String(Math.round(next / 100));
-                      ui.toast.info('Subtracted current child cost from base retirement spend');
-                      scheduleEvaluate();
-                    }}
-                    class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
-                  >
-                    Exclude current child cost from base retire spend
-                  </button>
-                {/if}
               </div>
             {/if}
             {#if fChildren.length > 0}
@@ -1167,7 +1407,7 @@
                     </label>
                     <label class="block text-[10px] text-slate-400">
                       <span class="mb-1 block">Living $/yr (Auto)</span>
-                      <input type="number" min="0" placeholder="Age-tiered" bind:value={child.expense_override} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+                      <MoneyInput allowCents={false} prefix="$" placeholder="Age-tiered" ariaLabel="Child {child.name} annual living expense override" bind:value={child.expense_override} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
                     </label>
                     <label class="inline-flex items-center gap-1.5 pb-1.5 text-[11px] text-slate-300">
                       <input type="checkbox" bind:checked={child.include_college} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-950 accent-emerald-500" />
@@ -1175,7 +1415,7 @@
                     </label>
                     <label class="block text-[10px] text-slate-400">
                       <span class="mb-1 block">College $/yr</span>
-                      <input type="number" min="0" placeholder="$28k" disabled={!child.include_college} bind:value={child.college_cost} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums disabled:opacity-40" />
+                      <MoneyInput allowCents={false} prefix="$" placeholder="28,000" ariaLabel="Child {child.name} annual college cost" disabled={!child.include_college} bind:value={child.college_cost} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white disabled:opacity-40" />
                     </label>
                     <div class="flex justify-end pb-1">
                       <button type="button" onclick={() => removeChild(child.id)} class="rounded p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400" title="Remove child">
@@ -1193,7 +1433,7 @@
           </div>
 
           <!-- One-Time Milestones -->
-          <div class="space-y-2 border-t border-slate-800 pt-3">
+          <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="text-xs font-semibold text-white">One-Time Milestones (Windfalls &amp; Major Expenses)</div>
               <button
@@ -1217,8 +1457,8 @@
                       <input type="number" min="18" max="110" bind:value={ms.age} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
                     </label>
                     <label class="block text-[10px] text-slate-400">
-                      <span class="mb-1 block">Amount (+/− $)</span>
-                      <input type="number" step="1000" bind:value={ms.amount} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums" />
+                      <span class="mb-1 block">Amount (+/−)</span>
+                      <MoneyInput allowCents={false} allowNegative={true} prefix="$" ariaLabel="Milestone {ms.label} dollar amount" bind:value={ms.amount} oninput={scheduleEvaluate} class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
                     </label>
                     <div class="flex justify-end pb-1">
                       <button type="button" onclick={() => removeMilestone(ms.id)} class="rounded p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400" title="Remove milestone">
@@ -1230,42 +1470,83 @@
               </div>
             {/if}
           </div>
+
+          <!-- Tracked Mortgages & Loans -->
+          <div id="ret-mortgages-section" class="scroll-mt-4 space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Home class="h-3.5 w-3.5 text-indigo-400" />
+                Tracked Mortgages &amp; Loans
+              </div>
+              <span class="text-[11px] text-slate-500">Terms synced from Accounts &amp; Mortgage Evaluator</span>
+            </div>
+            {#if (snapshot.mortgages?.length ?? 0) > 0}
+              <div class="grid gap-2 sm:grid-cols-2">
+                {#each snapshot.mortgages ?? [] as m}
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/70 px-3 py-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="truncate font-medium text-slate-100">{m.name}</div>
+                      <div class="text-[11px] text-slate-400 tabular-nums">
+                        {formatMoney(m.balance_cents)}
+                        {#if m.has_saved_terms}
+                          · <span class="text-emerald-300">{m.interest_rate_pct.toFixed(2)}% APR</span>
+                          {#if m.monthly_pi_cents > 0}
+                            · {formatMoney(m.monthly_pi_cents)}/mo P&amp;I
+                          {/if}
+                          {#if m.payoff_year > 0}
+                            · Payoff {m.payoff_year}
+                          {/if}
+                        {:else}
+                          · <span class="text-amber-300">No APR saved</span>
+                        {/if}
+                      </div>
+                    </div>
+                    {#if onOpenMortgageEvaluator}
+                      <button
+                        type="button"
+                        onclick={() => onOpenMortgageEvaluator?.(m.account_id)}
+                        class="rounded-md border border-slate-700 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-slate-800"
+                      >
+                        {m.has_saved_terms ? 'Edit Terms' : 'Add APR'}
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <p class="text-[11px] text-slate-500">No mortgages or loan accounts tracked yet.</p>
+            {/if}
+            <div class="flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-800 pt-2.5 text-xs text-slate-300">
+              <label class="inline-flex items-center gap-2">
+                <input type="checkbox" bind:checked={fDropMortgage} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                Drop mortgage P&amp;I at payoff
+                {#if snapshot.mortgage_monthly_pi_cents > 0}
+                  <span class="text-[11px] text-slate-500">
+                    ({formatMoney(snapshot.mortgage_monthly_pi_cents)}/mo · {snapshot.mortgage_payoff_years} yr left)
+                  </span>
+                {/if}
+              </label>
+              {#if fDropMortgage}
+                <label class="inline-flex items-center gap-2">
+                  <input type="checkbox" bind:checked={fRedirectMortgage} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
+                  Redirect paid-off mortgage P&amp;I to savings
+                </label>
+              {/if}
+            </div>
+          </div>
         </div>
       {/if}
 
-      <!-- Annual Contributions Row -->
-      <div class="border-t border-slate-800 pt-3">
-        <div class="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Annual Savings Contributions ($/yr, today's dollars)</div>
-        <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <div>
-            <label for="ret-pretax" class="mb-1 block text-xs text-slate-400">Pre-Tax 401k / IRA</label>
-            <input id="ret-pretax" type="number" min="0" step="500" bind:value={fPreTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          </div>
-          <div>
-            <label for="ret-match" class="mb-1 block text-xs text-slate-400">Employer Match</label>
-            <input id="ret-match" type="number" min="0" step="250" bind:value={fMatch} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          </div>
-          <div>
-            <label for="ret-roth" class="mb-1 block text-xs text-slate-400">Roth IRA / 401k</label>
-            <input id="ret-roth" type="number" min="0" step="500" bind:value={fRoth} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          </div>
-          <div>
-            <label for="ret-hsa" class="mb-1 block text-xs text-slate-400">HSA Contribution</label>
-            <input id="ret-hsa" type="number" min="0" step="250" bind:value={fHSA} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          </div>
-          <div>
-            <label for="ret-taxable" class="mb-1 block text-xs text-slate-400">Taxable Brokerage</label>
-            <input id="ret-taxable" type="number" min="0" step="500" bind:value={fTaxable} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Collapsible Advanced Assumptions -->
-      {#if showAdvanced}
+      {#if editorTab === 'advanced'}
         <div class="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-          <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <div>
-              <label for="ret-state-tax" class="mb-1 block text-[11px] text-slate-400">Working State Tax (%)</label>
+              <label for="ret-state-tax" class="mb-1 flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                <span>Working State Tax (%)</span>
+                {#if taxProfileData}
+                  <button type="button" onclick={() => (taxModalOpen = true)} class="text-[10px] text-sky-400 hover:underline">Profile</button>
+                {/if}
+              </label>
               <input id="ret-state-tax" type="number" min="0" max="20" step="0.25" bind:value={fStateTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
             </div>
             <div>
@@ -1273,12 +1554,12 @@
               <input id="ret-ret-state-tax" type="number" min="0" max="20" step="0.25" placeholder="Same" bind:value={fRetStateTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
             </div>
             <div>
-              <label for="ret-ss-haircut" class="mb-1 block text-[11px] text-slate-400">SS Haircut (%)</label>
-              <input id="ret-ss-haircut" type="number" min="0" max="100" step="5" bind:value={fSSHaircut} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-            </div>
-            <div>
               <label for="ret-eff-tax" class="mb-1 block text-[11px] text-slate-400">Retire Eff. Tax (%)</label>
               <input id="ret-eff-tax" type="number" min="0" max="50" step="0.5" placeholder="Auto" bind:value={fRetEffTax} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
+            </div>
+            <div>
+              <label for="ret-ss-haircut" class="mb-1 block text-[11px] text-slate-400">SS Haircut (%)</label>
+              <input id="ret-ss-haircut" type="number" min="0" max="100" step="5" bind:value={fSSHaircut} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
             </div>
             <div>
               <label for="ret-infl" class="mb-1 block text-[11px] text-slate-400">Inflation (%)</label>
@@ -1289,19 +1570,12 @@
               <input id="ret-cg" type="number" min="-5" max="20" step="0.25" bind:value={fContribGrowth} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
             </div>
             <div>
-              <label for="ret-other-inc" class="mb-1 block text-[11px] text-slate-400">Other Income ($/mo)</label>
-              <input id="ret-other-inc" type="number" min="0" step="100" bind:value={fOtherIncMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums" />
-            </div>
-            <div>
-              <label for="ret-hsa-cov" class="mb-1 block text-[11px] text-slate-400">HSA Plan Type</label>
-              <select id="ret-hsa-cov" bind:value={fHSACoverage} onchange={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white">
-                <option value="self">Self ($4,400)</option>
-                <option value="family">Family ($8,750)</option>
-              </select>
+              <label for="ret-other-inc" class="mb-1 block text-[11px] text-slate-400">Other Income / mo</label>
+              <MoneyInput id="ret-other-inc" prefix="$" allowCents={false} bind:value={fOtherIncMonthly} oninput={scheduleEvaluate} class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
             </div>
           </div>
 
-          <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
+          <div class="flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-800 pt-3 text-xs text-slate-300">
             <label class="inline-flex items-center gap-2">
               <input type="checkbox" bind:checked={fUseBlended} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
               Use holdings-weighted return
@@ -1311,32 +1585,9 @@
               Retirement glide path
             </label>
             <label class="inline-flex items-center gap-2">
-              <input type="checkbox" bind:checked={fHSAEligible} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
-              HSA eligible (HDHP)
-            </label>
-            <label class="inline-flex items-center gap-2">
-              <input type="checkbox" bind:checked={fMegaBackdoor} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
-              Mega Backdoor Roth plan
-            </label>
-            <label class="inline-flex items-center gap-2">
               <input type="checkbox" bind:checked={fIncludeCash} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
               Include cash accounts in portfolio
             </label>
-            <label class="inline-flex items-center gap-2">
-              <input type="checkbox" bind:checked={fDropMortgage} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
-              Drop mortgage P&amp;I at payoff
-              {#if snapshot.mortgage_monthly_pi_cents > 0}
-                <span class="text-[11px] text-slate-500">
-                  ({formatMoney(snapshot.mortgage_monthly_pi_cents)}/mo · {snapshot.mortgage_payoff_years} yr left)
-                </span>
-              {/if}
-            </label>
-            {#if fDropMortgage}
-              <label class="inline-flex items-center gap-2">
-                <input type="checkbox" bind:checked={fRedirectMortgage} onchange={scheduleEvaluate} class="rounded border-slate-600 bg-slate-900 accent-emerald-500" />
-                Redirect paid-off mortgage P&amp;I to savings
-              </label>
-            {/if}
           </div>
 
           {#if fEnableGlide}
@@ -1689,6 +1940,42 @@
     </div>
   {/if}
 </div>
+
+{#if isDirty && plan}
+  <div class="fixed right-3 left-3 bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-slate-900/95 px-4 py-3 shadow-2xl backdrop-blur-md md:right-6 md:left-64">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      <span class="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+        <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+        Unsaved changes
+      </span>
+      <span class="text-slate-300 tabular-nums">
+        Success <strong class={successColorClass}>{plan.monte_carlo.success_rate_pct.toFixed(1)}%</strong>
+      </span>
+      <span class="text-slate-300 tabular-nums">
+        Median @{fRetireAge} <strong class="text-white">{formatCompactDollars(projectedRetireDisplayCents / 100)}</strong>
+      </span>
+    </div>
+    <div class="flex shrink-0 items-center gap-2">
+      <button
+        type="button"
+        onclick={handleDiscard}
+        disabled={saveBusy}
+        class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-60"
+      >
+        Discard
+      </button>
+      <button
+        type="button"
+        onclick={handleSave}
+        disabled={saveBusy || !initialized}
+        class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+      >
+        <Save class="h-3.5 w-3.5" />
+        {saveBusy ? 'Saving...' : 'Save Plan'}
+      </button>
+    </div>
+  </div>
+{/if}
 
 {#if taxModalOpen && taxProfileData}
   <TaxProfileModal

@@ -9,19 +9,34 @@ import (
 	"cashcache/internal/domain"
 )
 
+func isPaymentOrTransferHint(accType, desc string) bool {
+	if accType == "credit" || accType == "investment" {
+		return true
+	}
+	low := strings.ToLower(desc)
+	for _, kw := range []string{"payment", "autopay", "transfer", "ach", "epay", "thank you", "credit crd", "brokerage"} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 // LinkTransfers finds opposite-sign transactions of equal amount across distinct owned accounts
-// within ±3 days and links them as transfers so they don't distort spending/income metrics.
+// within ±3 days (or ±5 days for credit card / investment / payment-hinted pairs) and links them
+// as transfers so they don't distort spending/income metrics.
 func (s *Store) LinkTransfers(ctx context.Context) (int, error) {
 	cutoff := time.Now().UTC().AddDate(0, 0, -45).Format("2006-01-02")
 	rows, err := s.queryRead(ctx, `
-		SELECT id, account_id, date, amount_cents
-		FROM transactions
-		WHERE status != 'removed'
-		  AND transfer_pair_id IS NULL
-		  AND user_modified_at IS NULL
-		  AND amount_cents != 0
-		  AND date >= ?
-		ORDER BY date ASC, id ASC`, cutoff)
+		SELECT t.id, t.account_id, a.type, t.date, t.amount_cents, t.display_name
+		FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		WHERE t.status != 'removed'
+		  AND t.transfer_pair_id IS NULL
+		  AND t.user_modified_at IS NULL
+		  AND t.amount_cents != 0
+		  AND t.date >= ?
+		ORDER BY t.date ASC, t.id ASC`, cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("query transfer candidates: %w", err)
 	}
@@ -30,6 +45,8 @@ func (s *Store) LinkTransfers(ctx context.Context) (int, error) {
 	type cand struct {
 		id      string
 		accID   string
+		accType string
+		desc    string
 		date    time.Time
 		amount  int64
 		matched bool
@@ -38,7 +55,7 @@ func (s *Store) LinkTransfers(ctx context.Context) (int, error) {
 	for rows.Next() {
 		var c cand
 		var dateStr string
-		if err := rows.Scan(&c.id, &c.accID, &dateStr, &c.amount); err != nil {
+		if err := rows.Scan(&c.id, &c.accID, &c.accType, &dateStr, &c.amount, &c.desc); err != nil {
 			return 0, err
 		}
 		d, err := time.Parse("2006-01-02", dateStr)
@@ -72,7 +89,11 @@ func (s *Store) LinkTransfers(ctx context.Context) (int, error) {
 			if diffDays < 0 {
 				diffDays = -diffDays
 			}
-			if diffDays > 3 {
+			maxDays := 3.0
+			if isPaymentOrTransferHint(cands[i].accType, cands[i].desc) || isPaymentOrTransferHint(cands[j].accType, cands[j].desc) {
+				maxDays = 5.0
+			}
+			if diffDays > maxDays {
 				continue
 			}
 			cands[i].matched = true
@@ -92,6 +113,173 @@ func (s *Store) LinkTransfers(ctx context.Context) (int, error) {
 		}
 	}
 	return pairs, nil
+}
+
+// FindTransferSuggestions finds unlinked opposite-sign pairs across distinct accounts within ±5 days
+// (including user-modified rows) for user confirmation in the Review Queue.
+func (s *Store) FindTransferSuggestions(ctx context.Context, lookbackDays int) ([]domain.TransferSuggestion, error) {
+	if lookbackDays <= 0 {
+		lookbackDays = 60
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -lookbackDays).Format("2006-01-02")
+	rows, err := s.queryRead(ctx, `
+		SELECT t.id, t.account_id, a.name, a.type, t.date, t.amount_cents, t.display_name
+		FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		WHERE t.status != 'removed'
+		  AND t.transfer_pair_id IS NULL
+		  AND t.amount_cents != 0
+		  AND t.date >= ?
+		ORDER BY t.date DESC, t.id ASC`, cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("query transfer suggestions: %w", err)
+	}
+	defer rows.Close()
+
+	type cand struct {
+		id      string
+		accID   string
+		accName string
+		accType string
+		dateStr string
+		date    time.Time
+		amount  int64
+		desc    string
+		used    bool
+	}
+	cands := make([]cand, 0)
+	for rows.Next() {
+		var c cand
+		if err := rows.Scan(&c.id, &c.accID, &c.accName, &c.accType, &c.dateStr, &c.amount, &c.desc); err != nil {
+			return nil, err
+		}
+		d, err := time.Parse("2006-01-02", c.dateStr)
+		if err != nil {
+			continue
+		}
+		c.date = d
+		cands = append(cands, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]domain.TransferSuggestion, 0)
+	for i := range cands {
+		if cands[i].used {
+			continue
+		}
+		for j := i + 1; j < len(cands); j++ {
+			if cands[j].used || cands[i].accID == cands[j].accID || cands[i].amount != -cands[j].amount {
+				continue
+			}
+			diff := cands[i].date.Sub(cands[j].date).Hours() / 24
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > 5 {
+				continue
+			}
+			days := int(diff + 0.5)
+			hint := isPaymentOrTransferHint(cands[i].accType, cands[i].desc) || isPaymentOrTransferHint(cands[j].accType, cands[j].desc)
+			conf := "medium"
+			reason := "Matching opposite amounts across accounts"
+			if hint && days <= 3 {
+				conf = "high"
+				if cands[i].accType == "credit" || cands[j].accType == "credit" {
+					reason = "Likely credit card payment"
+				} else if cands[i].accType == "investment" || cands[j].accType == "investment" {
+					reason = "Likely brokerage contribution/transfer"
+				} else {
+					reason = "Likely account transfer"
+				}
+			}
+			amt := cands[i].amount
+			if amt < 0 {
+				amt = -amt
+			}
+			cands[i].used = true
+			cands[j].used = true
+			out = append(out, domain.TransferSuggestion{
+				TransactionID1: cands[i].id,
+				TransactionID2: cands[j].id,
+				AccountName1:   cands[i].accName,
+				AccountName2:   cands[j].accName,
+				Description1:   cands[i].desc,
+				Description2:   cands[j].desc,
+				Date1:          cands[i].dateStr,
+				Date2:          cands[j].dateStr,
+				AmountCents:    amt,
+				DaysApart:      days,
+				Confidence:     conf,
+				Reason:         reason,
+			})
+			break
+		}
+	}
+	return out, nil
+}
+
+// LinkTransferPair explicitly pairs two transactions as opposite legs of a transfer.
+func (s *Store) LinkTransferPair(ctx context.Context, txnID1, txnID2 string) error {
+	if txnID1 == "" || txnID2 == "" || txnID1 == txnID2 {
+		return fmt.Errorf("two distinct transaction IDs are required")
+	}
+	now := domain.NowUTC()
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	r1, err := s.txExec(ctx, tx,
+		`UPDATE transactions SET transfer_pair_id = ?, type = 'transfer', user_modified_at = ?, reviewed_at = COALESCE(reviewed_at, ?), updated_at = ? WHERE id = ?`,
+		txnID2, now, now, now, txnID1,
+	)
+	if err != nil {
+		return err
+	}
+	r2, err := s.txExec(ctx, tx,
+		`UPDATE transactions SET transfer_pair_id = ?, type = 'transfer', user_modified_at = ?, reviewed_at = COALESCE(reviewed_at, ?), updated_at = ? WHERE id = ?`,
+		txnID1, now, now, now, txnID2,
+	)
+	if err != nil {
+		return err
+	}
+	n1, _ := r1.RowsAffected()
+	n2, _ := r2.RowsAffected()
+	if n1 == 0 || n2 == 0 {
+		return fmt.Errorf("transaction not found")
+	}
+	return tx.Commit()
+}
+
+// UnlinkTransferPair unlinks a transfer pair and restores expense/income type based on amount sign.
+func (s *Store) UnlinkTransferPair(ctx context.Context, txnID string) error {
+	var pairID *string
+	if err := s.queryRowRead(ctx, `SELECT transfer_pair_id FROM transactions WHERE id = ?`, txnID).Scan(&pairID); err != nil {
+		return err
+	}
+	now := domain.NowUTC()
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := s.txExec(ctx, tx,
+		`UPDATE transactions SET transfer_pair_id = NULL, type = CASE WHEN amount_cents > 0 THEN 'income' ELSE 'expense' END, user_modified_at = ?, updated_at = ? WHERE id = ?`,
+		now, now, txnID,
+	); err != nil {
+		return err
+	}
+	if pairID != nil && *pairID != "" {
+		if _, err := s.txExec(ctx, tx,
+			`UPDATE transactions SET transfer_pair_id = NULL, type = CASE WHEN amount_cents > 0 THEN 'income' ELSE 'expense' END, user_modified_at = ?, updated_at = ? WHERE id = ?`,
+			now, now, *pairID,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ReconcileRecurringMatches matches newly synced transactions against active non-auto-post recurring rules.

@@ -337,6 +337,16 @@
         <span class="shrink-0 whitespace-nowrap text-xs font-medium underline">Review →</span>
       </button>
     {/if}
+    {#if data.uncategorized_count > 0}
+      <button
+        type="button"
+        onclick={() => onFilterUncategorized?.()}
+        class="flex w-full items-center justify-between gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-left text-xs text-sky-200 hover:bg-sky-500/15"
+      >
+        <span><strong>{data.uncategorized_count}</strong> transaction{data.uncategorized_count === 1 ? '' : 's'} waiting in Ledger review / categorization</span>
+        <span class="shrink-0 font-medium underline">Review →</span>
+      </button>
+    {/if}
     {#if visibleAlerts.length > 0}
       <div class="space-y-2">
         {#each visibleAlerts as alert}

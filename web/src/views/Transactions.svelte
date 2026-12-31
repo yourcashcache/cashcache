@@ -2,12 +2,13 @@
   import { onDestroy, onMount } from 'svelte';
   import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
+  import MerchantDetailModal from '../components/MerchantDetailModal.svelte';
   import Modal from '../components/Modal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import QuickCategorizeModal from '../components/QuickCategorizeModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatDateHeading, formatMoney, safeHexColor, todayISO } from '../lib/format';
-  import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, Tag, Transaction } from '../lib/types';
+  import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, ReviewQueueResponse, Tag, Transaction } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let {
@@ -56,7 +57,18 @@
   let filterMinAmt = $state('');
   let filterMaxAmt = $state('');
   let sortBy = $state('date_desc');
-  let activeChip = $state<'all' | 'uncategorized' | 'pending' | 'month' | '30d'>('all');
+  let activeChip = $state<'all' | 'review' | 'uncategorized' | 'pending' | 'month' | '30d'>('all');
+  let reviewQueue = $state<ReviewQueueResponse | null>(null);
+  let reviewBusy = $state(false);
+  let merchantModalName = $state('');
+  let focusedRowIdx = $state(-1);
+  let reviewReasonsByTxnID = $derived.by(() => {
+    const map = new Map<string, string[]>();
+    for (const item of reviewQueue?.items ?? []) {
+      map.set(item.transaction.id, item.reasons);
+    }
+    return map;
+  });
   let showFilters = $state(false);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   const PAGE_SIZE = 50;
@@ -281,6 +293,7 @@
       min_amount_cents: minCents && Number.isFinite(Number(minCents)) ? minCents : '',
       max_amount_cents: maxCents && Number.isFinite(Number(maxCents)) ? maxCents : '',
       status: filterStatus,
+      unreviewed: activeChip === 'review' ? 'true' : '',
       sort: sortBy,
       limit: String(PAGE_SIZE),
       offset: String(nextOffset)
@@ -618,7 +631,60 @@
     }
   }
 
-  function applyQuickChip(chip: 'all' | 'uncategorized' | 'pending' | 'month' | '30d') {
+  async function loadReviewQueue() {
+    try {
+      reviewQueue = await api.getReviewQueue(false);
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function handleMarkReviewed(ids: string[], reviewed = true) {
+    if (ids.length === 0) return;
+    reviewBusy = true;
+    try {
+      await api.markTransactionsReviewed(ids, reviewed);
+      ui.toast.success(`Marked ${ids.length} transaction${ids.length === 1 ? '' : 's'} ${reviewed ? 'reviewed' : 'unreviewed'}`);
+      await Promise.all([loadReviewQueue(), loadTxns(false)]);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to update review status';
+    } finally {
+      reviewBusy = false;
+    }
+  }
+
+  async function handleConfirmTransferLink(id1: string, id2: string) {
+    reviewBusy = true;
+    try {
+      await api.linkTransferPair(id1, id2);
+      ui.toast.success('Transfer pair linked');
+      await Promise.all([loadReviewQueue(), loadTxns(false)]);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to link transfer';
+    } finally {
+      reviewBusy = false;
+    }
+  }
+
+  function onLedgerKeyDown(e: KeyboardEvent) {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement | null)?.isContentEditable) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || transactions.length === 0) return;
+    if (e.key === 'j') {
+      focusedRowIdx = Math.min(transactions.length - 1, focusedRowIdx + 1);
+    } else if (e.key === 'k') {
+      focusedRowIdx = Math.max(0, focusedRowIdx <= 0 ? 0 : focusedRowIdx - 1);
+    } else if (e.key === 'r' && focusedRowIdx >= 0 && transactions[focusedRowIdx]) {
+      const t = transactions[focusedRowIdx];
+      void handleMarkReviewed([t.id], !t.reviewed_at);
+    } else if (e.key === 'c' && focusedRowIdx >= 0 && transactions[focusedRowIdx]) {
+      openCategorize(transactions[focusedRowIdx]);
+    } else if (e.key === 's' && focusedRowIdx >= 0 && transactions[focusedRowIdx]) {
+      openSplit(transactions[focusedRowIdx]);
+    }
+  }
+
+  function applyQuickChip(chip: 'all' | 'review' | 'uncategorized' | 'pending' | 'month' | '30d') {
     activeChip = chip;
     filterCategory = '';
     filterStatus = '';
@@ -637,6 +703,9 @@
       const start = new Date(today.getTime() - 30 * 86400 * 1000);
       filterStart = start.toISOString().slice(0, 10);
       filterEnd = todayISO();
+    }
+    if (chip === 'review') {
+      void loadReviewQueue();
     }
     void loadTxns(false);
   }
@@ -730,6 +799,7 @@
     if (initialSearch) {
       search = initialSearch;
     }
+    void loadReviewQueue();
     if (initialTagID) {
       filterTag = initialTagID;
     }
@@ -739,6 +809,8 @@
     await Promise.all([loadMeta(), loadTxns()]);
   });
 </script>
+
+<svelte:window onkeydown={onLedgerKeyDown} />
 
 <div class="space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3">
@@ -831,20 +903,33 @@
     <div class="flex flex-wrap items-center gap-1.5">
       {#each [
         { id: 'all', label: 'All' },
+        { id: 'review', label: `Needs Review${reviewQueue?.counts.unreviewed ? ` (${reviewQueue.counts.unreviewed})` : ''}` },
         { id: 'uncategorized', label: 'Uncategorized' },
         { id: 'pending', label: 'Pending' },
         { id: 'month', label: 'This Month' },
         { id: '30d', label: 'Last 30d' }
       ] as chip}
         <button
-          onclick={() => applyQuickChip(chip.id as 'all' | 'uncategorized' | 'pending' | 'month' | '30d')}
+          onclick={() => applyQuickChip(chip.id as 'all' | 'review' | 'uncategorized' | 'pending' | 'month' | '30d')}
           class="rounded-full border px-3 py-1 text-xs font-medium transition {activeChip === chip.id
             ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-            : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'}"
+            : chip.id === 'review' && (reviewQueue?.counts.unreviewed ?? 0) > 0
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+              : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'}"
         >
           {chip.label}
         </button>
       {/each}
+      {#if activeChip === 'review' && transactions.length > 0}
+        <button
+          type="button"
+          disabled={reviewBusy}
+          onclick={() => handleMarkReviewed(transactions.map((t) => t.id), true)}
+          class="ml-auto inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+        >
+          <Check class="h-3 w-3" /> Mark Visible Reviewed
+        </button>
+      {/if}
 
       {#if !showFilters && activeFilterCount > 0}
         <button
@@ -856,6 +941,32 @@
         </button>
       {/if}
     </div>
+
+    {#if activeChip === 'review' && reviewQueue && reviewQueue.transfer_suggestions.length > 0}
+      <div class="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3">
+        <div class="text-xs font-semibold text-sky-200">
+          Suggested Transfer &amp; Card Payment Pairs ({reviewQueue.transfer_suggestions.length})
+        </div>
+        {#each reviewQueue.transfer_suggestions.slice(0, 5) as sug (sug.transaction_id_1 + sug.transaction_id_2)}
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-[11px]">
+            <div class="min-w-0">
+              <span class="font-medium text-white">{formatMoney(sug.amount_cents)}</span>
+              <span class="mx-1.5 text-slate-500">·</span>
+              <span class="text-slate-300">{sug.account_name_1} ({sug.date_1}) ↔ {sug.account_name_2} ({sug.date_2})</span>
+              <span class="ml-1.5 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-200">{sug.reason}</span>
+            </div>
+            <button
+              type="button"
+              disabled={reviewBusy}
+              onclick={() => handleConfirmTransferLink(sug.transaction_id_1, sug.transaction_id_2)}
+              class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+            >
+              Link Transfer
+            </button>
+          </div>
+        {/each}
+      </div>
+    {/if}
 
     {#if showFilters}
       <div class="grid grid-cols-1 items-end gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -1059,8 +1170,17 @@
                   <div class="space-y-2 py-3">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-sm font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
+                      <div class="truncate text-sm font-medium text-slate-100" title={txn.display_name}>
+                        <button type="button" onclick={() => (merchantModalName = txn.merchant_name || txn.display_name)} class="max-w-full truncate text-left hover:text-emerald-300 hover:underline">
+                          {txn.display_name}
+                        </button>
+                      </div>
                       <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        {#if activeChip === 'review'}
+                          {#each reviewReasonsByTxnID.get(txn.id) ?? [] as reason}
+                            <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200">{reason}</span>
+                          {/each}
+                        {/if}
                         {#if txn.status === 'pending'}
                           <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Pending</span>
                         {/if}
@@ -1106,6 +1226,11 @@
                       <span class="truncate">{txn.category_name || 'Uncategorized'}</span>
                     </button>
                     <div class="flex shrink-0 items-center whitespace-nowrap">
+                      {#if !txn.reviewed_at}
+                        <button onclick={() => handleMarkReviewed([txn.id], true)} class="rounded p-1 text-slate-500 hover:bg-emerald-500/15 hover:text-emerald-300" title="Mark reviewed">
+                          <Check class="h-3.5 w-3.5" />
+                        </button>
+                      {/if}
                       <button onclick={() => openEdit(txn)} class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200" title="Edit transaction">
                         <Pencil class="h-3.5 w-3.5" />
                       </button>
@@ -1234,9 +1359,18 @@
                 <td class="px-2.5 py-2.5 whitespace-nowrap text-xs text-slate-400 xl:px-3">{txn.date}</td>
                 <td class="px-2.5 py-2.5 xl:px-3">
                   <div class="max-w-[200px] 2xl:max-w-[300px]">
-                    <div class="truncate font-medium text-slate-100" title={txn.display_name}>{txn.display_name}</div>
+                    <div class="truncate font-medium text-slate-100" title={txn.display_name}>
+                      <button type="button" onclick={() => (merchantModalName = txn.merchant_name || txn.display_name)} class="max-w-full truncate text-left hover:text-emerald-300 hover:underline">
+                        {txn.display_name}
+                      </button>
+                    </div>
                     <div class="mt-0.5 truncate text-xs text-slate-500 xl:hidden">{txn.account_name}</div>
                     <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      {#if activeChip === 'review'}
+                        {#each reviewReasonsByTxnID.get(txn.id) ?? [] as reason}
+                          <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200">{reason}</span>
+                        {/each}
+                      {/if}
                       {#if txn.recurring_rule_id}
                         <span class="text-[10px] text-sky-400">Recurring</span>
                       {/if}
@@ -1292,6 +1426,15 @@
                   {formatMoney(txn.amount_cents, txn.currency)}
                 </td>
                 <td class="py-2.5 pr-4 pl-2 text-right whitespace-nowrap">
+                  {#if !txn.reviewed_at}
+                    <button
+                      onclick={() => handleMarkReviewed([txn.id], true)}
+                      class="rounded p-1 text-slate-500 hover:bg-emerald-500/15 hover:text-emerald-300"
+                      title="Mark reviewed (r)"
+                    >
+                      <Check class="h-3.5 w-3.5" />
+                    </button>
+                  {/if}
                   <button
                     onclick={() => openEdit(txn)}
                     class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
@@ -1755,3 +1898,16 @@
     await selectCategoryFromPicker(cat.id, opts);
   }}
 />
+
+{#if merchantModalName}
+  <MerchantDetailModal
+    merchantName={merchantModalName}
+    categories={allCategories.map((c) => c.cat)}
+    onClose={() => (merchantModalName = '')}
+    onUpdated={() => {
+      void loadTxns(false);
+      void loadReviewQueue();
+    }}
+    onCreateRule={onCreateRuleFromTxn}
+  />
+{/if}

@@ -46,6 +46,7 @@ func (s *Server) handleListTransactions(w http.ResponseWriter, r *http.Request) 
 		Type:           q.Get("type"),
 		Status:         q.Get("status"),
 		SortBy:         q.Get("sort"),
+		UnreviewedOnly: q.Get("unreviewed") == "true" || q.Get("unreviewed") == "1",
 		MinAmountCents: minAmt,
 		MaxAmountCents: maxAmt,
 		Limit:          limit,

@@ -132,6 +132,8 @@ type BudgetCategoryView struct {
 	SpentCents            int64    `json:"spent_cents"`
 	AvailableCents        int64    `json:"available_cents"`
 	ProgressPct           float64  `json:"progress_pct"`
+	SuggestedMonthlyCents int64    `json:"suggested_monthly_cents,omitempty"`
+	SinkingProgressPct    float64  `json:"sinking_progress_pct,omitempty"`
 }
 
 type BudgetGroupView struct {

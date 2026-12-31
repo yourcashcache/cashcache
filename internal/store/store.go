@@ -118,8 +118,14 @@ type Store interface {
 	UpdateTransaction(ctx context.Context, txn *domain.Transaction) error
 	DeleteTransaction(ctx context.Context, id string) error
 	BulkInsertIdempotent(ctx context.Context, txns []domain.Transaction) (imported int, skipped int, err error)
+	MarkTransactionsReviewed(ctx context.Context, ids []string, reviewed bool) (int, error)
 	CountUncategorizedTransactions(ctx context.Context) (int, error)
 	MonthlyCashFlow(ctx context.Context, month string) (incomeCents int64, expenseCents int64, err error)
+
+	// Merchant Aliases
+	ListMerchantAliases(ctx context.Context) ([]domain.MerchantAlias, error)
+	UpsertMerchantAlias(ctx context.Context, alias *domain.MerchantAlias) error
+	DeleteMerchantAlias(ctx context.Context, id string) error
 
 	// Recurring Rules & Occurrences
 	ListRecurringRules(ctx context.Context) ([]domain.RecurringRule, error)
@@ -152,6 +158,9 @@ type Store interface {
 	UpsertHoldingSnapshot(ctx context.Context, accountID, securityID, snapshotDate string, ph providers.ProviderHolding) error
 	UpsertInvestmentTransaction(ctx context.Context, accountID string, securityID *string, pit providers.ProviderInvestmentTxn) error
 	LinkTransfers(ctx context.Context) (int, error)
+	FindTransferSuggestions(ctx context.Context, lookbackDays int) ([]domain.TransferSuggestion, error)
+	LinkTransferPair(ctx context.Context, txnID1, txnID2 string) error
+	UnlinkTransferPair(ctx context.Context, txnID string) error
 	ReconcileRecurringMatches(ctx context.Context, today string, nextDateFn func(domain.RecurringRule, string) (string, error)) (int, error)
 
 	// Budgets (Phase 3)

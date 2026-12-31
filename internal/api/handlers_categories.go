@@ -26,9 +26,12 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		Name                  string `json:"name"`
 		Icon                  string `json:"icon"`
 		Color                 string `json:"color"`
-		RolloverEnabled       bool   `json:"rollover_enabled"`
-		RolloverAllowNegative *bool  `json:"rollover_allow_negative"`
-		RolloverCapCents      *int64 `json:"rollover_cap_cents"`
+		RolloverEnabled       bool    `json:"rollover_enabled"`
+		RolloverAllowNegative *bool   `json:"rollover_allow_negative"`
+		RolloverCapCents      *int64  `json:"rollover_cap_cents"`
+		BudgetCadence         string  `json:"budget_cadence"`
+		SinkingTargetCents    *int64  `json:"sinking_target_cents"`
+		SinkingTargetDate     *string `json:"sinking_target_date"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -50,6 +53,10 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	if req.RolloverAllowNegative != nil {
 		allowNeg = *req.RolloverAllowNegative
 	}
+	cadence := strings.ToLower(strings.TrimSpace(req.BudgetCadence))
+	if cadence != "quarterly" && cadence != "annual" {
+		cadence = "monthly"
+	}
 	cat := &domain.Category{
 		GroupID:               req.GroupID,
 		Name:                  req.Name,
@@ -58,6 +65,9 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		RolloverEnabled:       req.RolloverEnabled,
 		RolloverAllowNegative: allowNeg,
 		RolloverCapCents:      req.RolloverCapCents,
+		BudgetCadence:         cadence,
+		SinkingTargetCents:    req.SinkingTargetCents,
+		SinkingTargetDate:     req.SinkingTargetDate,
 	}
 	if err := s.store.CreateCategory(r.Context(), cat); err != nil {
 		if errors.Is(err, store.ErrConflict) {
@@ -100,6 +110,10 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		RolloverEnabled       *bool   `json:"rollover_enabled"`
 		RolloverAllowNegative *bool   `json:"rollover_allow_negative"`
 		RolloverCapCents      *int64  `json:"rollover_cap_cents"`
+		BudgetCadence         *string `json:"budget_cadence"`
+		SinkingTargetCents    *int64  `json:"sinking_target_cents"`
+		SinkingTargetDate     *string `json:"sinking_target_date"`
+		ClearSinkingTarget    bool    `json:"clear_sinking_target"`
 		IsArchived            *bool   `json:"is_archived"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -131,6 +145,32 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.RolloverCapCents != nil {
 		existing.RolloverCapCents = req.RolloverCapCents
+	}
+	if req.BudgetCadence != nil {
+		c := strings.ToLower(strings.TrimSpace(*req.BudgetCadence))
+		if c == "monthly" || c == "quarterly" || c == "annual" {
+			existing.BudgetCadence = c
+		}
+	}
+	if req.ClearSinkingTarget {
+		existing.SinkingTargetCents = nil
+		existing.SinkingTargetDate = nil
+	} else {
+		if req.SinkingTargetCents != nil {
+			if *req.SinkingTargetCents <= 0 {
+				existing.SinkingTargetCents = nil
+			} else {
+				existing.SinkingTargetCents = req.SinkingTargetCents
+			}
+		}
+		if req.SinkingTargetDate != nil {
+			d := strings.TrimSpace(*req.SinkingTargetDate)
+			if d == "" {
+				existing.SinkingTargetDate = nil
+			} else {
+				existing.SinkingTargetDate = &d
+			}
+		}
 	}
 	if req.IsArchived != nil {
 		existing.IsArchived = *req.IsArchived

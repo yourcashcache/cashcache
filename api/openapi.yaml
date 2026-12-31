@@ -3108,6 +3108,169 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/transactions/review-queue:
+    get:
+      tags: [Transactions]
+      summary: List recent unreviewed transactions with review reason badges and transfer suggestions
+      parameters:
+        - name: include_all
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Review queue payload
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/transactions/review:
+    post:
+      tags: [Transactions]
+      summary: Mark transactions reviewed or unreviewed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: string }
+                reviewed: { type: boolean }
+      responses:
+        "200":
+          description: Review update count
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/transactions/transfer-suggestions:
+    get:
+      tags: [Transactions]
+      summary: Suggest unlinked opposite-sign transfer and credit card payment pairs
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Transfer suggestions
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/transactions/link-transfer:
+    post:
+      tags: [Transactions]
+      summary: Pair two transactions as opposite legs of a transfer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transaction_id_1, transaction_id_2]
+              properties:
+                transaction_id_1: { type: string }
+                transaction_id_2: { type: string }
+      responses:
+        "200":
+          description: Linked confirmation
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/transactions/{id}/transfer-link:
+    delete:
+      tags: [Transactions]
+      summary: Unlink a paired transfer transaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Unlinked confirmation
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/merchants:
+    get:
+      tags: [Transactions]
+      summary: List normalized merchants and saved aliases
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Merchant list and aliases
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/merchants/insights:
+    get:
+      tags: [Transactions]
+      summary: Get spending trend, YoY delta, raw bank variants, and recent transactions for a merchant
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Merchant insights
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/merchants/aliases:
+    post:
+      tags: [Transactions]
+      summary: Save a merchant normalization alias and optionally apply to matching transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pattern, canonical_name]
+              properties:
+                pattern: { type: string }
+                canonical_name: { type: string }
+                category_id: { type: string }
+                apply_to_existing: { type: boolean }
+      responses:
+        "200":
+          description: Saved alias and updated transaction count
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/merchants/aliases/{id}:
+    delete:
+      tags: [Transactions]
+      summary: Delete a merchant alias
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted confirmation
+          content:
+            application/json:
+              schema: { type: object }
+
 components:
   securitySchemes:
     BearerAuth:

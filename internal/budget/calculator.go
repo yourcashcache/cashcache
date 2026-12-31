@@ -150,6 +150,7 @@ func ComputeMonthlyBudget(
 					if hasExplicit {
 						overridePtr = p.RolloverOverrideCents
 					}
+					suggestedMonthly, sinkPct := computeSinkingMetrics(cat, targetTime, carryIn, available)
 					view = domain.BudgetCategoryView{
 						Category:              cat,
 						BudgetedCents:         budgeted,
@@ -159,6 +160,8 @@ func ComputeMonthlyBudget(
 						SpentCents:            monthSpend,
 						AvailableCents:        available,
 						ProgressPct:           pct,
+						SuggestedMonthlyCents: suggestedMonthly,
+						SinkingProgressPct:    sinkPct,
 					}
 				}
 			}
@@ -183,6 +186,45 @@ func ComputeMonthlyBudget(
 	}
 
 	return summary
+}
+
+func computeSinkingMetrics(cat domain.Category, targetMonth time.Time, carryIn, available int64) (suggestedMonthly int64, progressPct float64) {
+	if cat.SinkingTargetCents == nil || *cat.SinkingTargetCents <= 0 {
+		return 0, 0
+	}
+	target := *cat.SinkingTargetCents
+	if available > 0 {
+		progressPct = math.Round(math.Min(100.0, (float64(available)/float64(target))*1000.0)/1.0) / 10.0
+	}
+	monthsRemaining := 0
+	if cat.SinkingTargetDate != nil && *cat.SinkingTargetDate != "" {
+		raw := *cat.SinkingTargetDate
+		if len(raw) >= 7 {
+			if dt, err := time.Parse(monthLayout, raw[:7]); err == nil {
+				diff := (dt.Year()-targetMonth.Year())*12 + int(dt.Month()-targetMonth.Month())
+				if diff < 0 {
+					monthsRemaining = 1
+				} else {
+					monthsRemaining = diff + 1
+				}
+			}
+		}
+	}
+	if monthsRemaining > 0 {
+		need := target - carryIn
+		if need < 0 {
+			return 0, progressPct
+		}
+		return int64(math.Ceil(float64(need) / float64(monthsRemaining))), progressPct
+	}
+	switch cat.BudgetCadence {
+	case "annual":
+		return int64(math.Ceil(float64(target) / 12.0)), progressPct
+	case "quarterly":
+		return int64(math.Ceil(float64(target) / 3.0)), progressPct
+	default:
+		return target, progressPct
+	}
 }
 
 func enumerateMonths(startISO, endISO string) []string {

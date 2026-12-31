@@ -38,6 +38,9 @@ export interface Category {
   rollover_enabled: boolean;
   rollover_allow_negative: boolean;
   rollover_cap_cents?: number;
+  budget_cadence?: 'monthly' | 'quarterly' | 'annual';
+  sinking_target_cents?: number | null;
+  sinking_target_date?: string | null;
   is_archived: boolean;
   sort_order: number;
 }
@@ -66,6 +69,8 @@ export interface Transaction {
   recurring_rule_id?: string;
   status: 'pending' | 'posted' | 'removed';
   type: 'expense' | 'income' | 'transfer' | 'investment';
+  transfer_pair_id?: string | null;
+  reviewed_at?: string | null;
   notes?: string;
   is_excluded_from_budget: boolean;
   is_manual: boolean;
@@ -264,6 +269,8 @@ export interface BudgetCategoryView {
   spent_cents: number;
   available_cents: number;
   progress_pct: number;
+  suggested_monthly_cents?: number;
+  sinking_progress_pct?: number;
 }
 
 export interface BudgetGroupView {
@@ -287,6 +294,80 @@ export interface MonthlyBudgetSummary {
   total_available_cents: number;
   uncategorized_spent_cents: number;
   groups: BudgetGroupView[];
+}
+
+export interface MerchantAlias {
+  id: string;
+  pattern: string;
+  canonical_name: string;
+  category_id?: string | null;
+  created_at: string;
+}
+
+export interface MerchantSummary {
+  canonical_name: string;
+  visit_count: number;
+  total_spent_cents: number;
+  avg_ticket_cents: number;
+  last_date: string;
+  dominant_category_id?: string | null;
+  dominant_category_name?: string | null;
+  is_recurring: boolean;
+  has_alias: boolean;
+}
+
+export interface MerchantInsights {
+  canonical_name: string;
+  raw_variants: string[];
+  total_spent_cents: number;
+  ytd_spent_cents: number;
+  prior_year_spent_cents: number;
+  yoy_delta_pct?: number | null;
+  visit_count: number;
+  avg_ticket_cents: number;
+  is_recurring: boolean;
+  dominant_category_id?: string | null;
+  dominant_category_name?: string | null;
+  monthly_trend: Array<{ month: string; amount_cents: number }>;
+  recent_transactions: Transaction[];
+  alias?: MerchantAlias | null;
+}
+
+export interface TransferSuggestion {
+  transaction_id_1: string;
+  transaction_id_2: string;
+  account_name_1: string;
+  account_name_2: string;
+  description_1: string;
+  description_2: string;
+  date_1: string;
+  date_2: string;
+  amount_cents: number;
+  days_apart: number;
+  confidence: 'high' | 'medium';
+  reason: string;
+}
+
+export interface ReviewQueueItem {
+  transaction: Transaction;
+  reasons: string[];
+  priority: number;
+}
+
+export interface ReviewQueueCounts {
+  total: number;
+  unreviewed: number;
+  uncategorized: number;
+  large_charges: number;
+  possible_duplicates: number;
+  transfer_suggestions: number;
+  new_merchants: number;
+}
+
+export interface ReviewQueueResponse {
+  items: ReviewQueueItem[];
+  counts: ReviewQueueCounts;
+  transfer_suggestions: TransferSuggestion[];
 }
 
 export interface RuleCondition {

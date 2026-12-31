@@ -33,6 +33,9 @@
   let rolloverOverride = $state('0.00');
   let rolloverEnabled = $state(false);
   let rolloverAllowNeg = $state(true);
+  let rolloverCadence = $state<'monthly' | 'quarterly' | 'annual'>('monthly');
+  let rolloverSinkTarget = $state('');
+  let rolloverSinkDate = $state('');
 
   let showAddCat = $state(false);
   let showPacks = $state(false);
@@ -125,15 +128,26 @@
     rolloverModal = item;
     rolloverEnabled = item.category.rollover_enabled;
     rolloverAllowNeg = item.category.rollover_allow_negative;
+    rolloverCadence = item.category.budget_cadence || 'monthly';
+    rolloverSinkTarget =
+      item.category.sinking_target_cents && item.category.sinking_target_cents > 0
+        ? (item.category.sinking_target_cents / 100).toFixed(2)
+        : '';
+    rolloverSinkDate = item.category.sinking_target_date ?? '';
     rolloverOverride = (item.rollover_in_cents / 100).toFixed(2);
   }
 
   async function saveRollover(clearOverride: boolean) {
     if (!rolloverModal) return;
     try {
+      const targetCents = rolloverSinkTarget.trim() ? Math.max(0, dollarsToCents(rolloverSinkTarget)) : 0;
       await api.updateCategory(rolloverModal.category.id, {
         rollover_enabled: rolloverEnabled,
-        rollover_allow_negative: rolloverAllowNeg
+        rollover_allow_negative: rolloverAllowNeg,
+        budget_cadence: rolloverCadence,
+        sinking_target_cents: targetCents > 0 ? targetCents : undefined,
+        sinking_target_date: rolloverSinkDate.trim() || undefined,
+        clear_sinking_target: targetCents <= 0
       });
       if (clearOverride) {
         await api.upsertBudget(rolloverModal.category.id, month, {
@@ -150,6 +164,21 @@
       await load();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to update rollover';
+    }
+  }
+
+  async function applySuggestedMonthly(item: BudgetCategoryView) {
+    if (!item.suggested_monthly_cents || item.suggested_monthly_cents <= 0) return;
+    try {
+      await api.upsertBudget(item.category.id, month, {
+        budgeted_cents: item.suggested_monthly_cents,
+        rollover_override_cents: item.rollover_override_cents ?? null
+      });
+      rolloverModal = null;
+      notice = `Set ${item.category.name} monthly target to ${formatMoney(item.suggested_monthly_cents)}.`;
+      await load();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to apply suggested target';
     }
   }
 
@@ -465,9 +494,18 @@
                           <button
                             onclick={() => openRollover(item)}
                             class="inline-flex shrink-0 items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/25"
-                            title="Configure rollover"
+                            title="Configure rollover & sinking fund"
                           >
                             <RotateCcw class="h-2.5 w-2.5" /> R
+                          </button>
+                        {/if}
+                        {#if item.category.sinking_target_cents && item.category.sinking_target_cents > 0}
+                          <button
+                            onclick={() => openRollover(item)}
+                            class="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/25 tabular-nums"
+                            title="Sinking fund progress"
+                          >
+                            Fund {item.sinking_progress_pct ?? 0}%
                           </button>
                         {/if}
                         <button
@@ -549,7 +587,7 @@
 </div>
 
 {#if rolloverModal}
-  <Modal open={true} onClose={() => (rolloverModal = null)} title="Rollover: {rolloverModal.category.name}" maxWidth="sm" closeLabel="Close rollover modal">
+  <Modal open={true} onClose={() => (rolloverModal = null)} title="Rollover & Sinking Fund: {rolloverModal.category.name}" maxWidth="sm" closeLabel="Close rollover modal">
       <div class="space-y-4 text-sm">
         <label class="flex items-center gap-2 text-slate-200">
           <input type="checkbox" bind:checked={rolloverEnabled} />
@@ -559,6 +597,38 @@
           <input type="checkbox" bind:checked={rolloverAllowNeg} />
           Allow negative (overspent) rollover carry-forward
         </label>
+        <div>
+          <label for="roll-cadence" class="mb-1 block text-xs text-slate-300">Budget Cadence</label>
+          <select id="roll-cadence" bind:value={rolloverCadence} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly (every 3 mo)</option>
+            <option value="annual">Annual (every 12 mo)</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="sink-target" class="mb-1 block text-xs text-slate-300">Sinking Target ($)</label>
+            <MoneyInput id="sink-target" prefix="$" allowCents={true} placeholder="e.g. 1,200" bind:value={rolloverSinkTarget} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label for="sink-date" class="mb-1 block text-xs text-slate-300">Target Month</label>
+            <input id="sink-date" type="month" bind:value={rolloverSinkDate} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          </div>
+        </div>
+        {#if rolloverModal.suggested_monthly_cents && rolloverModal.suggested_monthly_cents > 0}
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs">
+            <span class="text-emerald-200 tabular-nums">
+              Suggested: <strong>{formatMoney(rolloverModal.suggested_monthly_cents)}/mo</strong>
+            </span>
+            <button
+              type="button"
+              onclick={() => applySuggestedMonthly(rolloverModal!)}
+              class="rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              Apply
+            </button>
+          </div>
+        {/if}
         <div>
           <label for="roll-ov" class="mb-1 block text-xs text-slate-300">Manual carry-in override for {month}</label>
           <MoneyInput id="roll-ov" prefix="$" allowCents={true} allowNegative={true} bind:value={rolloverOverride} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />

@@ -16,7 +16,7 @@ const transactionSelectFrom = `
 		       t.date, t.authorized_date, t.amount_cents, t.currency,
 		       t.merchant_name, t.original_description, t.display_name,
 		       t.category_id, c.name, c.color, t.recurring_rule_id, t.status, t.type, t.transfer_pair_id,
-		       t.notes, t.is_excluded_from_budget, t.is_manual, t.user_modified_at,
+		       t.notes, t.is_excluded_from_budget, t.is_manual, t.user_modified_at, t.reviewed_at,
 		       t.raw_json, t.created_at, t.updated_at
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
@@ -47,6 +47,9 @@ func (s *Store) ListTransactions(ctx context.Context, filter domain.TransactionF
 	if filter.Status == "pending" || filter.Status == "posted" {
 		where = append(where, "t.status = ?")
 		args = append(args, filter.Status)
+	}
+	if filter.UnreviewedOnly {
+		where = append(where, "t.reviewed_at IS NULL")
 	}
 	if filter.StartDate != "" {
 		where = append(where, "t.date >= ?")
@@ -311,6 +314,33 @@ func (s *Store) BulkInsertIdempotent(ctx context.Context, txns []domain.Transact
 	return imported, skipped, nil
 }
 
+func (s *Store) MarkTransactionsReviewed(ctx context.Context, ids []string, reviewed bool) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	now := domain.NowUTC()
+	var val any
+	if reviewed {
+		val = now
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+2)
+	args = append(args, val, now)
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	res, err := s.execWrite(ctx,
+		`UPDATE transactions SET reviewed_at = ?, updated_at = ? WHERE id IN (`+strings.Join(placeholders, ",")+`)`,
+		args...,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("mark transactions reviewed: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 func (s *Store) CountUncategorizedTransactions(ctx context.Context) (int, error) {
 	var count int
 	err := s.queryRowRead(ctx, `
@@ -348,14 +378,14 @@ func (s *Store) MonthlyCashFlow(ctx context.Context, month string) (int64, int64
 func scanTransaction(row scanner) (*domain.Transaction, error) {
 	var t domain.Transaction
 	var excluded, isManual scanBool
-	var userMod scanNullTime
+	var userMod, reviewedAt scanNullTime
 	var createdAt, updatedAt scanTime
 	err := row.Scan(
 		&t.ID, &t.AccountID, &t.AccountName, &t.ExternalID, &t.PendingExternalID,
 		&t.Date, &t.AuthorizedDate, &t.AmountCents, &t.Currency,
 		&t.MerchantName, &t.OriginalDescription, &t.DisplayName,
 		&t.CategoryID, &t.CategoryName, &t.CategoryColor, &t.RecurringRuleID, &t.Status, &t.Type, &t.TransferPairID,
-		&t.Notes, &excluded, &isManual, &userMod,
+		&t.Notes, &excluded, &isManual, &userMod, &reviewedAt,
 		&t.RawJSON, &createdAt, &updatedAt,
 	)
 	if err != nil {
@@ -364,6 +394,7 @@ func scanTransaction(row scanner) (*domain.Transaction, error) {
 	t.IsExcludedFromBudget = excluded.Val
 	t.IsManual = isManual.Val
 	t.UserModifiedAt = userMod.Val
+	t.ReviewedAt = reviewedAt.Val
 	t.CreatedAt = createdAt.Val
 	t.UpdatedAt = updatedAt.Val
 	return &t, nil

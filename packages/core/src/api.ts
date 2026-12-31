@@ -18,6 +18,9 @@ import type {
   HealthcareQuoteResponse,
   HoldingDetail,
   InvestmentActivityResponse,
+  MerchantAlias,
+  MerchantInsights,
+  MerchantSummary,
   MonthlyBudgetSummary,
   MortgageEvaluation,
   MortgageMarketRates,
@@ -46,6 +49,7 @@ import type {
   RetirementPlanResult,
   RetirementProfile,
   RetirementSnapshot,
+  ReviewQueueResponse,
   Rule,
   RuleApplyResult,
   ServerMeta,
@@ -56,6 +60,7 @@ import type {
   TOTPSetupResponse,
   Transaction,
   TransactionSplit,
+  TransferSuggestion,
   User
 } from './types';
 
@@ -830,6 +835,55 @@ export function createApiClient(options: ApiClientOptions = {}) {
       request<{ ok: boolean; sample_county: string }>('/system/integrations/cms-marketplace/test', {
         method: 'POST',
         body: JSON.stringify(apiKey ? { api_key: apiKey } : {})
+      }),
+
+    // Phase 1: Review Queue, Transfer Pairing & Merchant Insights
+    getReviewQueue: (includeAll = false) =>
+      request<ReviewQueueResponse>(
+        `/transactions/review-queue${includeAll ? '?include_all=true' : ''}`
+      ),
+    markTransactionsReviewed: (ids: string[], reviewed = true) =>
+      request<{ updated: number }>('/transactions/review', {
+        method: 'POST',
+        body: JSON.stringify({ ids, reviewed })
+      }),
+    getTransferSuggestions: (days = 60) =>
+      request<{ suggestions: TransferSuggestion[] }>(
+        `/transactions/transfer-suggestions?days=${encodeURIComponent(String(days))}`
+      ),
+    linkTransferPair: (transaction_id_1: string, transaction_id_2: string) =>
+      request<{ linked: boolean }>('/transactions/link-transfer', {
+        method: 'POST',
+        body: JSON.stringify({ transaction_id_1, transaction_id_2 })
+      }),
+    unlinkTransferPair: (transactionID: string) =>
+      request<{ unlinked: boolean }>(
+        `/transactions/${encodeURIComponent(transactionID)}/transfer-link`,
+        { method: 'DELETE' }
+      ),
+    listMerchants: (search = '', limit = 100) => {
+      const qs = new URLSearchParams();
+      if (search) qs.set('search', search);
+      if (limit) qs.set('limit', String(limit));
+      return request<{ merchants: MerchantSummary[]; aliases: MerchantAlias[] }>(
+        `/merchants?${qs.toString()}`
+      );
+    },
+    getMerchantInsights: (name: string) =>
+      request<MerchantInsights>(`/merchants/insights?name=${encodeURIComponent(name)}`),
+    upsertMerchantAlias: (body: {
+      pattern: string;
+      canonical_name: string;
+      category_id?: string | null;
+      apply_to_existing?: boolean;
+    }) =>
+      request<{ alias: MerchantAlias; updated: number }>('/merchants/aliases', {
+        method: 'POST',
+        body: JSON.stringify(body)
+      }),
+    deleteMerchantAlias: (id: string) =>
+      request<{ deleted: boolean }>(`/merchants/aliases/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
       })
   };
 }

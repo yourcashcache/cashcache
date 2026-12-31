@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,9 +13,16 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, Search, Sparkles, Tag as TagIcon, X } from 'lucide-react-native';
+import { Check, Plus, Search, Sparkles, Tag as TagIcon, X } from 'lucide-react-native';
 import { formatDateHeading, formatMoney, safeHexColor, todayISO } from '@cashcache/core';
-import type { Account, CategoryGroup, Tag, Transaction } from '@cashcache/core';
+import type {
+  Account,
+  CategoryGroup,
+  MerchantInsights,
+  ReviewQueueResponse,
+  Tag,
+  Transaction,
+} from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
 import { TransactionEditSheet } from '@/components/TransactionEditSheet';
 import { QuickAddSheet } from '@/components/QuickAddSheet';
@@ -22,11 +30,12 @@ import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const PAGE_SIZE = 30;
 
-type FilterChip = 'all' | 'uncategorized' | 'expense' | 'income' | 'transfer' | 'pending';
+type FilterChip = 'all' | 'review' | 'uncategorized' | 'expense' | 'income' | 'transfer' | 'pending';
 type DateRangeKey = 'all' | '30D' | '90D' | 'YTD';
 
 const CHIPS: { id: FilterChip; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'review', label: 'Review' },
   { id: 'uncategorized', label: 'Uncategorized' },
   { id: 'expense', label: 'Expenses' },
   { id: 'income', label: 'Income' },
@@ -74,6 +83,68 @@ export default function TransactionsScreen() {
 
   const [editTxn, setEditTxn] = useState<Transaction | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [reviewQueue, setReviewQueue] = useState<ReviewQueueResponse | null>(null);
+  const [merchantSheetName, setMerchantSheetName] = useState<string | null>(null);
+  const [merchantData, setMerchantData] = useState<MerchantInsights | null>(null);
+  const [merchantLoading, setMerchantLoading] = useState(false);
+  const [aliasInput, setAliasInput] = useState('');
+  const [aliasSaving, setAliasSaving] = useState(false);
+
+  const loadReview = useCallback(async () => {
+    try {
+      const rq = await api.getReviewQueue(false);
+      setReviewQueue(rq);
+    } catch {
+      // Non-fatal
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadReview();
+  }, [loadReview]);
+
+  const openMerchantSheet = async (name: string) => {
+    setMerchantSheetName(name);
+    setMerchantLoading(true);
+    setMerchantData(null);
+    try {
+      const res = await api.getMerchantInsights(name);
+      setMerchantData(res);
+      setAliasInput(res.alias?.canonical_name || res.canonical_name);
+    } catch {
+      setAliasInput(name);
+    } finally {
+      setMerchantLoading(false);
+    }
+  };
+
+  const handleSaveAlias = async () => {
+    if (!merchantSheetName || !aliasInput.trim()) return;
+    setAliasSaving(true);
+    try {
+      const pat = merchantData?.alias?.pattern || merchantData?.canonical_name || merchantSheetName;
+      await api.upsertMerchantAlias({
+        pattern: pat,
+        canonical_name: aliasInput.trim(),
+        apply_to_existing: true,
+      });
+      setMerchantSheetName(null);
+      await Promise.all([loadPage({ reset: true, isRefresh: true }), loadReview()]);
+    } catch (e) {
+      Alert.alert('Error', e instanceof Error ? e.message : 'Unable to save alias.');
+    } finally {
+      setAliasSaving(false);
+    }
+  };
+
+  const handleMarkReviewed = async (ids: string[]) => {
+    try {
+      await api.markTransactionsReviewed(ids, true);
+      await Promise.all([loadReview(), loadPage({ reset: true, isRefresh: true })]);
+    } catch (e) {
+      Alert.alert('Error', e instanceof Error ? e.message : 'Unable to mark reviewed.');
+    }
+  };
 
   const fetchSeqRef = useRef(0);
 
@@ -120,6 +191,7 @@ export default function TransactionsScreen() {
       };
       if (debouncedSearch) params.search = debouncedSearch;
       if (activeChip === 'uncategorized') params.category_id = 'uncategorized';
+      else if (activeChip === 'review') params.unreviewed = 'true';
       else if (activeChip === 'pending') params.status = 'pending';
       else if (activeChip !== 'all') params.type = activeChip;
       if (accountFilter) params.account_id = accountFilter;
@@ -223,6 +295,7 @@ export default function TransactionsScreen() {
     return (
       <Pressable
         onPress={() => setEditTxn(item)}
+        onLongPress={() => void openMerchantSheet(item.merchant_name || item.display_name)}
         style={[
           styles.row,
           { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle },
@@ -299,6 +372,20 @@ export default function TransactionsScreen() {
         >
           {formatMoney(item.amount_cents, item.currency, { masked: privacyMask })}
         </Text>
+        {activeChip === 'review' && !item.reviewed_at ? (
+          <Pressable
+            onPress={() => void handleMarkReviewed([item.id])}
+            hitSlop={8}
+            style={{
+              marginLeft: 6,
+              padding: 4,
+              borderRadius: radius.full,
+              backgroundColor: colors.primaryMuted,
+            }}
+          >
+            <Check size={14} color={colors.primary} />
+          </Pressable>
+        ) : null}
       </Pressable>
     );
   };
@@ -383,7 +470,9 @@ export default function TransactionsScreen() {
                     { color: active ? '#FFFFFF' : colors.textMuted },
                   ]}
                 >
-                  {chip.label}
+                  {chip.id === 'review' && (reviewQueue?.counts.unreviewed ?? 0) > 0
+                    ? `Review (${reviewQueue!.counts.unreviewed})`
+                    : chip.label}
                 </Text>
               </Pressable>
             );
@@ -562,6 +651,79 @@ export default function TransactionsScreen() {
         onClose={() => setQuickAddOpen(false)}
         onSubmit={handleCreate}
       />
+
+      <Modal
+        visible={merchantSheetName !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setMerchantSheetName(null)}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderTopLeftRadius: radius.lg,
+              borderTopRightRadius: radius.lg,
+              padding: spacing.lg,
+              gap: spacing.sm,
+            }}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={[styles.badgeText, { color: colors.text, fontSize: 16, fontWeight: '700' }]}>
+                {merchantData?.canonical_name || merchantSheetName}
+              </Text>
+              <Pressable onPress={() => setMerchantSheetName(null)} hitSlop={8}>
+                <X size={20} color={colors.textMuted} />
+              </Pressable>
+            </View>
+            {merchantLoading ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : merchantData ? (
+              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                <View style={{ flex: 1, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.bgElevated }}>
+                  <Text style={{ color: colors.textSubtle, fontSize: 10 }}>Visits</Text>
+                  <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>{merchantData.visit_count}</Text>
+                </View>
+                <View style={{ flex: 1, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.bgElevated }}>
+                  <Text style={{ color: colors.textSubtle, fontSize: 10 }}>Total (2Y)</Text>
+                  <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>
+                    {formatMoney(merchantData.total_spent_cents, 'USD', { masked: privacyMask })}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+            <Text style={{ color: colors.textMuted, fontSize: 11 }}>Clean Merchant Name (Alias)</Text>
+            <TextInput
+              value={aliasInput}
+              onChangeText={setAliasInput}
+              style={{
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radius.sm,
+                paddingHorizontal: spacing.sm,
+                paddingVertical: spacing.xs,
+                backgroundColor: colors.inputBg,
+                color: colors.text,
+              }}
+            />
+            <Pressable
+              disabled={aliasSaving || !aliasInput.trim()}
+              onPress={() => void handleSaveAlias()}
+              style={{
+                backgroundColor: colors.primary,
+                borderRadius: radius.sm,
+                paddingVertical: spacing.sm,
+                alignItems: 'center',
+                opacity: aliasSaving || !aliasInput.trim() ? 0.5 : 1,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                {aliasSaving ? 'Saving…' : 'Save & Normalize Past'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

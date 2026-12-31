@@ -4060,3 +4060,135 @@ func TestCMSMarketplaceIntegrationAndHealthcareQuote(t *testing.T) {
 		t.Fatalf("unexpected delete response: status=%d ks=%+v", resp.StatusCode, ks)
 	}
 }
+
+func TestPhase1ReviewQueueMerchantsTransfersAndSinkingFunds(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+	if err := st.SeedDefaultCategories(ctx); err != nil {
+		t.Fatalf("SeedDefaultCategories: %v", err)
+	}
+
+	cipher, err := crypto.NewCipher(bytes.Repeat([]byte{0x55}, 32))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	chk := &domain.Account{ID: domain.NewID(), Name: "Checking", Type: "depository", Subtype: "checking", Currency: "USD", CurrentBalanceCents: 500000, IncludeInNetWorth: true, IncludeInBudget: true}
+	cc := &domain.Account{ID: domain.NewID(), Name: "Visa", Type: "credit", Subtype: "credit card", Currency: "USD", CurrentBalanceCents: -100000, IncludeInNetWorth: true, IncludeInBudget: true}
+	_ = st.CreateAccount(ctx, chk)
+	_ = st.CreateAccount(ctx, cc)
+
+	today := time.Now().UTC().Format("2006-01-02")
+	twoDaysAgo := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02")
+	t1 := &domain.Transaction{ID: domain.NewID(), AccountID: chk.ID, Date: today, AmountCents: -65000, OriginalDescription: "AMZN MKTP US*1234", DisplayName: "AMZN MKTP US*1234", Status: "posted", Type: "expense"}
+	t2 := &domain.Transaction{ID: domain.NewID(), AccountID: chk.ID, Date: twoDaysAgo, AmountCents: -25000, OriginalDescription: "AUTOPAY CC PAYMENT", DisplayName: "AUTOPAY CC PAYMENT", Status: "posted", Type: "expense"}
+	t3 := &domain.Transaction{ID: domain.NewID(), AccountID: cc.ID, Date: today, AmountCents: 25000, OriginalDescription: "PAYMENT THANK YOU", DisplayName: "PAYMENT THANK YOU", Status: "posted", Type: "income"}
+	for _, tx := range []*domain.Transaction{t1, t2, t3} {
+		if err := st.CreateTransaction(ctx, tx); err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+	}
+
+	// 1. Review queue detects uncategorized, large charge, new merchant, and CC transfer suggestion
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/transactions/review-queue", nil)
+	var rq domain.ReviewQueueResponse
+	_ = json.NewDecoder(resp.Body).Decode(&rq)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || rq.Counts.Unreviewed != 3 || rq.Counts.TransferSuggestions != 1 {
+		t.Fatalf("unexpected review queue: status=%d counts=%+v sugs=%+v", resp.StatusCode, rq.Counts, rq.TransferSuggestions)
+	}
+
+	// 2. Link transfer pair
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions/link-transfer", map[string]string{
+		"transaction_id_1": t2.ID,
+		"transaction_id_2": t3.ID,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("link transfer status=%d", resp.StatusCode)
+	}
+
+	// 3. Mark Amazon txn reviewed
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions/review", map[string]any{
+		"ids": []string{t1.ID},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mark reviewed status=%d", resp.StatusCode)
+	}
+
+	// 4. Merchants & alias normalization
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/merchants/insights?name=AMZN%20MKTP%20US*1234", nil)
+	var mi domain.MerchantInsights
+	_ = json.NewDecoder(resp.Body).Decode(&mi)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || mi.CanonicalName != "Amazon" || mi.VisitCount != 1 {
+		t.Fatalf("unexpected merchant insights: status=%d mi=%+v", resp.StatusCode, mi)
+	}
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/merchants/aliases", map[string]any{
+		"pattern":           "amzn mktp",
+		"canonical_name":    "Amazon Retail",
+		"apply_to_existing": true,
+	})
+	var aliasRes struct {
+		Updated int `json:"updated"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&aliasRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || aliasRes.Updated != 1 {
+		t.Fatalf("unexpected alias upsert: status=%d res=%+v", resp.StatusCode, aliasRes)
+	}
+
+	// 5. Category sinking fund & cadence
+	groups, _ := st.ListGroupsWithCategories(ctx)
+	var expCatID string
+	for _, g := range groups {
+		if g.Kind == "expense" && len(g.Categories) > 0 {
+			expCatID = g.Categories[0].ID
+			break
+		}
+	}
+	target := int64(120000)
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/categories/"+expCatID, map[string]any{
+		"budget_cadence":       "annual",
+		"sinking_target_cents": target,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch category sinking fund status=%d", resp.StatusCode)
+	}
+	month := time.Now().UTC().Format("2006-01")
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/budgets?month="+month, nil)
+	var bSum domain.MonthlyBudgetSummary
+	_ = json.NewDecoder(resp.Body).Decode(&bSum)
+	resp.Body.Close()
+	var foundSuggested bool
+	for _, g := range bSum.Groups {
+		for _, c := range g.Categories {
+			if c.Category.ID == expCatID && c.SuggestedMonthlyCents == 10000 {
+				foundSuggested = true
+			}
+		}
+	}
+	if !foundSuggested {
+		t.Fatalf("expected suggested_monthly_cents=10000 for annual $1,200 sinking target")
+	}
+}

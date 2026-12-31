@@ -128,7 +128,8 @@ func (s *Store) ListGroupsWithCategories(ctx context.Context) ([]domain.Category
 
 	cRows, err := s.queryRead(ctx, `
 		SELECT id, group_id, name, icon, color, rollover_enabled, rollover_allow_negative,
-		       rollover_cap_cents, is_archived, sort_order
+		       rollover_cap_cents, budget_cadence, sinking_target_cents, sinking_target_date,
+		       is_archived, sort_order
 		FROM categories
 		ORDER BY sort_order ASC, name ASC`)
 	if err != nil {
@@ -141,13 +142,17 @@ func (s *Store) ListGroupsWithCategories(ctx context.Context) ([]domain.Category
 		var roll, allowNeg, archived scanBool
 		if err := cRows.Scan(
 			&c.ID, &c.GroupID, &c.Name, &c.Icon, &c.Color,
-			&roll, &allowNeg, &c.RolloverCapCents, &archived, &c.SortOrder,
+			&roll, &allowNeg, &c.RolloverCapCents, &c.BudgetCadence, &c.SinkingTargetCents, &c.SinkingTargetDate,
+			&archived, &c.SortOrder,
 		); err != nil {
 			return nil, fmt.Errorf("scan category: %w", err)
 		}
 		c.RolloverEnabled = roll.Val
 		c.RolloverAllowNegative = allowNeg.Val
 		c.IsArchived = archived.Val
+		if c.BudgetCadence == "" {
+			c.BudgetCadence = "monthly"
+		}
 		if idx, ok := indexByID[c.GroupID]; ok {
 			groups[idx].Categories = append(groups[idx].Categories, c)
 		}
@@ -182,14 +187,19 @@ func (s *Store) CreateCategory(ctx context.Context, cat *domain.Category) error 
 	if cat.Color == "" {
 		cat.Color = "#64748b"
 	}
+	if cat.BudgetCadence == "" {
+		cat.BudgetCadence = "monthly"
+	}
 	_, err := s.execWrite(ctx, `
 		INSERT INTO categories (
 			id, group_id, name, icon, color, rollover_enabled, rollover_allow_negative,
-			rollover_cap_cents, is_archived, sort_order
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			rollover_cap_cents, budget_cadence, sinking_target_cents, sinking_target_date,
+			is_archived, sort_order
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		cat.ID, cat.GroupID, cat.Name, cat.Icon, cat.Color,
 		s.boolArg(cat.RolloverEnabled), s.boolArg(cat.RolloverAllowNegative),
-		cat.RolloverCapCents, s.boolArg(cat.IsArchived), cat.SortOrder,
+		cat.RolloverCapCents, cat.BudgetCadence, cat.SinkingTargetCents, cat.SinkingTargetDate,
+		s.boolArg(cat.IsArchived), cat.SortOrder,
 	)
 	if isUniqueConstraintErr(err) {
 		return store.ErrConflict
@@ -201,14 +211,20 @@ func (s *Store) CreateCategory(ctx context.Context, cat *domain.Category) error 
 }
 
 func (s *Store) UpdateCategory(ctx context.Context, cat *domain.Category) error {
+	if cat.BudgetCadence == "" {
+		cat.BudgetCadence = "monthly"
+	}
 	res, err := s.execWrite(ctx, `
 		UPDATE categories SET
 			group_id = ?, name = ?, icon = ?, color = ?, rollover_enabled = ?,
-			rollover_allow_negative = ?, rollover_cap_cents = ?, is_archived = ?, sort_order = ?
+			rollover_allow_negative = ?, rollover_cap_cents = ?,
+			budget_cadence = ?, sinking_target_cents = ?, sinking_target_date = ?,
+			is_archived = ?, sort_order = ?
 		WHERE id = ?`,
 		cat.GroupID, cat.Name, cat.Icon, cat.Color, s.boolArg(cat.RolloverEnabled),
-		s.boolArg(cat.RolloverAllowNegative), cat.RolloverCapCents, s.boolArg(cat.IsArchived),
-		cat.SortOrder, cat.ID,
+		s.boolArg(cat.RolloverAllowNegative), cat.RolloverCapCents,
+		cat.BudgetCadence, cat.SinkingTargetCents, cat.SinkingTargetDate,
+		s.boolArg(cat.IsArchived), cat.SortOrder, cat.ID,
 	)
 	if isUniqueConstraintErr(err) {
 		return store.ErrConflict

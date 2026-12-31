@@ -81,6 +81,9 @@ export default function BudgetsScreen() {
   const [rolloverAllowNeg, setRolloverAllowNeg] = useState(false);
   const [rolloverCapInput, setRolloverCapInput] = useState('');
   const [rolloverOverrideInput, setRolloverOverrideInput] = useState('');
+  const [budgetCadence, setBudgetCadence] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
+  const [sinkingTargetInput, setSinkingTargetInput] = useState('');
+  const [sinkingDateInput, setSinkingDateInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -243,6 +246,13 @@ export default function BudgetsScreen() {
         ? (item.rollover_override_cents / 100).toFixed(2)
         : ''
     );
+    setBudgetCadence(item.category.budget_cadence || 'monthly');
+    setSinkingTargetInput(
+      item.category.sinking_target_cents && item.category.sinking_target_cents > 0
+        ? (item.category.sinking_target_cents / 100).toFixed(2)
+        : ''
+    );
+    setSinkingDateInput(item.category.sinking_target_date ?? '');
     setSaveError(null);
   };
 
@@ -261,10 +271,17 @@ export default function BudgetsScreen() {
     setSaving(true);
     setSaveError(null);
     try {
+      const sinkCents = sinkingTargetInput.trim()
+        ? Math.max(0, dollarsToCents(sinkingTargetInput))
+        : 0;
       await api.updateCategory(editing.category.id, {
         rollover_enabled: rolloverEnabled,
         rollover_allow_negative: rolloverAllowNeg,
         rollover_cap_cents: parsedCap.cents,
+        budget_cadence: budgetCadence,
+        sinking_target_cents: sinkCents > 0 ? sinkCents : undefined,
+        sinking_target_date: sinkingDateInput.trim() || undefined,
+        clear_sinking_target: sinkCents <= 0,
       });
       const trimmedOverride = rolloverOverrideInput.trim();
       if (clearOverride) {
@@ -707,6 +724,110 @@ export default function BudgetsScreen() {
                   value={rolloverCapInput}
                   onChangeText={setRolloverCapInput}
                 />
+
+                <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
+                <Text style={[styles.captionBold, { color: colors.text, marginBottom: spacing.xs }]}>
+                  Cadence &amp; Sinking Fund
+                </Text>
+                <View style={{ flexDirection: 'row', gap: spacing.xs, marginBottom: spacing.sm }}>
+                  {(['monthly', 'quarterly', 'annual'] as const).map((cad) => (
+                    <Pressable
+                      key={cad}
+                      onPress={() => setBudgetCadence(cad)}
+                      style={{
+                        paddingHorizontal: spacing.sm,
+                        paddingVertical: 6,
+                        borderRadius: radius.full,
+                        borderWidth: 1,
+                        backgroundColor:
+                          budgetCadence === cad ? colors.primaryMuted : colors.bgElevated,
+                        borderColor: budgetCadence === cad ? colors.primary : colors.border,
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.micro,
+                          {
+                            color: budgetCadence === cad ? colors.primary : colors.textMuted,
+                            fontWeight: '600',
+                          },
+                        ]}
+                      >
+                        {cad.charAt(0).toUpperCase() + cad.slice(1)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <View style={styles.flex1}>
+                    <Text style={[styles.micro, { color: colors.textMuted, marginBottom: 4 }]}>
+                      Sinking Target ($)
+                    </Text>
+                    <MoneyTextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                      prefix="$"
+                      prefixColor={colors.textSubtle}
+                      allowCents={true}
+                      placeholder="Optional"
+                      placeholderTextColor={colors.textSubtle}
+                      keyboardAppearance={colors.mode}
+                      value={sinkingTargetInput}
+                      onChangeText={setSinkingTargetInput}
+                    />
+                  </View>
+                  <View style={styles.flex1}>
+                    <Text style={[styles.micro, { color: colors.textMuted, marginBottom: 4 }]}>
+                      Target Month
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                      placeholder="YYYY-MM"
+                      placeholderTextColor={colors.textSubtle}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={sinkingDateInput}
+                      onChangeText={setSinkingDateInput}
+                    />
+                  </View>
+                </View>
+                {editing.suggested_monthly_cents && editing.suggested_monthly_cents > 0 ? (
+                  <Pressable
+                    onPress={() =>
+                      setTargetInput((editing.suggested_monthly_cents! / 100).toFixed(2))
+                    }
+                    style={{
+                      marginTop: spacing.xs,
+                      paddingHorizontal: spacing.sm,
+                      paddingVertical: spacing.xs,
+                      borderRadius: radius.sm,
+                      backgroundColor: colors.primaryMuted,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={[styles.micro, { color: colors.primary }]}>
+                      Suggested: {formatMoney(editing.suggested_monthly_cents)}/mo
+                    </Text>
+                    <Text style={[styles.micro, { color: colors.primary, fontWeight: '700' }]}>
+                      Use Target
+                    </Text>
+                  </Pressable>
+                ) : null}
 
                 <Text style={[styles.captionBold, { color: colors.textMuted, marginBottom: spacing.xs, marginTop: spacing.md }]}>
                   This Month Rollover Override — optional

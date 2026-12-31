@@ -70,16 +70,19 @@ type CategoryGroup struct {
 }
 
 type Category struct {
-	ID                    string `json:"id"`
-	GroupID               string `json:"group_id"`
-	Name                  string `json:"name"`
-	Icon                  string `json:"icon"`
-	Color                 string `json:"color"`
-	RolloverEnabled       bool   `json:"rollover_enabled"`
-	RolloverAllowNegative bool   `json:"rollover_allow_negative"`
-	RolloverCapCents      *int64 `json:"rollover_cap_cents,omitempty"`
-	IsArchived            bool   `json:"is_archived"`
-	SortOrder             int    `json:"sort_order"`
+	ID                    string  `json:"id"`
+	GroupID               string  `json:"group_id"`
+	Name                  string  `json:"name"`
+	Icon                  string  `json:"icon"`
+	Color                 string  `json:"color"`
+	RolloverEnabled       bool    `json:"rollover_enabled"`
+	RolloverAllowNegative bool    `json:"rollover_allow_negative"`
+	RolloverCapCents      *int64  `json:"rollover_cap_cents,omitempty"`
+	BudgetCadence         string  `json:"budget_cadence"` // monthly | quarterly | annual
+	SinkingTargetCents    *int64  `json:"sinking_target_cents,omitempty"`
+	SinkingTargetDate     *string `json:"sinking_target_date,omitempty"`
+	IsArchived            bool    `json:"is_archived"`
+	SortOrder             int     `json:"sort_order"`
 }
 
 type Transaction struct {
@@ -106,6 +109,7 @@ type Transaction struct {
 	IsExcludedFromBudget bool               `json:"is_excluded_from_budget"`
 	IsManual             bool               `json:"is_manual"`
 	UserModifiedAt       *string            `json:"user_modified_at,omitempty"`
+	ReviewedAt           *string            `json:"reviewed_at,omitempty"`
 	RawJSON              *string            `json:"-"`
 	CreatedAt            string             `json:"created_at"`
 	UpdatedAt            string             `json:"updated_at"`
@@ -138,8 +142,83 @@ type TransactionFilter struct {
 	Type           string
 	Status         string
 	SortBy         string
+	UnreviewedOnly bool
 	MinAmountCents *int64
 	MaxAmountCents *int64
 	Limit          int
 	Offset         int
+}
+
+type MerchantAlias struct {
+	ID            string  `json:"id"`
+	Pattern       string  `json:"pattern"`
+	CanonicalName string  `json:"canonical_name"`
+	CategoryID    *string `json:"category_id,omitempty"`
+	CreatedAt     string  `json:"created_at"`
+}
+
+type MerchantSummary struct {
+	CanonicalName        string  `json:"canonical_name"`
+	VisitCount           int     `json:"visit_count"`
+	TotalSpentCents      int64   `json:"total_spent_cents"`
+	AvgTicketCents       int64   `json:"avg_ticket_cents"`
+	LastDate             string  `json:"last_date"`
+	DominantCategoryID   *string `json:"dominant_category_id,omitempty"`
+	DominantCategoryName *string `json:"dominant_category_name,omitempty"`
+	IsRecurring          bool    `json:"is_recurring"`
+	HasAlias             bool    `json:"has_alias"`
+}
+
+type MerchantInsights struct {
+	CanonicalName        string               `json:"canonical_name"`
+	RawVariants          []string             `json:"raw_variants"`
+	TotalSpentCents      int64                `json:"total_spent_cents"`
+	YTDSpentCents        int64                `json:"ytd_spent_cents"`
+	PriorYearSpentCents  int64                `json:"prior_year_spent_cents"`
+	YoYDeltaPct          *float64             `json:"yoy_delta_pct,omitempty"`
+	VisitCount           int                  `json:"visit_count"`
+	AvgTicketCents       int64                `json:"avg_ticket_cents"`
+	IsRecurring          bool                 `json:"is_recurring"`
+	DominantCategoryID   *string              `json:"dominant_category_id,omitempty"`
+	DominantCategoryName *string              `json:"dominant_category_name,omitempty"`
+	MonthlyTrend         []MonthlyAmountPoint `json:"monthly_trend"`
+	RecentTransactions   []Transaction        `json:"recent_transactions"`
+	Alias                *MerchantAlias       `json:"alias,omitempty"`
+}
+
+type TransferSuggestion struct {
+	TransactionID1 string `json:"transaction_id_1"`
+	TransactionID2 string `json:"transaction_id_2"`
+	AccountName1   string `json:"account_name_1"`
+	AccountName2   string `json:"account_name_2"`
+	Description1   string `json:"description_1"`
+	Description2   string `json:"description_2"`
+	Date1          string `json:"date_1"`
+	Date2          string `json:"date_2"`
+	AmountCents    int64  `json:"amount_cents"`
+	DaysApart      int    `json:"days_apart"`
+	Confidence     string `json:"confidence"` // high | medium
+	Reason         string `json:"reason"`
+}
+
+type ReviewQueueItem struct {
+	Transaction Transaction `json:"transaction"`
+	Reasons     []string    `json:"reasons"`
+	Priority    int         `json:"priority"` // higher = more urgent
+}
+
+type ReviewQueueCounts struct {
+	Total               int `json:"total"`
+	Unreviewed          int `json:"unreviewed"`
+	Uncategorized       int `json:"uncategorized"`
+	LargeCharges        int `json:"large_charges"`
+	PossibleDuplicates  int `json:"possible_duplicates"`
+	TransferSuggestions int `json:"transfer_suggestions"`
+	NewMerchants        int `json:"new_merchants"`
+}
+
+type ReviewQueueResponse struct {
+	Items               []ReviewQueueItem    `json:"items"`
+	Counts              ReviewQueueCounts    `json:"counts"`
+	TransferSuggestions []TransferSuggestion `json:"transfer_suggestions"`
 }

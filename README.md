@@ -25,7 +25,7 @@ A self-hosted personal finance platform shipped as a single static Go binary wit
 
 1. Clone the repository and copy the environment template:
    ```bash
-   git clone https://github.com/<your-org>/cashcache.git
+   git clone https://github.com/yourcashcache/cashcache.git
    cd cashcache
    cp .env.example .env
    ```

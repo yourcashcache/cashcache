@@ -69,11 +69,23 @@ func TestInferCategoryHint(t *testing.T) {
 		{"", "Starbucks Store #12", -675, "Dining Out"},
 		{"", "City Electric Utility", -12000, "Utilities"},
 		{"", "Comcast Xfinity", -7999, "Utilities"},
-		{"", "Home Depot #55", -11000, "Housing"},
+		{"", "Home Depot #55", -11000, "Home Maintenance"},
 		{"", "Marriott Hotel", -22000, "Travel"},
 		{"", "AMC Theatres", -3400, "Entertainment"},
 		{"", "Target #1234", -5400, "Shopping"},
 		{"", "REI CO-OP", -12000, "Shopping"},
+
+		// Optional household & family categories
+		{"", "Brightwheel Tuition", -185000, "Childcare"},
+		{"", "KinderCare Learning", -160000, "Childcare"},
+		{"", "Bark Plaza Doggy Daycare", -6500, "Pets"},
+		{"", "Chewy.com", -7200, "Pets"},
+		{"", "Planet Fitness", -2499, "Fitness"},
+		{"", "Sephora #21", -5800, "Personal Care"},
+		{"", "TurboTax Online", -11900, "Taxes"},
+		{"", "GoFundMe Donation", -5000, "Gifts & Charity"},
+		{"", "Kumon Math Center", -15000, "Education"},
+		{"", "Goldfish Swim School", -11000, "Kids Activities"},
 
 		// Word-boundary safety: short tokens must NOT false-match substrings
 		{"", "CURRENT BALANCE", -100, ""},
@@ -132,5 +144,74 @@ func TestBuildMerchantHistoryAndResolvePrecedence(t *testing.T) {
 	cid, src, hint = ResolveCategory("", "UNKNOWN LOCAL VENDOR 999", -1000, "", catIDByName, history)
 	if cid != nil || src != "" || hint != "" {
 		t.Fatalf("expected nil match, got cid=%v src=%q hint=%q", cid, src, hint)
+	}
+}
+
+func TestCandidateChainFallbackAndFuzzyHistory(t *testing.T) {
+	defaultCats := map[string]string{
+		"housing":       "cat-housing",
+		"shopping":      "cat-shopping",
+		"subscriptions": "cat-subs",
+		"entertainment": "cat-ent",
+	}
+
+	// Default DB without optional categories falls back safely.
+	cid, src, hint := ResolveCategory("", "HOME DEPOT #55", -11000, "", defaultCats, nil)
+	if cid == nil || *cid != "cat-housing" || src != "heuristic" || hint != "Housing" {
+		t.Fatalf("Home Depot fallback = (%v, %q, %q), want (cat-housing, heuristic, Housing)", cid, src, hint)
+	}
+	cid, src, hint = ResolveCategory("", "CHEWY.COM", -7200, "", defaultCats, nil)
+	if cid == nil || *cid != "cat-shopping" || src != "heuristic" || hint != "Shopping" {
+		t.Fatalf("Chewy fallback = (%v, %q, %q), want (cat-shopping, heuristic, Shopping)", cid, src, hint)
+	}
+
+	// When optional categories exist, they take precedence.
+	withOptional := map[string]string{
+		"housing":          "cat-housing",
+		"home maintenance": "cat-home-maint",
+		"shopping":         "cat-shopping",
+		"pets":             "cat-pets",
+		"daycare":          "cat-daycare",
+	}
+	cid, src, hint = ResolveCategory("", "HOME DEPOT #55", -11000, "", withOptional, nil)
+	if cid == nil || *cid != "cat-home-maint" || src != "heuristic" || hint != "Home Maintenance" {
+		t.Fatalf("Home Depot optional = (%v, %q, %q), want (cat-home-maint, heuristic, Home Maintenance)", cid, src, hint)
+	}
+	cid, src, hint = ResolveCategory("", "CHEWY.COM", -7200, "", withOptional, nil)
+	if cid == nil || *cid != "cat-pets" || src != "heuristic" || hint != "Pets" {
+		t.Fatalf("Chewy optional = (%v, %q, %q), want (cat-pets, heuristic, Pets)", cid, src, hint)
+	}
+
+	// Plaid hint "Childcare" matches alias "Daycare" via ExpandCategoryCandidates.
+	cid, src, hint = ResolveCategory("", "LITTLE ACORNS LLC", -150000, "Childcare", withOptional, nil)
+	if cid == nil || *cid != "cat-daycare" || src != "provider" || hint != "Daycare" {
+		t.Fatalf("Childcare alias = (%v, %q, %q), want (cat-daycare, provider, Daycare)", cid, src, hint)
+	}
+	// When no childcare alias exists, Plaid hint "Childcare" returns nil (never misfiles).
+	cid, src, hint = ResolveCategory("", "LITTLE ACORNS LLC", -150000, "Childcare", defaultCats, nil)
+	if cid != nil || src != "" || hint != "" {
+		t.Fatalf("Childcare without category should be nil, got (%v, %q, %q)", cid, src, hint)
+	}
+
+	// Fuzzy 3-gram history matches similar merchant strings but rejects unrelated short strings.
+	learned := map[string]string{
+		"brightwheel tuition dec": "cat-daycare",
+		"cafe":                    "cat-ent",
+	}
+	cid, src, _ = ResolveCategory("", "BRIGHTWHEEL TUITION JAN", -150000, "", withOptional, learned)
+	if cid == nil || *cid != "cat-daycare" || src != "history" {
+		t.Fatalf("fuzzy history match = (%v, %q), want (cat-daycare, history)", cid, src)
+	}
+	cid, src, _ = ResolveCategory("", "CAFES", -500, "", withOptional, learned)
+	if cid != nil || src != "" {
+		t.Fatalf("expected short history key 'cafe' (len 4) not to fuzzy-match 'cafes', got (%v, %q)", cid, src)
+	}
+	cid, src, _ = ResolveCategory("", "CAFE", -500, "", withOptional, learned)
+	if cid == nil || *cid != "cat-ent" || src != "history" {
+		t.Fatalf("expected exact match for 'cafe', got (%v, %q)", cid, src)
+	}
+	cid, src, _ = ResolveCategory("", "COMPLETELY DIFFERENT PLACE", -1000, "", withOptional, learned)
+	if cid != nil || src != "" {
+		t.Fatalf("expected unrelated merchant not to fuzzy-match, got (%v, %q)", cid, src)
 	}
 }

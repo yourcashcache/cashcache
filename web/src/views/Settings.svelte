@@ -21,6 +21,7 @@
     Trash2,
     Users
   } from 'lucide-svelte';
+  import CategoriesManagerCard from '../components/CategoriesManagerCard.svelte';
   import TaxProfileForm from '../components/TaxProfileForm.svelte';
   import { api, ApiError } from '../lib/api';
   import type {
@@ -750,6 +751,9 @@
       </button>
     </div>
   </div>
+
+  <!-- Spending & Income Categories Manager -->
+  <CategoriesManagerCard />
 
   <!-- Tax & State Profile -->
   {#if taxProfile && taxResolved && taxStates.length > 0}

@@ -135,12 +135,58 @@ func hasAnyToken(spacedHay string, tokens ...string) bool {
 	return false
 }
 
-// InferCategoryHint maps merchant/description text (and sign of amountCents) to one of the
-// seeded default category names, returning "" if no confident match is found.
+// InferCategoryHint maps merchant/description text (and sign of amountCents) to the
+// highest-priority matching category name, returning "" if no confident match is found.
 func InferCategoryHint(merchant, description string, amountCents int64) string {
+	cands := InferCategoryCandidates(merchant, description, amountCents)
+	if len(cands) == 0 {
+		return ""
+	}
+	return cands[0]
+}
+
+// ExpandCategoryCandidates returns an ordered list of category names (aliases and safe
+// fallbacks to default seeded categories) for a canonical category hint.
+func ExpandCategoryCandidates(hint string) []string {
+	h := strings.TrimSpace(hint)
+	if h == "" {
+		return nil
+	}
+	switch strings.ToLower(h) {
+	case "childcare", "child care", "daycare":
+		return []string{"Childcare", "Child Care", "Daycare", "Family & Kids"}
+	case "education":
+		return []string{"Education", "Education & Tuition", "Childcare"}
+	case "kids activities":
+		return []string{"Kids Activities", "Childcare", "Entertainment"}
+	case "baby & supplies":
+		return []string{"Baby & Supplies", "Childcare", "Shopping"}
+	case "pets", "pet care":
+		return []string{"Pets", "Pet Care", "Shopping"}
+	case "home maintenance", "home improvement":
+		return []string{"Home Maintenance", "Home Improvement", "Housing"}
+	case "fitness", "gym":
+		return []string{"Fitness", "Gym", "Subscriptions"}
+	case "personal care":
+		return []string{"Personal Care", "Shopping"}
+	case "gifts & charity", "charity", "donations", "gifts":
+		return []string{"Gifts & Charity", "Charity", "Donations", "Gifts"}
+	case "taxes", "tax":
+		return []string{"Taxes", "Tax"}
+	case "professional services":
+		return []string{"Professional Services"}
+	default:
+		return []string{h}
+	}
+}
+
+// InferCategoryCandidates maps merchant/description text (and sign of amountCents) to an
+// ordered candidate list of category names (aliases + safe fallbacks), returning nil if no
+// confident match is found.
+func InferCategoryCandidates(merchant, description string, amountCents int64) []string {
 	combined := strings.ToLower(strings.TrimSpace(merchant + " " + description))
 	if combined == "" {
-		return ""
+		return nil
 	}
 	spaced := " " + strings.TrimSpace(reSpaces.ReplaceAllString(reNonAlpha.ReplaceAllString(combined, " "), " ")) + " "
 
@@ -150,7 +196,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"amex epayment", "citi card", "discover e-payment", "capital one mobile pmt",
 		"applecard gsbank", "cardmember serv", "ba electronic payment", "barclaycard",
 	) {
-		return "Credit Card Payment"
+		return []string{"Credit Card Payment"}
 	}
 
 	// 2. Account Transfers
@@ -160,7 +206,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"cash app", "ally transfer", "brokerage transfer", "fidelity transfer",
 		"schwab transfer", "vanguard buy",
 	) {
-		return "Account Transfer"
+		return []string{"Account Transfer"}
 	}
 
 	// 3. Inflows
@@ -169,42 +215,97 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 			"payroll", "direct dep", "direct deposit", "salary", "wages",
 			"gusto", "workday", "paychex", "trinet", "rippling",
 		) || hasAnyToken(spaced, "adp") {
-			return "Salary"
+			return []string{"Salary"}
 		}
 		if hasAnyPhrase(combined,
 			"interest paid", "interest payment", "interest credit", "savings interest",
 			"apy interest", "dividend", "cash div", "div reinvest", "capital gain",
 		) {
-			return "Dividends & Interest"
+			return []string{"Dividends & Interest"}
 		}
 		if hasAnyPhrase(combined,
 			"tax refund", "irs treas", "cashback", "cash back", "rebate", "reward redemption",
 		) {
-			return "Other Income"
+			return []string{"Other Income"}
 		}
 	}
 
 	// 4. High-specificity overrides BEFORE parent brands
 	if hasAnyPhrase(combined, "costco gas", "sam's gas", "sams gas", "kroger fuel", "safeway fuel") {
-		return "Transportation"
+		return []string{"Transportation"}
 	}
 	if hasAnyPhrase(combined, "walmart pharmacy", "cvs pharmacy", "target pharmacy") {
-		return "Healthcare"
+		return []string{"Healthcare"}
 	}
 	if hasAnyPhrase(combined, "uber eats", "ubereats", "doordash", "grubhub", "postmates", "seamless", "caviar") {
-		return "Dining Out"
+		return []string{"Dining Out"}
 	}
 	if hasAnyPhrase(combined, "amazon fresh", "whole foods", "wholefds") {
-		return "Groceries"
+		return []string{"Groceries"}
 	}
 	if hasAnyPhrase(combined,
 		"amazon prime", "prime video", "apple.com/bill", "apple one",
 		"icloud", "youtube tv", "youtube premium", "google one", "google storage", "simplefin",
 	) {
-		return "Subscriptions"
+		return []string{"Subscriptions"}
 	}
 	if hasPhrase(combined, "delta dental") {
-		return "Insurance"
+		return []string{"Insurance"}
+	}
+
+	// 4b. Pets (checked BEFORE Childcare so "doggy daycare" routes to Pets, not Childcare)
+	if hasAnyPhrase(combined,
+		"doggy daycare", "dog daycare", "chewy", "petco", "petsmart",
+		"veterinar", "vet clinic", "animal hospital", "banfield",
+		"rover.com", "pet grooming", "pet supplies", "pet food",
+	) {
+		return ExpandCategoryCandidates("Pets")
+	}
+
+	// 4c. Childcare & Family
+	if hasAnyPhrase(combined,
+		"daycare", "childcare", "child care", "preschool", "montessori",
+		"kindercare", "bright horizons", "primrose school", "goddard school",
+		"kiddie academy", "learning experience", "brightwheel", "procare",
+		"tadpoles", "himama", "lillio", "care.com", "urbansitter", "bambino",
+		"aftercare", "after school", "before care", "summer camp", "day camp",
+		"nanny", "au pair", "babysit",
+	) {
+		return ExpandCategoryCandidates("Childcare")
+	}
+
+	// 4d. Kids Activities
+	if hasAnyPhrase(combined,
+		"swim school", "gymnastics", "soccer shots", "little league",
+		"music lessons", "piano lessons", "ballet", "martial arts",
+		"karate", "taekwondo", "youth sports",
+	) {
+		return ExpandCategoryCandidates("Kids Activities")
+	}
+
+	// 4e. Education
+	if hasAnyPhrase(combined,
+		"tuition", "kumon", "mathnasium", "scholastic", "university",
+		"college", "school district", "529 plan",
+	) {
+		return ExpandCategoryCandidates("Education")
+	}
+
+	// 4f. Taxes (outflows only so tax refunds remain Other Income)
+	if amountCents <= 0 && hasAnyPhrase(combined,
+		"usataxpymt", "eftps", "turbotax", "h&r block", "hrblock",
+		"property tax", "county tax", "state tax", "tax payment",
+		"payusatax", "irs payment",
+	) {
+		return ExpandCategoryCandidates("Taxes")
+	}
+
+	// 4g. Gifts & Charity
+	if hasAnyPhrase(combined,
+		"gofundme", "red cross", "goodwill", "salvation army", "united way",
+		"donation", "charity", "charitable", "1-800-flowers", "hallmark", "teleflora",
+	) {
+		return ExpandCategoryCandidates("Gifts & Charity")
 	}
 
 	// 5. Groceries
@@ -216,7 +317,15 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"hy-vee", "piggly wiggly", "instacart", "costco", "sam's club", "sams club",
 		"bj's wholesale", "supermarket", "grocery", "groceries",
 	) || hasAnyToken(spaced, "heb") {
-		return "Groceries"
+		return []string{"Groceries"}
+	}
+
+	// 5b. Fitness (falls back to Subscriptions when Fitness category does not exist)
+	if hasAnyPhrase(combined,
+		"peloton", "planet fitness", "equinox", "la fitness", "24 hour fitness", "ymca",
+		"orangetheory", "crossfit", "pilates", "yoga", "soulcycle", "barry's",
+	) || hasAnyToken(spaced, "gym") {
+		return ExpandCategoryCandidates("Fitness")
 	}
 
 	// 6. Subscriptions
@@ -227,10 +336,9 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"dropbox", "1password", "bitwarden", "proton", "nordvpn", "mullvad",
 		"chatgpt", "openai", "claude.ai", "anthropic", "github", "vercel",
 		"cloudflare", "digitalocean", "microsoft 365", "adobe", "figma", "notion",
-		"linkedin", "playstation", "xbox", "nintendo", "steam", "peloton",
-		"planet fitness", "equinox", "la fitness", "24 hour fitness", "ymca",
-	) || hasAnyToken(spaced, "nyt", "wsj", "aws", "gym") {
-		return "Subscriptions"
+		"linkedin", "playstation", "xbox", "nintendo", "steam",
+	) || hasAnyToken(spaced, "nyt", "wsj", "aws") {
+		return []string{"Subscriptions"}
 	}
 
 	// 7. Insurance
@@ -241,7 +349,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"bluecross", "anthem", "humana", "aflac", "chubb", "erie ins",
 		"auto-owners", "mercury ins", "insurance",
 	) || hasAnyToken(spaced, "vsp") {
-		return "Insurance"
+		return []string{"Insurance"}
 	}
 
 	// 8. Healthcare
@@ -253,7 +361,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"pediatric", "dermatology", "radiology", "doctor", "physician",
 		"health center", "goodrx",
 	) || hasAnyToken(spaced, "cvs") {
-		return "Healthcare"
+		return []string{"Healthcare"}
 	}
 
 	// 9. Transportation
@@ -268,7 +376,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"firestone", "discount tire", "autozone", "o'reilly", "advance auto",
 		"napa auto", "car wash", "gas station",
 	) || hasAnyToken(spaced, "uber", "shell", "mobil", "bp", "toll", "mta", "bart", "cta", "dmv", "fuel") {
-		return "Transportation"
+		return []string{"Transportation"}
 	}
 
 	// 10. Dining Out
@@ -285,7 +393,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"taqueria", "pizzeria", "diner", "steakhouse", "restaurant", "ice cream",
 		"boba", "gelato", "pizza",
 	) || hasAnyToken(spaced, "kfc") {
-		return "Dining Out"
+		return []string{"Dining Out"}
 	}
 
 	// 11. Utilities
@@ -302,7 +410,16 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"republic services", "recology", "electric", "power & light", "internet",
 		"broadband", "utility", "utilities",
 	) || hasAnyToken(spaced, "att", "pge", "bge") {
-		return "Utilities"
+		return []string{"Utilities"}
+	}
+
+	// 11b. Home Maintenance (falls back to Housing when Home Maintenance does not exist)
+	if hasAnyPhrase(combined,
+		"home depot", "lowe's", "lowes", "ace hardware", "menards", "true value",
+		"sherwin-williams", "plumber", "plumbing", "hvac", "roofing",
+		"landscaping", "lawn care", "pest control", "orkin", "terminix", "handyman",
+	) {
+		return ExpandCategoryCandidates("Home Maintenance")
 	}
 
 	// 12. Housing
@@ -310,11 +427,10 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"apartments", "property management", "landlord", "homeowners assoc",
 		"mortgage", "rocket mortgage", "quicken loans", "pennymac", "mr cooper",
 		"freedom mortgage", "loancare", "shellpoint", "newrez", "guild mortgage",
-		"caliber home", "home depot", "lowe's", "lowes", "ace hardware", "menards",
-		"true value", "ikea", "wayfair", "sherwin-williams", "rentpayment",
+		"caliber home", "ikea", "wayfair", "rentpayment",
 		"bilt rewards", "appfolio", "buildium", "yardi",
 	) || hasAnyToken(spaced, "rent", "hoa") {
-		return "Housing"
+		return []string{"Housing"}
 	}
 
 	// 13. Travel
@@ -328,7 +444,7 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"enterprise rent", "budget rent", "national car", "alamo rent", "turo",
 		"tsa precheck", "global entry", "airport", "airline", "hotel", "resort", "cruise",
 	) || hasAnyToken(spaced, "ihg", "avis") {
-		return "Travel"
+		return []string{"Travel"}
 	}
 
 	// 14. Entertainment
@@ -339,7 +455,15 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"golf", "ski resort", "epic pass", "ikon pass", "mini golf",
 		"dave & buster", "topgolf",
 	) || hasAnyToken(spaced, "amc", "zoo", "axs") {
-		return "Entertainment"
+		return []string{"Entertainment"}
+	}
+
+	// 14b. Personal Care (falls back to Shopping when Personal Care does not exist)
+	if hasAnyPhrase(combined,
+		"sephora", "ulta", "barber", "hair salon", "supercuts", "great clips",
+		"sport clips", "drybar", "nail salon", "day spa", "massage",
+	) {
+		return ExpandCategoryCandidates("Personal Care")
 	}
 
 	// 15. Shopping
@@ -348,22 +472,86 @@ func InferCategoryHint(merchant, description string, amountCents int64) string {
 		"ebay", "etsy", "nordstrom", "macy's", "macys", "kohl's", "kohls",
 		"tj maxx", "tjmaxx", "marshalls", "ross stores", "homegoods", "old navy",
 		"banana republic", "uniqlo", "zara", "h&m", "nike", "adidas", "lululemon",
-		"dick's sporting", "sephora", "ulta", "bath & body", "bed bath",
+		"dick's sporting", "bath & body", "bed bath",
 		"crate & barrel", "williams-sonoma", "pottery barn", "container store",
-		"staples", "office depot", "micro center", "b&h photo", "chewy", "petco",
-		"petsmart", "barnes & noble", "michaels", "joann", "hobby lobby",
+		"staples", "office depot", "micro center", "b&h photo",
+		"barnes & noble", "michaels", "joann", "hobby lobby",
 		"dollar tree", "dollar general", "five below",
 	) || hasAnyToken(spaced, "gap", "rei") {
-		return "Shopping"
+		return []string{"Shopping"}
 	}
 
-	return ""
+	return nil
+}
+
+func trigrams(s string) map[string]struct{} {
+	out := make(map[string]struct{})
+	if len(s) < 3 {
+		return out
+	}
+	for i := 0; i <= len(s)-3; i++ {
+		out[s[i:i+3]] = struct{}{}
+	}
+	return out
+}
+
+func trigramDice(a, b map[string]struct{}) float64 {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	inter := 0
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	for g := range a {
+		if _, ok := b[g]; ok {
+			inter++
+		}
+	}
+	return float64(2*inter) / float64(len(a)+len(b))
+}
+
+func fuzzyMatchHistory(key string, learned map[string]string) (string, bool) {
+	if len(key) < 5 || len(learned) == 0 {
+		return "", false
+	}
+	qGrams := trigrams(key)
+	var bestCat, bestKey string
+	bestScore := 0.72 // inclusive threshold
+	for cand, cid := range learned {
+		if len(cand) < 5 || cid == "" {
+			continue
+		}
+		score := trigramDice(qGrams, trigrams(cand))
+		if score < 0.72 {
+			continue
+		}
+		if score > bestScore || (score == bestScore && (bestKey == "" || cand < bestKey)) {
+			bestScore = score
+			bestKey = cand
+			bestCat = cid
+		}
+	}
+	if bestCat == "" {
+		return "", false
+	}
+	return bestCat, true
+}
+
+func firstMatchingCategory(candidates []string, catIDByName map[string]string) (*string, string) {
+	for _, h := range candidates {
+		if cid, ok := catIDByName[strings.ToLower(strings.TrimSpace(h))]; ok && cid != "" {
+			c := cid
+			return &c, h
+		}
+	}
+	return nil, ""
 }
 
 // ResolveCategory chooses a category ID using precedence:
-//  1. Learned merchant history
-//  2. Provider category hint (e.g. Plaid)
-//  3. Built-in merchant heuristic
+//  1. Learned merchant history (exact normalized key, then fuzzy 3-gram Dice >= 0.72)
+//  2. Provider category hint (e.g. Plaid) with alias/fallback candidate expansion
+//  3. Built-in merchant heuristic with alias/fallback candidate expansion
 func ResolveCategory(
 	merchant, description string,
 	amountCents int64,
@@ -382,19 +570,27 @@ func ResolveCategory(
 				return &c, "history", ""
 			}
 		}
-	}
-
-	if h := strings.TrimSpace(providerHint); h != "" {
-		if cid, ok := catIDByName[strings.ToLower(h)]; ok && cid != "" {
-			c := cid
-			return &c, "provider", h
+		for _, candidate := range []string{merchant, description} {
+			key := NormalizeMerchant(candidate, "")
+			if key == "" {
+				continue
+			}
+			if cid, ok := fuzzyMatchHistory(key, learnedByMerchant); ok {
+				c := cid
+				return &c, "history", ""
+			}
 		}
 	}
 
-	if h := InferCategoryHint(merchant, description, amountCents); h != "" {
-		if cid, ok := catIDByName[strings.ToLower(h)]; ok && cid != "" {
-			c := cid
-			return &c, "heuristic", h
+	if h := strings.TrimSpace(providerHint); h != "" {
+		if cid, matched := firstMatchingCategory(ExpandCategoryCandidates(h), catIDByName); cid != nil {
+			return cid, "provider", matched
+		}
+	}
+
+	if cands := InferCategoryCandidates(merchant, description, amountCents); len(cands) > 0 {
+		if cid, matched := firstMatchingCategory(cands, catIDByName); cid != nil {
+			return cid, "heuristic", matched
 		}
 	}
 

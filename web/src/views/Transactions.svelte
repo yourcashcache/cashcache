@@ -1741,4 +1741,13 @@
   error={catError}
   onClose={closeCategorize}
   onSelect={selectCategoryFromPicker}
+  onCategoryCreated={async (cat, opts) => {
+    try {
+      const catRes = await api.listCategories();
+      groups = catRes.groups;
+    } catch {
+      // Fall through to assign the created category even if list reload briefly fails
+    }
+    await selectCategoryFromPicker(cat.id, opts);
+  }}
 />

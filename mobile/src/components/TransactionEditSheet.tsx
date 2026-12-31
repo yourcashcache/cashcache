@@ -21,6 +21,7 @@ import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const TXN_TYPES: Transaction['type'][] = ['expense', 'income', 'transfer', 'investment'];
+const NEW_CAT_COLORS = ['#EC4899', '#10B981', '#38BDF8', '#6366F1', '#F59E0B', '#14B8A6', '#A855F7'];
 
 interface TransactionEditSheetProps {
   visible: boolean;
@@ -29,6 +30,7 @@ interface TransactionEditSheetProps {
   tags: Tag[];
   onClose: () => void;
   onSaved: () => void;
+  onCategoriesChanged?: () => void;
 }
 
 interface SplitDraft {
@@ -45,6 +47,7 @@ export function TransactionEditSheet({
   tags,
   onClose,
   onSaved,
+  onCategoriesChanged,
 }: TransactionEditSheetProps) {
   const { api, colors, privacyMask } = useAuth();
   const insets = useSafeAreaInsets();
@@ -61,15 +64,33 @@ export function TransactionEditSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Inline "+ New" category creation state
+  const [showNewCat, setShowNewCat] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatGroupId, setNewCatGroupId] = useState('');
+  const [newCatColor, setNewCatColor] = useState(NEW_CAT_COLORS[0]);
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [creatingCat, setCreatingCat] = useState(false);
+  const [createCatError, setCreateCatError] = useState<string | null>(null);
+  const [localAddedCats, setLocalAddedCats] = useState<{ id: string; name: string; color: string }[]>([]);
+
   const flatCategories = useMemo(() => {
     const out: { id: string; name: string; color: string }[] = [];
+    const seen = new Set<string>();
     for (const g of categoryGroups) {
       for (const c of g.categories) {
-        if (!c.is_archived) out.push({ id: c.id, name: c.name, color: c.color });
+        if (!c.is_archived) {
+          seen.add(c.id);
+          out.push({ id: c.id, name: c.name, color: c.color });
+        }
       }
     }
+    for (const lc of localAddedCats) {
+      if (!seen.has(lc.id)) out.push(lc);
+    }
     return out;
-  }, [categoryGroups]);
+  }, [categoryGroups, localAddedCats]);
 
   useEffect(() => {
     if (!visible || !transaction) return;
@@ -90,7 +111,59 @@ export function TransactionEditSheet({
       }))
     );
     setError(null);
-  }, [visible, transaction]);
+    setShowNewCat(false);
+    setNewCatName('');
+    setShowNewGroup(false);
+    setNewGroupName('');
+    setCreateCatError(null);
+    setLocalAddedCats([]);
+    const expGroup = categoryGroups.find((g) => g.kind === 'expense') ?? categoryGroups[0];
+    setNewCatGroupId(expGroup?.id ?? '');
+  }, [visible, transaction, categoryGroups]);
+
+  const handleCreateInlineCategory = async () => {
+    const trimmed = newCatName.trim();
+    if (!trimmed) {
+      setCreateCatError('Category name is required.');
+      return;
+    }
+    setCreatingCat(true);
+    setCreateCatError(null);
+    try {
+      let targetGroupId = newCatGroupId;
+      if (showNewGroup && newGroupName.trim()) {
+        const g = await api.createCategoryGroup({
+          name: newGroupName.trim(),
+          kind: 'expense',
+        });
+        targetGroupId = g.id;
+        setNewCatGroupId(g.id);
+        setShowNewGroup(false);
+        setNewGroupName('');
+      }
+      if (!targetGroupId) {
+        setCreateCatError('Select or create a category group first.');
+        return;
+      }
+      const created = await api.createCategory({
+        group_id: targetGroupId,
+        name: trimmed,
+        color: newCatColor,
+      });
+      setLocalAddedCats((prev) => [
+        ...prev,
+        { id: created.id, name: created.name, color: created.color },
+      ]);
+      setCategoryId(created.id);
+      setNewCatName('');
+      setShowNewCat(false);
+      onCategoriesChanged?.();
+    } catch (e) {
+      setCreateCatError(e instanceof Error ? e.message : 'Failed to create category.');
+    } finally {
+      setCreatingCat(false);
+    }
+  };
 
   if (!transaction) return null;
 
@@ -348,7 +421,145 @@ export function TransactionEditSheet({
                   </Pressable>
                 );
               })}
+              <Pressable
+                onPress={() => {
+                  setShowNewCat((prev) => !prev);
+                  setCreateCatError(null);
+                  if (!newCatGroupId && categoryGroups.length > 0) {
+                    const exp = categoryGroups.find((g) => g.kind === 'expense') ?? categoryGroups[0];
+                    setNewCatGroupId(exp.id);
+                  }
+                }}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: showNewCat ? colors.primaryMuted : colors.surfaceAlt,
+                    borderColor: colors.primary,
+                  },
+                ]}
+              >
+                <Plus size={12} color={colors.primaryBright} />
+                <Text style={[styles.micro, { color: colors.primaryBright }]}>New</Text>
+              </Pressable>
             </ScrollView>
+
+            {showNewCat ? (
+              <View
+                style={[
+                  styles.inlineCatCard,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                ]}
+              >
+                {createCatError ? (
+                  <Text style={[styles.micro, { color: colors.danger, marginBottom: spacing.xs }]}>
+                    {createCatError}
+                  </Text>
+                ) : null}
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.text,
+                      height: 40,
+                    },
+                  ]}
+                  placeholder="New category name (e.g. Childcare)"
+                  placeholderTextColor={colors.textSubtle}
+                  keyboardAppearance={colors.mode}
+                  value={newCatName}
+                  onChangeText={setNewCatName}
+                />
+                <View style={styles.inlineGroupHeader}>
+                  <Text style={[styles.micro, { color: colors.textMuted }]}>Group</Text>
+                  <Pressable onPress={() => setShowNewGroup((prev) => !prev)}>
+                    <Text style={[styles.micro, { color: colors.primaryBright }]}>
+                      {showNewGroup ? 'Use Existing' : '+ New Group'}
+                    </Text>
+                  </Pressable>
+                </View>
+                {showNewGroup ? (
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                        height: 38,
+                      },
+                    ]}
+                    placeholder="New group name (e.g. Family & Kids)"
+                    placeholderTextColor={colors.textSubtle}
+                    keyboardAppearance={colors.mode}
+                    value={newGroupName}
+                    onChangeText={setNewGroupName}
+                  />
+                ) : (
+                  <ScrollView
+                    horizontal
+                    style={styles.chipScroll}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.chipRow}
+                  >
+                    {categoryGroups.map((g) => {
+                      const active = g.id === newCatGroupId;
+                      return (
+                        <Pressable
+                          key={g.id}
+                          onPress={() => setNewCatGroupId(g.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? colors.primaryMuted : colors.inputBg,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.micro,
+                              { color: active ? colors.primaryBright : colors.textMuted },
+                            ]}
+                          >
+                            {g.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+                <View style={styles.inlineColorRow}>
+                  {NEW_CAT_COLORS.map((hex) => (
+                    <Pressable
+                      key={hex}
+                      onPress={() => setNewCatColor(hex)}
+                      style={[
+                        styles.inlineColorDot,
+                        {
+                          backgroundColor: hex,
+                          borderColor: newCatColor === hex ? '#FFFFFF' : 'transparent',
+                          borderWidth: newCatColor === hex ? 2 : 0,
+                        },
+                      ]}
+                    />
+                  ))}
+                  <Pressable
+                    disabled={creatingCat}
+                    onPress={() => void handleCreateInlineCategory()}
+                    style={[
+                      styles.inlineCreateBtn,
+                      { backgroundColor: colors.primary, opacity: creatingCat ? 0.65 : 1 },
+                    ]}
+                  >
+                    <Text style={[styles.micro, { color: '#FFFFFF', fontWeight: '700' }]}>
+                      {creatingCat ? 'Adding…' : 'Create'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
 
             {tags.length > 0 ? (
               <>
@@ -603,4 +814,34 @@ const styles = StyleSheet.create({
   caption: { ...typography.caption },
   captionBold: { ...typography.captionBold },
   micro: { ...typography.micro },
+  inlineCatCard: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.xs + 2,
+  },
+  inlineGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  inlineColorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.xs,
+  },
+  inlineColorDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+  },
+  inlineCreateBtn: {
+    marginLeft: 'auto',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+  },
 });

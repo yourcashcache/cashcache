@@ -682,6 +682,24 @@ func mapPlaidCategoryHint(primary, detailed string) string {
 		return "Housing"
 	case "GENERAL_SERVICES_INSURANCE":
 		return "Insurance"
+	case "GENERAL_SERVICES_CHILDCARE":
+		return "Childcare"
+	case "GENERAL_SERVICES_EDUCATION":
+		return "Education"
+	case "GENERAL_MERCHANDISE_PET_SUPPLIES", "GENERAL_SERVICES_VETERINARY":
+		return "Pets"
+	case "PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS":
+		return "Fitness"
+	case "PERSONAL_CARE_HAIR_AND_BEAUTY", "PERSONAL_CARE_LAUNDRY_AND_DRY_CLEANING", "PERSONAL_CARE_OTHER_PERSONAL_CARE":
+		return "Personal Care"
+	case "HOME_IMPROVEMENT_REPAIR_AND_MAINTENANCE", "HOME_IMPROVEMENT_HARDWARE", "HOME_IMPROVEMENT_OTHER_HOME_IMPROVEMENT":
+		return "Home Maintenance"
+	case "GOVERNMENT_AND_NON_PROFIT_DONATIONS":
+		return "Gifts & Charity"
+	case "GOVERNMENT_AND_NON_PROFIT_TAX_PAYMENT":
+		return "Taxes"
+	case "GENERAL_SERVICES_ACCOUNTING_AND_FINANCIAL_PLANNING", "GENERAL_SERVICES_CONSULTING_AND_LEGAL":
+		return "Professional Services"
 	case "ENTERTAINMENT_TV_AND_MOVIES", "ENTERTAINMENT_MUSIC_AND_AUDIO", "ENTERTAINMENT_VIDEO_GAMES":
 		return "Subscriptions"
 	}
@@ -694,7 +712,9 @@ func mapPlaidCategoryHint(primary, detailed string) string {
 	case "RENT_AND_UTILITIES":
 		return "Utilities"
 	case "HOME_IMPROVEMENT":
-		return "Housing"
+		return "Home Maintenance"
+	case "PERSONAL_CARE":
+		return "Personal Care"
 	case "TRANSPORTATION":
 		return "Transportation"
 	case "MEDICAL":

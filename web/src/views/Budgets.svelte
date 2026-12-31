@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import CategoryPacksModal from '../components/CategoryPacksModal.svelte';
   import Modal from '../components/Modal.svelte';
   import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from 'lucide-svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney, safeHexColor } from '../lib/format';
-  import type { BudgetCategoryView, MonthlyBudgetSummary } from '../lib/types';
+  import type { BudgetCategoryView, CategoryGroup, MonthlyBudgetSummary } from '../lib/types';
 
   let {
     onFilterTransactions
@@ -33,6 +34,16 @@
   let rolloverAllowNeg = $state(true);
 
   let showAddCat = $state(false);
+  let showPacks = $state(false);
+  let categoryGroupsForPacks = $derived<CategoryGroup[]>(
+    (data?.groups ?? []).map((g) => ({
+      id: g.id,
+      name: g.name,
+      kind: g.kind,
+      sort_order: 0,
+      categories: g.categories.map((c) => c.category)
+    }))
+  );
   let newCatGroupID = $state('');
   let newCatName = $state('');
   let newCatColor = $state('#10b981');
@@ -256,6 +267,13 @@
       >
         <Sparkles class="h-3.5 w-3.5" />
         {autofillBusy ? 'Filling...' : 'Auto-Fill (3M Avg)'}
+      </button>
+      <button
+        onclick={() => (showPacks = true)}
+        class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20"
+      >
+        <Sparkles class="h-3.5 w-3.5" />
+        Suggested Packs
       </button>
       <button
         onclick={() => (showAddCat = true)}
@@ -640,3 +658,13 @@
       </form>
   </Modal>
 {/if}
+
+<CategoryPacksModal
+  open={showPacks}
+  groups={categoryGroupsForPacks}
+  onClose={() => (showPacks = false)}
+  onApplied={async (summary) => {
+    await load();
+    notice = summary;
+  }}
+/>

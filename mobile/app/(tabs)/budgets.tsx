@@ -26,12 +26,20 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  applyCategoryPack,
+  CATEGORY_PACKS,
   dollarsToCents,
+  existingCategoryNamesSet,
   formatMoney,
   parseOptionalNonNegativeCents,
   safeHexColor,
 } from '@cashcache/core';
-import type { BudgetCategoryView, MonthlyBudgetSummary } from '@cashcache/core';
+import type {
+  BudgetCategoryView,
+  CategoryGroup,
+  CategoryPack,
+  MonthlyBudgetSummary,
+} from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
@@ -75,9 +83,10 @@ export default function BudgetsScreen() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Create Category / Group modal
+  // Create Category / Group / Packs modal
   const [showAddCat, setShowAddCat] = useState(false);
-  const [addMode, setAddMode] = useState<'category' | 'group'>('category');
+  const [addMode, setAddMode] = useState<'category' | 'group' | 'packs'>('category');
+  const [packBusyId, setPackBusyId] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [newCatGroupId, setNewCatGroupId] = useState('');
   const [newCatColor, setNewCatColor] = useState(CAT_COLORS[0]);
@@ -189,6 +198,32 @@ export default function BudgetsScreen() {
       setAddError(e instanceof Error ? e.message : 'Failed to save.');
     } finally {
       setAddBusy(false);
+    }
+  };
+
+  const handleApplyPack = async (pack: CategoryPack) => {
+    setPackBusyId(pack.id);
+    setAddError(null);
+    try {
+      const existingGroups: CategoryGroup[] = (summary?.groups ?? []).map((g) => ({
+        id: g.id,
+        name: g.name,
+        kind: g.kind,
+        sort_order: 0,
+        categories: g.categories.map((c) => c.category),
+      }));
+      const res = await applyCategoryPack(api, pack, existingGroups);
+      await load(true);
+      Alert.alert(
+        pack.title,
+        res.createdCount > 0
+          ? `Added ${res.createdCount} categor${res.createdCount === 1 ? 'y' : 'ies'}${res.skippedCount > 0 ? ` (${res.skippedCount} already existed)` : ''}.`
+          : 'All categories in this pack are already added.'
+      );
+    } catch (e) {
+      setAddError(e instanceof Error ? e.message : 'Failed to add pack.');
+    } finally {
+      setPackBusyId(null);
     }
   };
 
@@ -760,7 +795,11 @@ export default function BudgetsScreen() {
           >
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]} numberOfLines={1}>
-                {addMode === 'category' ? 'New Category' : 'New Category Group'}
+                {addMode === 'category'
+                  ? 'New Category'
+                  : addMode === 'group'
+                    ? 'New Category Group'
+                    : 'Starter Category Packs'}
               </Text>
               <Pressable onPress={() => setShowAddCat(false)} hitSlop={8}>
                 <X size={20} color={colors.textMuted} />
@@ -768,7 +807,7 @@ export default function BudgetsScreen() {
             </View>
 
             <View style={[styles.modeRow, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
-              {(['category', 'group'] as const).map((m) => {
+              {(['category', 'group', 'packs'] as const).map((m) => {
                 const active = addMode === m;
                 return (
                   <Pressable
@@ -788,7 +827,7 @@ export default function BudgetsScreen() {
                         { color: active ? '#FFFFFF' : colors.textMuted },
                       ]}
                     >
-                      {m === 'category' ? 'Category' : 'Group'}
+                      {m === 'category' ? 'Category' : m === 'group' ? 'Group' : 'Packs'}
                     </Text>
                   </Pressable>
                 );
@@ -884,6 +923,111 @@ export default function BudgetsScreen() {
                     />
                   </View>
                 </>
+              ) : addMode === 'packs' ? (
+                <View style={styles.packList}>
+                  {(() => {
+                    const existingGroups: CategoryGroup[] = (summary?.groups ?? []).map((g) => ({
+                      id: g.id,
+                      name: g.name,
+                      kind: g.kind,
+                      sort_order: 0,
+                      categories: g.categories.map((c) => c.category),
+                    }));
+                    const existingNames = existingCategoryNamesSet(existingGroups);
+                    return CATEGORY_PACKS.map((pack) => {
+                      const missingCount = pack.items.filter(
+                        (item) => !existingNames.has(item.name.trim().toLowerCase())
+                      ).length;
+                      const busy = packBusyId === pack.id;
+                      return (
+                        <View
+                          key={pack.id}
+                          style={[
+                            styles.packCard,
+                            { backgroundColor: colors.inputBg, borderColor: colors.border },
+                          ]}
+                        >
+                          <View style={styles.packHeader}>
+                            <View style={styles.flex1}>
+                              <Text style={[styles.bodyBold, { color: colors.text }]}>
+                                {pack.title}
+                              </Text>
+                              <Text style={[styles.micro, { color: colors.textSubtle }]}>
+                                {pack.description}
+                              </Text>
+                            </View>
+                            <Pressable
+                              disabled={missingCount === 0 || packBusyId !== null}
+                              onPress={() => void handleApplyPack(pack)}
+                              style={[
+                                styles.packBtn,
+                                {
+                                  backgroundColor:
+                                    missingCount === 0 ? colors.surfaceAlt : colors.primary,
+                                  opacity: busy ? 0.7 : 1,
+                                },
+                              ]}
+                            >
+                              {busy ? (
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                              ) : (
+                                <Text
+                                  style={[
+                                    styles.micro,
+                                    {
+                                      color:
+                                        missingCount === 0 ? colors.textSubtle : '#FFFFFF',
+                                      fontWeight: '700',
+                                    },
+                                  ]}
+                                >
+                                  {missingCount === 0 ? 'All Added' : `Add Pack (${missingCount})`}
+                                </Text>
+                              )}
+                            </Pressable>
+                          </View>
+                          <View style={styles.packPills}>
+                            {pack.items.map((item) => {
+                              const exists = existingNames.has(item.name.trim().toLowerCase());
+                              return (
+                                <View
+                                  key={item.name}
+                                  style={[
+                                    styles.packPill,
+                                    {
+                                      backgroundColor: exists
+                                        ? colors.primaryMuted
+                                        : colors.surface,
+                                      borderColor: exists ? colors.primary : colors.border,
+                                    },
+                                  ]}
+                                >
+                                  <View
+                                    style={[
+                                      styles.packDot,
+                                      { backgroundColor: safeHexColor(item.color, colors.primary) },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.micro,
+                                      {
+                                        color: exists ? colors.primaryBright : colors.textMuted,
+                                      },
+                                    ]}
+                                  >
+                                    {item.name}
+                                    {exists ? ' ✓' : ''}
+                                  </Text>
+                                </View>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      );
+                    });
+                  })()}
+                </View>
               ) : (
                 <>
                   <Text style={[styles.captionBold, { color: colors.textMuted, marginBottom: spacing.xs }]}>
@@ -948,24 +1092,28 @@ export default function BudgetsScreen() {
                   onPress={() => setShowAddCat(false)}
                   style={[styles.cancelBtn, { borderColor: colors.border }]}
                 >
-                  <Text style={[styles.captionBold, { color: colors.textMuted }]}>Cancel</Text>
+                  <Text style={[styles.captionBold, { color: colors.textMuted }]}>
+                    {addMode === 'packs' ? 'Done' : 'Cancel'}
+                  </Text>
                 </Pressable>
-                <Pressable
-                  disabled={addBusy}
-                  onPress={() => void handleCreateCatOrGroup()}
-                  style={[
-                    styles.saveBtn,
-                    { backgroundColor: colors.primary, opacity: addBusy ? 0.7 : 1 },
-                  ]}
-                >
-                  {addBusy ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.saveBtnText}>
-                      {addMode === 'category' ? 'Create Category' : 'Create Group'}
-                    </Text>
-                  )}
-                </Pressable>
+                {addMode !== 'packs' ? (
+                  <Pressable
+                    disabled={addBusy}
+                    onPress={() => void handleCreateCatOrGroup()}
+                    style={[
+                      styles.saveBtn,
+                      { backgroundColor: colors.primary, opacity: addBusy ? 0.7 : 1 },
+                    ]}
+                  >
+                    {addBusy ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.saveBtnText}>
+                        {addMode === 'category' ? 'Create Category' : 'Create Group'}
+                      </Text>
+                    )}
+                  </Pressable>
+                ) : null}
               </View>
             </ScrollView>
           </View>
@@ -1239,5 +1387,46 @@ const styles = StyleSheet.create({
   saveBtnText: {
     ...typography.captionBold,
     color: '#FFFFFF',
+  },
+  packList: {
+    gap: spacing.sm,
+  },
+  packCard: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  packHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  bodyBold: { ...typography.bodyBold },
+  packBtn: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    flexShrink: 0,
+  },
+  packPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  packPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  packDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
 });

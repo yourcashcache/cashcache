@@ -85,6 +85,15 @@ export default function TransactionsScreen() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  const loadCategories = useCallback(async () => {
+    try {
+      const catRes = await api.listCategories();
+      setCategoryGroups(catRes.groups);
+    } catch {
+      // Ignore transient refresh failure
+    }
+  }, [api]);
+
   // Load metadata (accounts + categories + tags) once
   useEffect(() => {
     let active = true;
@@ -542,6 +551,7 @@ export default function TransactionsScreen() {
         tags={tags}
         onClose={() => setEditTxn(null)}
         onSaved={() => void loadPage({ reset: true, isRefresh: true })}
+        onCategoriesChanged={() => void loadCategories()}
       />
 
       <QuickAddSheet

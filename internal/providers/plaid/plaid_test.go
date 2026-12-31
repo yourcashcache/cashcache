@@ -424,3 +424,28 @@ func TestPlaidSyncMutationDuringPaginationAndProductNotReady(t *testing.T) {
 		}
 	})
 }
+
+func TestMapPlaidCategoryHintOptionalCategories(t *testing.T) {
+	cases := []struct {
+		primary  string
+		detailed string
+		want     string
+	}{
+		{"GENERAL_SERVICES", "GENERAL_SERVICES_CHILDCARE", "Childcare"},
+		{"GENERAL_SERVICES", "GENERAL_SERVICES_EDUCATION", "Education"},
+		{"GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_PET_SUPPLIES", "Pets"},
+		{"GENERAL_SERVICES", "GENERAL_SERVICES_VETERINARY", "Pets"},
+		{"PERSONAL_CARE", "PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS", "Fitness"},
+		{"PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY", "Personal Care"},
+		{"HOME_IMPROVEMENT", "HOME_IMPROVEMENT_REPAIR_AND_MAINTENANCE", "Home Maintenance"},
+		{"HOME_IMPROVEMENT", "HOME_IMPROVEMENT_OTHER", "Home Maintenance"},
+		{"GOVERNMENT_AND_NON_PROFIT", "GOVERNMENT_AND_NON_PROFIT_DONATIONS", "Gifts & Charity"},
+		{"GOVERNMENT_AND_NON_PROFIT", "GOVERNMENT_AND_NON_PROFIT_TAX_PAYMENT", "Taxes"},
+		{"GENERAL_SERVICES", "GENERAL_SERVICES_ACCOUNTING_AND_FINANCIAL_PLANNING", "Professional Services"},
+	}
+	for _, tc := range cases {
+		if got := mapPlaidCategoryHint(tc.primary, tc.detailed); got != tc.want {
+			t.Errorf("mapPlaidCategoryHint(%q, %q) = %q, want %q", tc.primary, tc.detailed, got, tc.want)
+		}
+	}
+}

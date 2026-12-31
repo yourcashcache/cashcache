@@ -408,9 +408,10 @@ func (s *Server) handleMerchantInsights(w http.ResponseWriter, r *http.Request) 
 	}
 	sort.Strings(rawVariants)
 
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	trend := make([]domain.MonthlyAmountPoint, 0, 12)
 	for i := 11; i >= 0; i-- {
-		m := now.AddDate(0, -i, 0).Format("2006-01")
+		m := monthStart.AddDate(0, -i, 0).Format("2006-01")
 		trend = append(trend, domain.MonthlyAmountPoint{
 			Month:       m,
 			AmountCents: monthlyTotals[m],

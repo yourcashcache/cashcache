@@ -1554,7 +1554,8 @@ func TestAllSevenEnhancements(t *testing.T) {
 	}
 
 	// 3. Budgets autofill from prior 3 months
-	prevMonth := time.Now().UTC().AddDate(0, -1, 0).Format("2006-01") + "-15"
+	nowUTC := time.Now().UTC()
+	prevMonth := time.Date(nowUTC.Year(), nowUTC.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0).Format("2006-01") + "-15"
 	_ = st.CreateTransaction(ctx, &domain.Transaction{
 		AccountID: chk.ID, Date: prevMonth, AmountCents: -30000, Currency: "USD",
 		OriginalDescription: "PRIOR GROCERY", DisplayName: "Prior Grocery", CategoryID: &grocID, Status: "posted", Type: "expense",

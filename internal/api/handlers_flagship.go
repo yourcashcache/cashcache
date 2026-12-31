@@ -30,7 +30,7 @@ func (s *Server) handleCFOBriefing(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := time.Now().UTC()
 	curMonth := now.Format("2006-01")
-	prevMonth := now.AddDate(0, -1, 0).Format("2006-01")
+	prevMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0).Format("2006-01")
 
 	accounts, _ := s.store.ListAccounts(ctx)
 	var netWorth int64

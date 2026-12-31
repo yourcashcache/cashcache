@@ -4,20 +4,22 @@
 
 # CashCache
 
-A self-hosted personal finance Progressive Web App (PWA) shipped as a single static Go binary with an embedded Svelte 5 frontend, designed to run in a minimal distroless container behind HTTPS.
+A self-hosted personal finance platform shipped as a single static Go binary with an embedded Svelte 5 Progressive Web App (PWA) and a native iOS/Android companion app (React Native / Expo), designed to run in a minimal distroless container behind HTTPS.
 
 > **Disclaimer:** Tax, mortgage, investment, and retirement calculators provide estimates for personal planning only and are not licensed financial, legal, or tax advice.
 
 ## Features
 
-- **Account Aggregation & Sync:** Connect **Plaid** (transactions + investments, OAuth redirect, optional webhooks, pause/resume sync, `/item/remove`), **SimpleFIN Bridge**, **OFX/QFX & CSV imports**, and manual accounts. Non-destructive sync promotes pending rows to posted, preserves user edits, pairs transfers automatically, and caches institution icons offline.
-- **Budgets, Ledger & Rules:** Category groups with monthly targets and deterministic Mint/Monarch-style rollovers, split transactions, tags, auto-categorization rules (with dry-run preview and retroactive apply), and an infinite-scroll transaction ledger.
+- **Account Aggregation & Sync:** Connect **Plaid** (transactions + investments, OAuth redirect, optional webhooks, pause/resume sync, `/item/remove`), **SimpleFIN Bridge**, **OFX/QFX & CSV imports**, and manual accounts. Non-destructive sync promotes pending rows to posted, preserves user edits, checks balance drift & reconciliation, pairs transfers automatically (including ±5d suggestions), and caches institution icons offline.
+- **Customizable Dashboard & Onboarding:** Per-user rearrangeable, hideable, width-customizable Dashboard synced between Web and Mobile, Monthly CFO Briefing summary, actionable missing-info checklist, and first-run onboarding with a removable Demo Household.
+- **Budgets, Ledger & Rules:** Category groups with monthly targets, quarterly/annual cadences, sinking funds, and deterministic rollovers; review queue with merchant normalization, aliases, and insights; dedicated **Cash Back & Rewards** income categorization; split transactions, tags, multi-condition auto-categorization rules (full create/edit, dry-run preview, retroactive apply); select-then-apply category picker; and an infinite-scroll transaction ledger.
 - **Recurring & Cash-Flow Projections:** Flexible recurring schedules (`daily`, `weekly`, `biweekly`, `semimonthly`, `monthly`, `quarterly`, `yearly`) with auto-post or projected-only modes, plus 90-day projected balance curves and low-water mark warnings.
 - **Net Worth, Real Estate & Mortgages:** Daily balance snapshots, partial ownership percentages, optional **RentCast** property valuation refreshes, linked mortgage equity tracking, and a mortgage rate/refinance evaluator.
-- **Investments & Tax Analytics:** Holdings snapshots, automated daily stock/ETF market quotes with ticker lookup, portfolio vs. benchmark comparison (S&P 500, VTI, QQQ, VT, BND), manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
-- **Long-Term Retirement Planner:** Monte Carlo simulator with optional logarithmic scale, partner & children expense modeling, Social Security estimator, healthcare bridge, glide path, and tax-advantage guidance.
-- **Reports & Completeness:** Cash flow, Sankey diagram, top merchants, category trends, financial health, net worth trends, and an actionable missing-info profile checker.
-- **Privacy & Mobile PWA:** Installable mobile/desktop PWA, Web Push alerts (large transactions, upcoming bills, low balances) with quiet hours and per-device lock-screen privacy mode, WebAuthn Passkeys (Face ID / Touch ID) sign-in, per-device App Lock with background privacy shield, one-click balance privacy mask, and light/dark themes.
+- **Investments, Tax Lots & Analytics:** Holdings snapshots, FIFO / SpecID tax lots with 30-day wash-sale warnings, brokerage CSV imports (Fidelity, Vanguard, Schwab, IBKR), portfolio XIRR, automated daily stock/ETF market quotes with ticker lookup, portfolio vs. benchmark comparison (S&P 500, VTI, QQQ, VT, BND), manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
+- **Long-Term Retirement Planner & ACA Estimator:** Monte Carlo simulator with optional logarithmic scale, side-by-side scenario comparison, 1928–2025 historical sequence-of-returns backtest, Roth conversion & ACA/IRMAA cliff optimizer, partner & children expense modeling, Social Security estimator, glide path, and a 2026 ACA Pre-Medicare Healthcare Estimator with optional **CMS HealthCare.gov Marketplace API** lookups (owner-configured in Settings or via env var).
+- **Opt-In Credit Card Rewards Optimizer:** Disabled by default per user; ships with a curated catalog of 31 popular US credit cards plus optional owner-triggered or scheduled **OpenCard DB** (`cards-all.json`) auto-sync, custom card rules/caps/merchant exclusions, missed-rewards audits, annual-fee ROI, Best Card cheat sheet, and per-transaction estimated rewards in the ledger.
+- **Reports, Vault & Privacy:** Cash flow, Sankey diagram, top merchants, category trends, budget forecasts, financial health, net worth trends, unified date-range picker (including YTD & Custom), DEK-encrypted Household Document Vault, Web Push alerts with quiet hours and per-device lock-screen privacy mode, WebAuthn Passkeys (Face ID / Touch ID) sign-in, per-device App Lock with background privacy shield, one-click balance privacy mask, and light/dark themes.
+- **Native Mobile Companion (`mobile/`):** Cross-platform Expo / React Native iOS & Android app sharing TypeScript types and API client logic via `@cashcache/core` and the OpenAPI 3.1 contract (`api/openapi.yaml`).
 
 ## Quick Start (Docker / Podman Compose)
 
@@ -75,6 +77,8 @@ All runtime configuration is supplied via environment variables parsed in [`inte
 | `PLAID_WEBHOOK_SECRET_FILE` | *(unset)* | File-based alternative to `PLAID_WEBHOOK_SECRET`. |
 | `RENTCAST_API_KEY` | *(unset)* | Optional RentCast API key for automated property valuation refreshes. |
 | `RENTCAST_API_KEY_FILE` | *(unset)* | File-based alternative to `RENTCAST_API_KEY`. |
+| `CMS_MARKETPLACE_API_KEY` | *(unset)* | Optional CMS HealthCare.gov Marketplace API key for live county/ZIP 2026 ACA Silver benchmarks (can also be set encrypted in Settings by the owner). |
+| `CMS_MARKETPLACE_API_KEY_FILE` | *(unset)* | File-based alternative to `CMS_MARKETPLACE_API_KEY`. |
 | `VAPID_SUBJECT` | Derived from `PLAID_REDIRECT_URI` if HTTPS | Contact URL or `mailto:` address for Web Push VAPID claims (e.g., `https://cashcache.example.com`). |
 
 ## Database Options
@@ -142,6 +146,15 @@ make test
 ```
 
 If you run `go test ./...` before building the frontend, build `web/dist` once first so `//go:embed all:dist` in [`web/embed.go`](web/embed.go) has files to embed.
+
+## Monorepo & Native Mobile App
+
+The repository uses npm workspaces to keep web and mobile clients aligned with the Go backend:
+
+- `packages/core/` (`@cashcache/core`): Shared TypeScript domain types, currency/date formatters, category packs, investment helpers, and typed API client.
+- `web/`: Svelte 5 + Vite + Tailwind CSS Progressive Web App (embedded into the Go binary via `web/embed.go`).
+- `mobile/`: Native React Native / Expo companion app for iOS and Android (see [`mobile/README.md`](mobile/README.md)).
+- `api/openapi.yaml`: OpenAPI 3.1.0 specification contract-tested against all live `/api/v1` routes.
 
 ## Architecture, Security & Roadmap
 

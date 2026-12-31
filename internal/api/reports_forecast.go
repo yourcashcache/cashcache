@@ -39,7 +39,7 @@ func (s *Server) buildBudgetForecast(ctx context.Context, groups []domain.Catego
 	if err != nil {
 		return out
 	}
-	minMonth := now.AddDate(0, -36, 0).Format("2006-01")
+	minMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -36, 0).Format("2006-01")
 	spend, uncat, err := s.store.MonthlyCategorySpendUpTo(ctx, minMonth, curMonth)
 	if err != nil {
 		return out

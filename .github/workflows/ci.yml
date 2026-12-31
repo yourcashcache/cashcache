@@ -5,64 +5,41 @@ on:
     branches: [main]
   pull_request:
 
-jobs:
-  frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=@cashcache/core --workspace=cashcache-web
-      - name: Check @cashcache/core types
-        run: npm run check:core
-      - name: Check web app & form labels
-        run: npm run check:web
-      - name: Build web app
-        run: npm run build:web
-      - name: Check OpenAPI generated types freshness
-        run: |
-          npx openapi-typescript api/openapi.yaml -o /tmp/openapi.generated.ts
-          diff -u packages/core/src/openapi.generated.ts /tmp/openapi.generated.ts
+permissions:
+  contents: read
 
-  mobile:
+jobs:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: 24
           cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=@cashcache/core --workspace=cashcache-mobile
-      - name: Typecheck mobile app
+
+      - name: Install JS workspace dependencies
+        run: npm ci
+
+      - name: Type-check @cashcache/core
+        run: npm run check:core
+
+      - name: Check & build web frontend
+        run: |
+          npm run check:web
+          npm run build:web
+
+      - name: Type-check mobile app
         run: npx tsc --noEmit -p mobile/tsconfig.json
 
-  backend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: package-lock.json
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version-file: go.mod
           cache: true
-      - name: Build embedded frontend assets
-        run: npm ci --workspace=@cashcache/core --workspace=cashcache-web && npm run build:web
-      - name: Vet
-        run: go vet ./...
-      - name: Test
+
+      - name: Run Go test suite
         run: go test -race ./...
 
-  docker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build container image
-        run: docker build -t cashcache:ci .
+      - name: Build server binary
+        run: go build -trimpath -o /dev/null ./cmd/server

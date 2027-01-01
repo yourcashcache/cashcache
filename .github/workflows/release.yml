@@ -27,7 +27,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Install workspace dependencies
-        run: npm ci --workspace=@cashcache/core --workspace=cashcache-web --workspace=cashcache-mobile
+        run: npm ci --include-workspace-root --workspace=@cashcache/core --workspace=cashcache-web --workspace=cashcache-mobile
       - name: Check @cashcache/core types
         run: npm run check:core
       - name: Check web app & form labels
@@ -38,8 +38,8 @@ jobs:
         run: npm run build:web
       - name: Check OpenAPI generated types freshness
         run: |
-          npx openapi-typescript api/openapi.yaml -o /tmp/openapi.generated.ts
-          diff -u packages/core/src/openapi.generated.ts /tmp/openapi.generated.ts
+          npm run gen:api
+          git diff --exit-code packages/core/src/openapi/
       - name: Check formatting
         run: |
           UNFORMATTED=$(gofmt -l cmd/ internal/)

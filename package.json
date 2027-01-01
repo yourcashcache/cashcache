@@ -8,13 +8,13 @@
     "mobile"
   ],
   "scripts": {
-    "gen:api": "openapi-typescript api/openapi.yaml -o packages/core/src/openapi.generated.ts",
+    "gen:api": "openapi-ts -i ./api/openapi.yaml -o ./packages/core/src/openapi -p @hey-api/typescript",
     "check:core": "tsc --noEmit -p packages/core/tsconfig.json",
     "check:web": "npm run check --workspace=cashcache-web",
     "build:web": "npm run build --workspace=cashcache-web"
   },
   "devDependencies": {
-    "openapi-typescript": "^7.6.1",
+    "@hey-api/openapi-ts": "^0.99.0",
     "typescript": "^5.7.3"
   }
 }

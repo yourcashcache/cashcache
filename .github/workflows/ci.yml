@@ -18,7 +18,7 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=@cashcache/core --workspace=cashcache-web
+      - run: npm ci --include-workspace-root --workspace=@cashcache/core --workspace=cashcache-web
       - name: Check @cashcache/core types
         run: npm run check:core
       - name: Check web app & form labels
@@ -27,8 +27,8 @@ jobs:
         run: npm run build:web
       - name: Check OpenAPI generated types freshness
         run: |
-          npx openapi-typescript api/openapi.yaml -o /tmp/openapi.generated.ts
-          diff -u packages/core/src/openapi.generated.ts /tmp/openapi.generated.ts
+          npm run gen:api
+          git diff --exit-code packages/core/src/openapi/
 
   mobile:
     runs-on: ubuntu-latest

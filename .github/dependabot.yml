@@ -28,7 +28,7 @@ updates:
       - dependency-name: "@babel/core"
         update-types:
           - "version-update:semver-major"
-      # openapi-typescript@7.13.0 (maintenance mode) requires peer typescript@^5.x.
+      # svelte-check TypeScript 7 support is still experimental and requires @sveltejs/ts-content-mapper.
       - dependency-name: "typescript"
         update-types:
           - "version-update:semver-major"

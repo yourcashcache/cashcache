@@ -132,6 +132,16 @@ func IsHoldingsAccount(a Account) bool {
 	return a.Type == "investment" || (a.Type == "asset" && IsHoldingsAssetSubtype(a.Subtype))
 }
 
+// IsCryptoAccount reports whether an account is dedicated to crypto holdings.
+func IsCryptoAccount(a Account) bool {
+	switch strings.ToLower(strings.TrimSpace(a.Subtype)) {
+	case "crypto", "crypto_wallet", "crypto_exchange":
+		return true
+	default:
+		return false
+	}
+}
+
 // ValidateDateISO validates a YYYY-MM-DD date string within a safe year range [1900, 2100].
 func ValidateDateISO(d string) error {
 	t, err := time.Parse("2006-01-02", strings.TrimSpace(d))

@@ -28,8 +28,10 @@
     ASSET_CLASS_OPTIONS,
     cbSourceBadgeClass,
     cbSourceLabel,
+    defaultHoldingFieldsForAccount,
     formatPrice,
     formatShares,
+    isCryptoAccount,
     isHoldingsAccount
   } from '../lib/investments';
   import {
@@ -211,6 +213,25 @@
   let hLookupBusy = $state(false);
   let hLookupInfo = $state<{ price: number; changePct?: number; date: string } | null>(null);
   let hLookupError = $state('');
+  let selectedHAccount = $derived(accounts.find((a) => a.id === hAccID) ?? null);
+  let isSelectedAccountCrypto = $derived(isCryptoAccount(selectedHAccount));
+
+  function applyAccountHoldingDefaults(accID: string) {
+    const acc = accounts.find((a) => a.id === accID) ?? null;
+    const d = defaultHoldingFieldsForAccount(acc);
+    hSecType = d.securityType;
+    hAssetClass = d.assetClass;
+  }
+
+  function openAddHoldingModal() {
+    const targetID = hAccID || invAccounts[0]?.id || accounts[0]?.id || '';
+    hAccID = targetID;
+    applyAccountHoldingDefaults(targetID);
+    hLookupInfo = null;
+    hLookupError = '';
+    hPriceMicros = null;
+    showAddHolding = true;
+  }
 
   async function handleLookupTicker() {
     const sym = hTicker.trim().toUpperCase();
@@ -221,11 +242,16 @@
     hLookupBusy = true;
     hLookupError = '';
     try {
-      const q = await api.lookupQuote(sym, hSecType);
+      const q = await api.lookupQuote(sym, isSelectedAccountCrypto ? 'crypto' : hSecType);
       hTicker = q.symbol;
       hName = q.name;
-      if (q.security_type) hSecType = q.security_type;
-      if (q.asset_class && q.asset_class !== 'unclassified') hAssetClass = q.asset_class;
+      if (isSelectedAccountCrypto) {
+        hSecType = 'crypto';
+        hAssetClass = 'crypto';
+      } else {
+        if (q.security_type) hSecType = q.security_type;
+        if (q.asset_class && q.asset_class !== 'unclassified') hAssetClass = q.asset_class;
+      }
       hPriceMicros = q.price_micros;
       const unitPrice = q.price_micros / 1_000_000;
       const sh = parseFloat(hShares || '0');
@@ -371,7 +397,10 @@
         alternatives: String(saved.alternatives ?? 0)
       };
       const firstInv = accounts.find((a) => isHoldingsAccount(a)) ?? accounts[0];
-      if (!hAccID && firstInv) hAccID = firstInv.id;
+      if (!hAccID && firstInv) {
+        hAccID = firstInv.id;
+        applyAccountHoldingDefaults(firstInv.id);
+      }
       if (!tAccID && firstInv) tAccID = firstInv.id;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load portfolio';
@@ -444,8 +473,8 @@
         account_id: hAccID,
         ticker: hTicker.trim() || null,
         security_name: hName.trim(),
-        security_type: hSecType,
-        asset_class: hAssetClass,
+        security_type: isSelectedAccountCrypto ? 'crypto' : hSecType,
+        asset_class: isSelectedAccountCrypto ? 'crypto' : hAssetClass,
         quantity_micros: qtyMicros,
         price_micros: hPriceMicros ?? 0,
         market_value_cents: dollarsToCents(hValue),
@@ -458,6 +487,7 @@
       hPriceMicros = null;
       hLookupInfo = null;
       hLookupError = '';
+      ui.bumpDataVersion();
       await load();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to save holding';
@@ -483,6 +513,7 @@
     if (!ok) return;
     await api.deleteHolding(id);
     ui.toast.success('Holding removed');
+    ui.bumpDataVersion();
     await load();
   }
 
@@ -552,7 +583,7 @@
         Log Activity
       </button>
       <button
-        onclick={() => (showAddHolding = true)}
+        onclick={() => openAddHoldingModal()}
         class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
       >
         <Plus class="h-4 w-4" />
@@ -827,7 +858,7 @@
                       institutionName={accountByID.get(acc.account_id)?.institution_name}
                       accountName={acc.account_name}
                       provider={accountByID.get(acc.account_id)?.provider}
-                      accountType="investment"
+                      accountType={accountByID.get(acc.account_id)?.type ?? 'investment'}
                       accountSubtype={acc.account_subtype}
                       brandColor={accountByID.get(acc.account_id)?.brand_color}
                       size="sm"
@@ -870,7 +901,7 @@
                           institutionName={accountByID.get(acc.account_id)?.institution_name}
                           accountName={acc.account_name}
                           provider={accountByID.get(acc.account_id)?.provider}
-                          accountType="investment"
+                          accountType={accountByID.get(acc.account_id)?.type ?? 'investment'}
                           accountSubtype={acc.account_subtype}
                           brandColor={accountByID.get(acc.account_id)?.brand_color}
                           size="sm"
@@ -968,7 +999,7 @@
                       <span class="truncate text-sm font-medium text-white" title={h.security_name}>{h.security_name}</span>
                     </div>
                     <div class="mt-0.5 truncate text-xs text-slate-500">
-                      {h.account_name} · {h.snapshot_date}{#if h.expense_ratio_pct != null} · ER {h.expense_ratio_pct.toFixed(2)}%{/if}
+                      {h.account_name} · {h.snapshot_date}{#if h.expense_ratio_pct != null && h.expense_ratio_source !== 'spot_zero' && h.expense_ratio_source !== 'equity_zero'} · ER {h.expense_ratio_pct.toFixed(2)}%{/if}
                     </div>
                   </div>
                   <div class="flex shrink-0 items-start gap-1 text-right tabular-nums">
@@ -998,17 +1029,21 @@
                     </span>
                   </button>
                   <div class="flex shrink-0 items-center gap-1.5">
-                    <select
-                      value={h.asset_class}
-                      aria-label="Asset class for {h.ticker || h.security_name}"
-                      onclick={(e) => e.stopPropagation()}
-                      onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
-                      class="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
-                    >
-                      {#each ASSET_CLASS_OPTIONS as opt}
-                        <option value={opt.value}>{opt.label}</option>
-                      {/each}
-                    </select>
+                    {#if isCryptoAccount(accountByID.get(h.account_id))}
+                      <span class="rounded border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-xs font-medium text-orange-300">Crypto</span>
+                    {:else}
+                      <select
+                        value={h.asset_class}
+                        aria-label="Asset class for {h.ticker || h.security_name}"
+                        onclick={(e) => e.stopPropagation()}
+                        onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
+                        class="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                      >
+                        {#each ASSET_CLASS_OPTIONS as opt}
+                          <option value={opt.value}>{opt.label}</option>
+                        {/each}
+                      </select>
+                    {/if}
                     {#if h.source === 'manual'}
                       <button
                         onclick={(e) => {
@@ -1056,22 +1091,26 @@
                           <span class="truncate font-medium text-white" title={h.security_name}>{h.security_name}</span>
                         </div>
                         <div class="mt-0.5 truncate text-xs text-slate-500" title="{h.account_name} · {h.snapshot_date}">
-                          {h.account_name} · {h.snapshot_date}{#if h.expense_ratio_pct != null} · ER {h.expense_ratio_pct.toFixed(2)}%{/if}
+                          {h.account_name} · {h.snapshot_date}{#if h.expense_ratio_pct != null && h.expense_ratio_source !== 'spot_zero' && h.expense_ratio_source !== 'equity_zero'} · ER {h.expense_ratio_pct.toFixed(2)}%{/if}
                         </div>
                       </div>
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap">
-                      <select
-                        value={h.asset_class}
-                        aria-label="Asset class for {h.ticker || h.security_name}"
-                        onclick={(e) => e.stopPropagation()}
-                        onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
-                        class="w-36 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
-                      >
-                        {#each ASSET_CLASS_OPTIONS as opt}
-                          <option value={opt.value}>{opt.label}</option>
-                        {/each}
-                      </select>
+                      {#if isCryptoAccount(accountByID.get(h.account_id))}
+                        <span class="rounded border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-xs font-medium text-orange-300">Crypto</span>
+                      {:else}
+                        <select
+                          value={h.asset_class}
+                          aria-label="Asset class for {h.ticker || h.security_name}"
+                          onclick={(e) => e.stopPropagation()}
+                          onchange={(e) => handleUpdateClass(h.security_id, (e.currentTarget as HTMLSelectElement).value)}
+                          class="w-36 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+                        >
+                          {#each ASSET_CLASS_OPTIONS as opt}
+                            <option value={opt.value}>{opt.label}</option>
+                          {/each}
+                        </select>
+                      {/if}
                     </td>
                     <td class="px-4 py-3 text-right text-xs whitespace-nowrap text-slate-300 tabular-nums">
                       <div>{formatShares(h.quantity_micros, h.security_type)}</div>
@@ -1209,7 +1248,7 @@
       <form onsubmit={handleAddHolding} class="space-y-3">
         <div>
           <label for="h-acc" class="mb-1 block text-xs text-slate-300">Account</label>
-          <select id="h-acc" required bind:value={hAccID} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+          <select id="h-acc" required bind:value={hAccID} onchange={() => applyAccountHoldingDefaults(hAccID)} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
             {#each (invAccounts.length > 0 ? invAccounts : accounts) as a}
               <option value={a.id}>{a.name}</option>
             {/each}
@@ -1298,6 +1337,7 @@
             {hLookupError}
           </div>
         {/if}
+        {#if !isSelectedAccountCrypto}
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="min-w-0">
             <label for="h-class" class="mb-1 block text-xs text-slate-300">Asset Class</label>
@@ -1333,6 +1373,7 @@
             </select>
           </div>
         </div>
+        {/if}
         <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
           <div class="min-w-0">
             <label for="h-sh" class="mb-1 block text-xs text-slate-300">

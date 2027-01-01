@@ -40,6 +40,34 @@ export const HOLDINGS_ASSET_SUBTYPES = new Set([
   'private_equity'
 ]);
 
+export const CRYPTO_ACCOUNT_SUBTYPES = new Set([
+  'crypto',
+  'crypto_wallet',
+  'crypto_exchange'
+]);
+
+export const PRECIOUS_METALS_ACCOUNT_SUBTYPES = new Set([
+  'precious_metals',
+  'metals'
+]);
+
+export function isCryptoAccount(acc?: Pick<Account, 'type' | 'subtype'> | null): boolean {
+  if (!acc) return false;
+  return CRYPTO_ACCOUNT_SUBTYPES.has((acc.subtype || '').toLowerCase().trim());
+}
+
+export function defaultHoldingFieldsForAccount(
+  acc?: Pick<Account, 'type' | 'subtype'> | null
+): { securityType: string; assetClass: string } {
+  if (isCryptoAccount(acc)) {
+    return { securityType: 'crypto', assetClass: 'crypto' };
+  }
+  if (PRECIOUS_METALS_ACCOUNT_SUBTYPES.has((acc?.subtype || '').toLowerCase().trim())) {
+    return { securityType: 'commodity', assetClass: 'alternatives' };
+  }
+  return { securityType: 'etf', assetClass: 'us_equity' };
+}
+
 export function isHoldingsAccount(acc: Pick<Account, 'type' | 'subtype'>): boolean {
   if (acc.type === 'investment') return true;
   if (acc.type === 'asset') {

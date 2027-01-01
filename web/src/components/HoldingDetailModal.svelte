@@ -287,30 +287,36 @@
         </div>
         {#if detail}
           <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <label for="hd-asset-class" class="text-[11px] text-slate-400">Asset Class</label>
-            <select
-              id="hd-asset-class"
-              value={detail.asset_class}
-              onchange={(e) => handleAssetClassChange((e.currentTarget as HTMLSelectElement).value)}
-              class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
-            >
-              {#each ASSET_CLASS_OPTIONS as opt}
-                <option value={opt.value}>{opt.label}</option>
-              {/each}
-            </select>
+            {#if detail.security_type === 'crypto' && detail.asset_class === 'crypto'}
+              <span class="rounded border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-xs font-medium text-orange-300">Crypto</span>
+            {:else}
+              <label for="hd-asset-class" class="text-[11px] text-slate-400">Asset Class</label>
+              <select
+                id="hd-asset-class"
+                value={detail.asset_class}
+                onchange={(e) => handleAssetClassChange((e.currentTarget as HTMLSelectElement).value)}
+                class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+              >
+                {#each ASSET_CLASS_OPTIONS as opt}
+                  <option value={opt.value}>{opt.label}</option>
+                {/each}
+              </select>
+            {/if}
 
-            <button
-              type="button"
-              onclick={() => (editingER = !editingER)}
-              class="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-800 tabular-nums"
-              title="Edit expense ratio override"
-            >
-              ER: {detail.expense_ratio_pct != null ? `${detail.expense_ratio_pct.toFixed(2)}%` : 'Set'}
-              {#if detail.annual_fee_cents > 0}
-                <span class="text-slate-400">({formatMoney(detail.annual_fee_cents)}/yr)</span>
-              {/if}
-              <Pencil class="h-3 w-3 text-slate-400" />
-            </button>
+            {#if detail.expense_ratio_source !== 'spot_zero'}
+              <button
+                type="button"
+                onclick={() => (editingER = !editingER)}
+                class="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-800 tabular-nums"
+                title="Edit expense ratio override"
+              >
+                ER: {detail.expense_ratio_pct != null ? `${detail.expense_ratio_pct.toFixed(2)}%` : 'Set'}
+                {#if detail.annual_fee_cents > 0}
+                  <span class="text-slate-400">({formatMoney(detail.annual_fee_cents)}/yr)</span>
+                {/if}
+                <Pencil class="h-3 w-3 text-slate-400" />
+              </button>
+            {/if}
           </div>
 
           {#if editingER}

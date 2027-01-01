@@ -219,7 +219,7 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		invAccounts = append(invAccounts, a)
-		tb := taxBucketLabel(classifyTaxBucket(a.Subtype))
+		tb := accountSummaryBucketLabel(a)
 		sumByAcc[a.ID] = &domain.InvestmentAccountSummary{
 			AccountID:      a.ID,
 			AccountName:    a.Name,
@@ -237,6 +237,17 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	for i := range invAccounts {
+		a := &invAccounts[i]
+		sm := sumByAcc[a.ID]
+		if sm != nil && a.ConnectionID == nil && a.CurrentBalanceCents == 0 && sm.HoldingsValueCents > 0 {
+			_, _ = s.store.RecordBalanceSnapshot(ctx, a.ID, domain.TodayISO(), sm.HoldingsValueCents, "manual")
+			a.CurrentBalanceCents = sm.HoldingsValueCents
+			ownedBal := a.ApplyOwnership(sm.HoldingsValueCents)
+			sm.BalanceCents = ownedBal
+			totalInvAccounts += ownedBal
+		}
+	}
 	accountSummaries := make([]domain.InvestmentAccountSummary, 0, len(sumByAcc))
 	for _, a := range invAccounts {
 		if sm, ok := sumByAcc[a.ID]; ok {
@@ -251,7 +262,7 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		for _, pt := range nwHist.Series {
 			portfolioHistory = append(portfolioHistory, domain.DailyBalancePoint{
 				Date:         pt.Date,
-				BalanceCents: pt.InvestmentsCents,
+				BalanceCents: pt.InvestmentsCents + pt.OtherAssetsCents,
 			})
 		}
 	}
@@ -984,6 +995,29 @@ func (s *Server) handleCreateHolding(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "cost_basis_cents cannot be negative")
 		return
 	}
+	acc, err := s.store.GetAccount(r.Context(), req.AccountID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "account not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to verify account")
+		return
+	}
+	if domain.IsCryptoAccount(*acc) {
+		req.SecurityType = "crypto"
+		req.AssetClass = "crypto"
+	} else {
+		sub := strings.ToLower(strings.TrimSpace(acc.Subtype))
+		if sub == "precious_metals" || sub == "metals" {
+			if req.SecurityType == "" {
+				req.SecurityType = "commodity"
+			}
+			if req.AssetClass == "" {
+				req.AssetClass = "alternatives"
+			}
+		}
+	}
 	if req.MarketValueCents == 0 && req.PriceMicros > 0 && req.QuantityMicros > 0 {
 		req.MarketValueCents = int64(math.Round((float64(req.QuantityMicros) * float64(req.PriceMicros)) / 1e10))
 	}
@@ -1009,17 +1043,52 @@ func (s *Server) handleCreateHolding(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to save holding")
 		return
 	}
+	s.syncManualAccountBalanceFromHoldings(r.Context(), req.AccountID, h.SnapshotDate)
 	writeJSON(w, http.StatusCreated, h)
 }
 
+func (s *Server) syncManualAccountBalanceFromHoldings(ctx context.Context, accountID, snapshotDate string) {
+	acc, err := s.store.GetAccount(ctx, accountID)
+	if err != nil || acc == nil || acc.ConnectionID != nil || !domain.IsHoldingsAccount(*acc) {
+		return
+	}
+	holdings, err := s.store.ListLatestHoldings(ctx)
+	if err != nil {
+		return
+	}
+	var totalMV int64
+	for _, h := range holdings {
+		if h.AccountID == accountID {
+			totalMV += h.MarketValueCents
+		}
+	}
+	if snapshotDate == "" {
+		snapshotDate = domain.TodayISO()
+	}
+	_, _ = s.store.RecordBalanceSnapshot(ctx, accountID, snapshotDate, totalMV, "manual")
+}
+
 func (s *Server) handleDeleteHolding(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteHoldingSnapshot(r.Context(), chi.URLParam(r, "id")); err != nil {
+	id := chi.URLParam(r, "id")
+	var accountID string
+	if holdings, err := s.store.ListLatestHoldings(r.Context()); err == nil {
+		for _, h := range holdings {
+			if h.ID == id {
+				accountID = h.AccountID
+				break
+			}
+		}
+	}
+	if err := s.store.DeleteHoldingSnapshot(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "holding not found")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to delete holding")
 		return
+	}
+	if accountID != "" {
+		s.syncManualAccountBalanceFromHoldings(r.Context(), accountID, domain.TodayISO())
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -1185,6 +1254,17 @@ func secTypeLabel(k string) string {
 	default:
 		return "Other"
 	}
+}
+
+func accountSummaryBucketLabel(a domain.Account) string {
+	if domain.IsCryptoAccount(a) {
+		return "Crypto · Taxable"
+	}
+	sub := strings.ToLower(strings.TrimSpace(a.Subtype))
+	if sub == "precious_metals" || sub == "metals" {
+		return "Precious Metals · Taxable"
+	}
+	return taxBucketLabel(classifyTaxBucket(a.Subtype))
 }
 
 func taxBucketLabel(k string) string {

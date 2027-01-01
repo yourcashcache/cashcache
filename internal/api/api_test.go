@@ -4801,3 +4801,160 @@ func TestCardRewardsEndpoints(t *testing.T) {
 		t.Fatalf("expected 403 for member external-services PUT, got %d", resp.StatusCode)
 	}
 }
+
+func TestCryptoAccountEnforcesCryptoHoldingAndNormalizesTicker(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, _ := crypto.NewCipher(bytes.Repeat([]byte{0x42}, 32))
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	resp.Body.Close()
+
+	// Create an asset account with subtype crypto
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                  "Ledger Cold Storage",
+		"type":                  "asset",
+		"subtype":               "crypto",
+		"current_balance_cents": 0,
+	})
+	var cryptoAcc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&cryptoAcc)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create crypto account status = %d", resp.StatusCode)
+	}
+
+	// Attempt to create a holding with mismatched etf/us_equity and bare ticker BTC
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id":         cryptoAcc.ID,
+		"ticker":             "BTC",
+		"security_name":      "Bitcoin",
+		"security_type":      "etf",
+		"asset_class":        "us_equity",
+		"quantity_micros":    500000,
+		"market_value_cents": 4500000,
+	})
+	var h domain.HoldingView
+	_ = json.NewDecoder(resp.Body).Decode(&h)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create crypto holding status = %d", resp.StatusCode)
+	}
+	if h.SecurityType != "crypto" || h.AssetClass != "crypto" {
+		t.Fatalf("expected crypto/crypto enforced, got security_type=%q asset_class=%q", h.SecurityType, h.AssetClass)
+	}
+	if h.Ticker == nil || *h.Ticker != "BTC-USD" {
+		t.Fatalf("expected normalized ticker BTC-USD, got %v", h.Ticker)
+	}
+
+	// Verify crypto account balance synced from manual holding
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/accounts", nil)
+	var accList struct {
+		Accounts []domain.Account `json:"accounts"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&accList)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list accounts status = %d", resp.StatusCode)
+	}
+	var foundCrypto *domain.Account
+	for i := range accList.Accounts {
+		if accList.Accounts[i].ID == cryptoAcc.ID {
+			foundCrypto = &accList.Accounts[i]
+			break
+		}
+	}
+	if foundCrypto == nil || foundCrypto.CurrentBalanceCents != 4500000 {
+		t.Fatalf("expected crypto account balance 4500000 after create, got %+v", foundCrypto)
+	}
+
+	// Verify portfolio summary shows synced balance and Crypto · Taxable bucket
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/investments/portfolio", nil)
+	var port domain.PortfolioSummary
+	_ = json.NewDecoder(resp.Body).Decode(&port)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get portfolio status = %d", resp.StatusCode)
+	}
+	var foundSum *domain.InvestmentAccountSummary
+	for i := range port.AccountSummaries {
+		if port.AccountSummaries[i].AccountID == cryptoAcc.ID {
+			foundSum = &port.AccountSummaries[i]
+			break
+		}
+	}
+	if foundSum == nil || foundSum.BalanceCents != 4500000 || foundSum.TaxBucket != "Crypto · Taxable" {
+		t.Fatalf("unexpected crypto account summary: %+v", foundSum)
+	}
+
+	// Delete holding and confirm balance resets to 0
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/investments/holdings/"+h.ID, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete crypto holding status = %d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/accounts", nil)
+	_ = json.NewDecoder(resp.Body).Decode(&accList)
+	resp.Body.Close()
+	foundCrypto = nil
+	for i := range accList.Accounts {
+		if accList.Accounts[i].ID == cryptoAcc.ID {
+			foundCrypto = &accList.Accounts[i]
+			break
+		}
+	}
+	if foundCrypto == nil || foundCrypto.CurrentBalanceCents != 0 {
+		t.Fatalf("expected crypto account balance 0 after delete, got %+v", foundCrypto)
+	}
+
+	// Create a precious_metals asset account and ensure empty fields default to commodity/alternatives
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                  "Bullion Safe",
+		"type":                  "asset",
+		"subtype":               "precious_metals",
+		"current_balance_cents": 0,
+	})
+	var metalAcc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&metalAcc)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create metals account status = %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/investments/holdings", map[string]any{
+		"account_id":         metalAcc.ID,
+		"ticker":             "GOLD",
+		"security_name":      "Gold Bullion",
+		"quantity_micros":    2000000,
+		"market_value_cents": 540000,
+	})
+	var mh domain.HoldingView
+	_ = json.NewDecoder(resp.Body).Decode(&mh)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create metal holding status = %d", resp.StatusCode)
+	}
+	if mh.SecurityType != "commodity" || mh.AssetClass != "alternatives" {
+		t.Fatalf("expected commodity/alternatives defaults, got security_type=%q asset_class=%q", mh.SecurityType, mh.AssetClass)
+	}
+	if mh.Ticker == nil || *mh.Ticker != "GC=F" {
+		t.Fatalf("expected normalized ticker GC=F, got %v", mh.Ticker)
+	}
+}

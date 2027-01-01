@@ -3,9 +3,11 @@ import {
   ASSET_CLASS_OPTIONS,
   cbSourceBadgeClass,
   cbSourceLabel,
+  defaultHoldingFieldsForAccount,
   formatAccountSubtype,
   formatPrice as coreFormatPrice,
   formatShares,
+  isCryptoAccount,
   isHoldingsAccount,
   SECURITY_TYPE_OPTIONS
 } from '@cashcache/core';
@@ -18,8 +20,10 @@ export {
   ASSET_CLASS_OPTIONS,
   cbSourceBadgeClass,
   cbSourceLabel,
+  defaultHoldingFieldsForAccount,
   formatAccountSubtype,
   formatShares,
+  isCryptoAccount,
   isHoldingsAccount,
   SECURITY_TYPE_OPTIONS
 };

@@ -28,11 +28,13 @@ import {
 import {
   ASSET_CLASS_OPTIONS,
   cbSourceLabel,
+  defaultHoldingFieldsForAccount,
   dollarsToCents,
   formatCompactDollars,
   formatMoney,
   formatPrice,
   formatShares,
+  isCryptoAccount,
   isHoldingsAccount,
   parseOptionalNonNegativeCents,
   todayISO,
@@ -221,7 +223,7 @@ export default function InvestmentsScreen() {
         setPortfolio(portRes);
         setBenchmark(benchRes);
         setAccounts(accRes.accounts);
-        const firstInv = accRes.accounts.find((a) => a.type === 'investment');
+        const firstInv = accRes.accounts.find((a) => isHoldingsAccount(a));
         if (firstInv) {
           setHAccId((prev) => prev || firstInv.id);
           setTAccId((prev) => prev || firstInv.id);
@@ -292,6 +294,12 @@ export default function InvestmentsScreen() {
     () => accounts.filter((a) => isHoldingsAccount(a)),
     [accounts]
   );
+
+  const selectedHAccount = useMemo(
+    () => accounts.find((a) => a.id === hAccId) ?? null,
+    [accounts, hAccId]
+  );
+  const isSelectedAccountCrypto = isCryptoAccount(selectedHAccount);
 
   const holdingAccounts = useMemo(() => {
     const seen = new Map<string, string>();
@@ -451,11 +459,16 @@ export default function InvestmentsScreen() {
     setHLookupBusy(true);
     setHLookupMsg(null);
     try {
-      const q = await api.lookupQuote(sym, hSecType);
+      const q = await api.lookupQuote(sym, isSelectedAccountCrypto ? 'crypto' : hSecType);
       setHTicker(q.symbol || sym);
       if (q.name) setHName(q.name);
-      if (q.security_type) setHSecType(q.security_type);
-      if (q.asset_class) setHAssetClass(q.asset_class);
+      if (isSelectedAccountCrypto) {
+        setHSecType('crypto');
+        setHAssetClass('crypto');
+      } else {
+        if (q.security_type) setHSecType(q.security_type);
+        if (q.asset_class) setHAssetClass(q.asset_class);
+      }
       if (q.price_micros > 0) {
         setHPriceMicros(q.price_micros);
         setHPriceDisplay((q.price_micros / 1_000_000).toFixed(2));
@@ -500,11 +513,13 @@ export default function InvestmentsScreen() {
   };
 
   const openAddHoldingModal = () => {
-    setHAccId(invAccounts[0]?.id ?? accounts[0]?.id ?? '');
+    const defaultAcc = invAccounts[0] ?? accounts[0] ?? null;
+    const d = defaultHoldingFieldsForAccount(defaultAcc);
+    setHAccId(defaultAcc?.id ?? '');
     setHTicker('');
     setHName('');
-    setHSecType('etf');
-    setHAssetClass('us_equity');
+    setHSecType(d.securityType);
+    setHAssetClass(d.assetClass);
     setHShares('');
     setHPriceMicros(null);
     setHPriceDisplay('');
@@ -537,8 +552,8 @@ export default function InvestmentsScreen() {
         account_id: hAccId,
         ticker: hTicker.trim().toUpperCase() || null,
         security_name: hName.trim(),
-        security_type: hSecType,
-        asset_class: hAssetClass,
+        security_type: isSelectedAccountCrypto ? 'crypto' : hSecType,
+        asset_class: isSelectedAccountCrypto ? 'crypto' : hAssetClass,
         quantity_micros: qtyMicros,
         price_micros: hPriceMicros ?? 0,
         market_value_cents: dollarsToCents(hValue),
@@ -2680,7 +2695,12 @@ export default function InvestmentsScreen() {
                   return (
                     <Pressable
                       key={acc.id}
-                      onPress={() => setHAccId(acc.id)}
+                      onPress={() => {
+                        setHAccId(acc.id);
+                        const d = defaultHoldingFieldsForAccount(acc);
+                        setHSecType(d.securityType);
+                        setHAssetClass(d.assetClass);
+                      }}
                       style={[
                         styles.pill,
                         {
@@ -2758,82 +2778,86 @@ export default function InvestmentsScreen() {
                 onChangeText={setHName}
               />
 
-              <Text style={[styles.label, { color: colors.textMuted }]}>Type</Text>
-              <ScrollView
-                horizontal
-                style={styles.pillScroll}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pillRow}
-              >
-                {SEC_TYPES.map((st) => {
-                  const active = hSecType === st;
-                  return (
-                    <Pressable
-                      key={st}
-                      onPress={() => {
-                        setHSecType(st);
-                        if (st === 'crypto') setHAssetClass('crypto');
-                        else if (st === 'commodity') setHAssetClass('alternatives');
-                        else if (st === 'cash') setHAssetClass('cash');
-                        else if (st === 'bond') setHAssetClass('fixed_income');
-                      }}
-                      style={[
-                        styles.pill,
-                        {
-                          backgroundColor: active ? colors.primaryMuted : colors.inputBg,
-                          borderColor: active ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          {
-                            color: active ? colors.primaryBright : colors.textMuted,
-                            textTransform: 'capitalize',
-                          },
-                        ]}
-                      >
-                        {st.replace('_', ' ')}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+              {!isSelectedAccountCrypto && (
+                <>
+                  <Text style={[styles.label, { color: colors.textMuted }]}>Type</Text>
+                  <ScrollView
+                    horizontal
+                    style={styles.pillScroll}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.pillRow}
+                  >
+                    {SEC_TYPES.map((st) => {
+                      const active = hSecType === st;
+                      return (
+                        <Pressable
+                          key={st}
+                          onPress={() => {
+                            setHSecType(st);
+                            if (st === 'crypto') setHAssetClass('crypto');
+                            else if (st === 'commodity') setHAssetClass('alternatives');
+                            else if (st === 'cash') setHAssetClass('cash');
+                            else if (st === 'bond') setHAssetClass('fixed_income');
+                          }}
+                          style={[
+                            styles.pill,
+                            {
+                              backgroundColor: active ? colors.primaryMuted : colors.inputBg,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.pillText,
+                              {
+                                color: active ? colors.primaryBright : colors.textMuted,
+                                textTransform: 'capitalize',
+                              },
+                            ]}
+                          >
+                            {st.replace('_', ' ')}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
 
-              <Text style={[styles.label, { color: colors.textMuted }]}>Asset Class</Text>
-              <ScrollView
-                horizontal
-                style={styles.pillScroll}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pillRow}
-              >
-                {ASSET_CLASS_OPTIONS.map((ac) => {
-                  const active = hAssetClass === ac.value;
-                  return (
-                    <Pressable
-                      key={ac.value}
-                      onPress={() => setHAssetClass(ac.value)}
-                      style={[
-                        styles.pill,
-                        {
-                          backgroundColor: active ? colors.primaryMuted : colors.inputBg,
-                          borderColor: active ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          { color: active ? colors.primaryBright : colors.textMuted },
-                        ]}
-                      >
-                        {ac.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+                  <Text style={[styles.label, { color: colors.textMuted }]}>Asset Class</Text>
+                  <ScrollView
+                    horizontal
+                    style={styles.pillScroll}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.pillRow}
+                  >
+                    {ASSET_CLASS_OPTIONS.map((ac) => {
+                      const active = hAssetClass === ac.value;
+                      return (
+                        <Pressable
+                          key={ac.value}
+                          onPress={() => setHAssetClass(ac.value)}
+                          style={[
+                            styles.pill,
+                            {
+                              backgroundColor: active ? colors.primaryMuted : colors.inputBg,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.pillText,
+                              { color: active ? colors.primaryBright : colors.textMuted },
+                            ]}
+                          >
+                            {ac.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </>
+              )}
 
               <View style={styles.twoCol}>
                 <View style={styles.flex1}>

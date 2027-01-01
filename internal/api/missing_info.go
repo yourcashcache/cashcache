@@ -75,7 +75,7 @@ func (s *Server) buildDashboardMissingInfo(ctx context.Context, userID string, a
 	if hasInv {
 		if holdings, err := s.store.ListLatestHoldings(ctx); err == nil && len(holdings) > 0 {
 			overrides := s.loadCostBasisOverrides(ctx)
-			enrichHoldings(holdings, overrides, nil, nil)
+			enrichHoldings(holdings, overrides, nil, nil, nil)
 			missingCB := 0
 			for _, h := range holdings {
 				if h.MarketValueCents > 100 && h.CostBasisSource == "missing" {

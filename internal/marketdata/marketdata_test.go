@@ -313,3 +313,77 @@ func TestLookupQuoteAndRefreshCarryForward(t *testing.T) {
 		t.Fatalf("expected graceful stale fallback on 500, got len=%d stale=%v err=%v", len(pts), stale, err)
 	}
 }
+
+func TestFetchAndCacheExpenseRatios(t *testing.T) {
+	var hits int
+	vftaxNet := 0.0011
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v10/finance/quoteSummary/VFTAX":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"quoteSummary": map[string]any{
+					"result": []map[string]any{
+						{
+							"fundProfile": map[string]any{
+								"feesExpensesInvestment": map[string]any{
+									"netExpRatio":              map[string]any{"raw": vftaxNet},
+									"annualReportExpenseRatio": map[string]any{"raw": vftaxNet},
+								},
+								// Category average MUST be ignored.
+								"feesExpensesInvestmentCat": map[string]any{
+									"annualReportExpenseRatio": map[string]any{"raw": 0.0078},
+								},
+							},
+						},
+					},
+				},
+			})
+		case "/v10/finance/quoteSummary/AAPL":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"quoteSummary": map[string]any{
+					"result": []map[string]any{{}},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	st, err := sqlite.Open("sqlite://" + filepath.Join(t.TempDir(), "er.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	svc := NewService(st, nil, true)
+	svc.SetBaseURL(ts.URL)
+	ctx := context.Background()
+
+	got := svc.EnsureExpenseRatios(ctx, []string{"VFTAX", "AAPL"}, false)
+	if got["VFTAX"] != 0.11 {
+		t.Fatalf("expected VFTAX=0.11 (ignoring category avg 0.78), got %+v", got)
+	}
+	if _, ok := got["AAPL"]; ok {
+		t.Fatalf("expected AAPL negative-cached without ER, got %+v", got)
+	}
+	firstHits := hits
+	if firstHits != 2 {
+		t.Fatalf("expected 2 upstream hits, got %d", firstHits)
+	}
+
+	// Second call within TTL must hit cache without making upstream requests.
+	got2 := svc.EnsureExpenseRatios(ctx, []string{"VFTAX", "AAPL"}, false)
+	if got2["VFTAX"] != 0.11 || hits != firstHits {
+		t.Fatalf("expected cached VFTAX=0.11 with 0 new hits (hits %d -> %d), got %+v", firstHits, hits, got2)
+	}
+
+	// Forced refresh picks up updated expense ratio (e.g. fee cut 0.11% -> 0.09%).
+	vftaxNet = 0.0009
+	got3 := svc.EnsureExpenseRatios(ctx, []string{"VFTAX"}, true)
+	if got3["VFTAX"] != 0.09 {
+		t.Fatalf("expected updated VFTAX=0.09 on force refresh, got %+v", got3)
+	}
+}

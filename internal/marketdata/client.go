@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"sort"
@@ -22,7 +23,10 @@ import (
 const (
 	DefaultBaseURL  = "https://query1.finance.yahoo.com"
 	FallbackBaseURL = "https://query2.finance.yahoo.com"
+	DefaultCrumbURL = "https://fc.yahoo.com"
 	maxChartBytes   = 2 << 20 // 2 MiB
+	maxProfileBytes = 512 << 10
+	crumbTTL        = 30 * time.Minute
 	userAgentHeader = "Mozilla/5.0 (compatible; CashCache/1.0)"
 )
 
@@ -78,24 +82,33 @@ type ChartMeta struct {
 	RegularMarketTime    int64
 }
 
-// Client fetches historical OHLCV close quotes from the keyless Yahoo Finance v8 chart API.
+// Client fetches historical OHLCV close quotes and fund expense ratios from Yahoo Finance.
 type Client struct {
-	mu          sync.RWMutex
-	httpClient  *http.Client
-	baseURL     string
-	fallbackURL string
+	mu             sync.RWMutex
+	httpClient     *http.Client
+	jar            *cookiejar.Jar
+	baseURL        string
+	fallbackURL    string
+	crumbURL       string
+	useCrumb       bool
+	crumb          string
+	crumbFetchedAt time.Time
 }
 
 // NewClient constructs a market data HTTP client pointed at Yahoo Finance.
 func NewClient() *Client {
+	jar, _ := cookiejar.New(nil)
 	return &Client{
-		httpClient:  &http.Client{Timeout: 10 * time.Second},
+		httpClient:  &http.Client{Timeout: 10 * time.Second, Jar: jar},
+		jar:         jar,
 		baseURL:     DefaultBaseURL,
 		fallbackURL: FallbackBaseURL,
+		crumbURL:    DefaultCrumbURL,
+		useCrumb:    true,
 	}
 }
 
-// SetBaseURL overrides the endpoint (used in tests) and disables the public fallback URL.
+// SetBaseURL overrides the endpoint (used in tests) and disables the public fallback URL and crumb flow.
 func (c *Client) SetBaseURL(u string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -103,6 +116,9 @@ func (c *Client) SetBaseURL(u string) {
 	if trimmed != "" {
 		c.baseURL = trimmed
 		c.fallbackURL = ""
+		c.useCrumb = false
+		c.crumb = ""
+		c.crumbFetchedAt = time.Time{}
 	}
 }
 
@@ -349,4 +365,185 @@ func mapInstrumentType(raw string) string {
 	default:
 		return "other"
 	}
+}
+
+type yahooQuoteSummaryResponse struct {
+	QuoteSummary struct {
+		Result []struct {
+			FundProfile *struct {
+				FeesExpensesInvestment *struct {
+					NetExpRatio *struct {
+						Raw *float64 `json:"raw"`
+					} `json:"netExpRatio"`
+					AnnualReportExpenseRatio *struct {
+						Raw *float64 `json:"raw"`
+					} `json:"annualReportExpenseRatio"`
+				} `json:"feesExpensesInvestment"`
+			} `json:"fundProfile"`
+		} `json:"result"`
+	} `json:"quoteSummary"`
+}
+
+func (c *Client) ensureCrumb(ctx context.Context, force bool) (string, error) {
+	c.mu.RLock()
+	if !c.useCrumb {
+		c.mu.RUnlock()
+		return "", nil
+	}
+	if !force && c.crumb != "" && time.Since(c.crumbFetchedAt) < crumbTTL {
+		crumb := c.crumb
+		c.mu.RUnlock()
+		return crumb, nil
+	}
+	crumbURL := c.crumbURL
+	base := c.baseURL
+	c.mu.RUnlock()
+
+	// Step 1: prime Yahoo session cookies (fc.yahoo.com intentionally responds 404 with Set-Cookie).
+	if crumbURL != "" {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, crumbURL, nil)
+		if err == nil {
+			req.Header.Set("User-Agent", "Mozilla/5.0")
+			if resp, rErr := c.httpClient.Do(req); rErr == nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+				resp.Body.Close()
+			}
+		}
+	}
+
+	// Step 2: exchange cookie jar for a crumb token.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/test/getcrumb", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetch yahoo crumb: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("yahoo crumb HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if err != nil {
+		return "", fmt.Errorf("read yahoo crumb: %w", err)
+	}
+	crumb := strings.TrimSpace(string(b))
+	if crumb == "" || strings.Contains(crumb, "<") {
+		return "", errors.New("invalid yahoo crumb response")
+	}
+
+	c.mu.Lock()
+	c.crumb = crumb
+	c.crumbFetchedAt = time.Now()
+	c.mu.Unlock()
+	return crumb, nil
+}
+
+// FetchExpenseRatio retrieves an ETF or mutual fund's annual expense ratio percentage
+// from Yahoo Finance quoteSummary fundProfile (never falling back to category average).
+func (c *Client) FetchExpenseRatio(ctx context.Context, rawSymbol string) (pct float64, found bool, err error) {
+	sym, ok := NormalizeSymbol(rawSymbol)
+	if !ok {
+		return 0, false, fmt.Errorf("invalid symbol %q", rawSymbol)
+	}
+
+	c.mu.RLock()
+	useCrumb := c.useCrumb
+	c.mu.RUnlock()
+
+	crumb := ""
+	if useCrumb {
+		crumb, err = c.ensureCrumb(ctx, false)
+		if err != nil {
+			return 0, false, err
+		}
+	}
+
+	var lastErr error
+	for _, base := range c.endpoints() {
+		pct, found, statusCode, fetchErr := c.fetchExpenseRatioFromBase(ctx, base, sym, crumb)
+		if fetchErr == nil {
+			return pct, found, nil
+		}
+		if (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && useCrumb {
+			if newCrumb, cErr := c.ensureCrumb(ctx, true); cErr == nil && newCrumb != "" {
+				crumb = newCrumb
+				pct, found, _, retryErr := c.fetchExpenseRatioFromBase(ctx, base, sym, crumb)
+				if retryErr == nil {
+					return pct, found, nil
+				}
+				lastErr = retryErr
+				continue
+			}
+		}
+		lastErr = fetchErr
+		if errors.Is(fetchErr, context.Canceled) || errors.Is(fetchErr, context.DeadlineExceeded) {
+			return 0, false, fetchErr
+		}
+	}
+	return 0, false, lastErr
+}
+
+func (c *Client) fetchExpenseRatioFromBase(ctx context.Context, base, sym, crumb string) (pct float64, found bool, statusCode int, err error) {
+	u, err := url.Parse(base + "/v10/finance/quoteSummary/" + url.PathEscape(sym))
+	if err != nil {
+		return 0, false, 0, fmt.Errorf("build quoteSummary url: %w", err)
+	}
+	q := u.Query()
+	q.Set("modules", "fundProfile")
+	if crumb != "" {
+		q.Set("crumb", crumb)
+	}
+	u.RawQuery = q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return 0, false, 0, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, false, 0, fmt.Errorf("request fundProfile %s: %w", sym, err)
+	}
+	defer resp.Body.Close()
+	statusCode = resp.StatusCode
+
+	if resp.StatusCode == http.StatusNotFound {
+		return 0, false, statusCode, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, false, statusCode, fmt.Errorf("yahoo quoteSummary HTTP %d for %s", resp.StatusCode, sym)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProfileBytes))
+	if err != nil {
+		return 0, false, statusCode, fmt.Errorf("read fundProfile response: %w", err)
+	}
+
+	var parsed yahooQuoteSummaryResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return 0, false, statusCode, fmt.Errorf("decode fundProfile json for %s: %w", sym, err)
+	}
+	if len(parsed.QuoteSummary.Result) == 0 || parsed.QuoteSummary.Result[0].FundProfile == nil {
+		return 0, false, statusCode, nil
+	}
+	fees := parsed.QuoteSummary.Result[0].FundProfile.FeesExpensesInvestment
+	if fees == nil {
+		return 0, false, statusCode, nil
+	}
+	// Prefer netExpRatio over annualReportExpenseRatio; NEVER use feesExpensesInvestmentCat.
+	var raw *float64
+	if fees.NetExpRatio != nil && fees.NetExpRatio.Raw != nil {
+		raw = fees.NetExpRatio.Raw
+	} else if fees.AnnualReportExpenseRatio != nil && fees.AnnualReportExpenseRatio.Raw != nil {
+		raw = fees.AnnualReportExpenseRatio.Raw
+	}
+	if raw == nil || math.IsNaN(*raw) || math.IsInf(*raw, 0) || *raw < 0 || *raw > 0.05 {
+		return 0, false, statusCode, nil
+	}
+	return math.Round(*raw*100*1000) / 1000, true, statusCode, nil
 }

@@ -48,7 +48,7 @@ func TestCashSweepComparisonCAvsTX(t *testing.T) {
 	// CA: 24% fed + 13.3% state
 	caProf := taxprofile.Profile{StateCode: "CA", FilingStatus: "mfj", FederalMarginalPct: 24, LongTermCapGainsPct: 15, TreasuryYieldBenchmarkPct: 4.2}
 	caRes := taxprofile.Resolve(caProf)
-	caOut := buildInvestmentAnalytics(holdings, txns, 10_000_000, 10_000_000, 10_000_000, 0, 0, caProf, caRes, true, nil, nil, now)
+	caOut := buildInvestmentAnalytics(holdings, txns, 10_000_000, 10_000_000, 10_000_000, 0, 0, caProf, caRes, true, nil, nil, nil, now)
 
 	var foundCash *domain.TaxLocationInsight
 	for i := range caOut.TaxLocationInsights {
@@ -70,7 +70,7 @@ func TestCashSweepComparisonCAvsTX(t *testing.T) {
 	// TX: 0% state tax
 	txProf := taxprofile.Profile{StateCode: "TX", FilingStatus: "mfj", FederalMarginalPct: 24, LongTermCapGainsPct: 15, TreasuryYieldBenchmarkPct: 4.2}
 	txRes := taxprofile.Resolve(txProf)
-	txOut := buildInvestmentAnalytics(holdings, txns, 10_000_000, 10_000_000, 10_000_000, 0, 0, txProf, txRes, true, nil, nil, now)
+	txOut := buildInvestmentAnalytics(holdings, txns, 10_000_000, 10_000_000, 10_000_000, 0, 0, txProf, txRes, true, nil, nil, nil, now)
 	for _, ins := range txOut.TaxLocationInsights {
 		if ins.Category == "cash_sweep" && ins.Comparison != nil && ins.Comparison.StateTaxSavingsCents > 0 {
 			t.Fatalf("TX should not emit state tax savings on cash sweep: %+v", ins)
@@ -137,7 +137,7 @@ func TestWashSaleIRADetectionAndReplacements(t *testing.T) {
 	}
 	prof := taxprofile.Profile{StateCode: "CA", FederalMarginalPct: 24, LongTermCapGainsPct: 15, TreasuryYieldBenchmarkPct: 4.2}
 	res := taxprofile.Resolve(prof)
-	out := buildInvestmentAnalytics(holdings, txns, 1_300_000, 1_300_000, 1_500_000, -200_000, 0, prof, res, true, nil, nil, now)
+	out := buildInvestmentAnalytics(holdings, txns, 1_300_000, 1_300_000, 1_500_000, -200_000, 0, prof, res, true, nil, nil, nil, now)
 
 	if len(out.TaxLossCandidates) != 1 {
 		t.Fatalf("expected 1 TLH candidate, got %d", len(out.TaxLossCandidates))
@@ -203,7 +203,7 @@ func TestFeeDragAndDividendForecast(t *testing.T) {
 
 	prof := taxprofile.DefaultProfile()
 	res := taxprofile.Resolve(prof)
-	out := buildInvestmentAnalytics(holdings, txns, 2_000_000, 2_000_000, 2_000_000, 0, 0, prof, res, false, nil, nil, now)
+	out := buildInvestmentAnalytics(holdings, txns, 2_000_000, 2_000_000, 2_000_000, 0, 0, prof, res, false, nil, nil, nil, now)
 
 	if out.FeeAnalysis == nil {
 		t.Fatalf("expected fee analysis")
@@ -255,7 +255,7 @@ func TestUnconfiguredStateAndUnknownERMissingInfo(t *testing.T) {
 
 	prof := taxprofile.DefaultProfile()
 	res := taxprofile.Resolve(prof)
-	out := buildInvestmentAnalytics(holdings, nil, 7_000_000, 7_000_000, 6_800_000, 200_000, 0, prof, res, false, nil, nil, now)
+	out := buildInvestmentAnalytics(holdings, nil, 7_000_000, 7_000_000, 6_800_000, 200_000, 0, prof, res, false, nil, nil, nil, now)
 
 	if out.TaxProfile == nil || out.TaxProfile.StateConfigured {
 		t.Fatalf("expected TaxProfile.StateConfigured=false, got %+v", out.TaxProfile)
@@ -295,5 +295,26 @@ func TestUnconfiguredStateAndUnknownERMissingInfo(t *testing.T) {
 	}
 	if !hasUnknownER {
 		t.Fatalf("expected unknown_expense_ratios in MissingInfo: %+v", out.MissingInfo)
+	}
+}
+
+func TestResolveExpenseRatioPrecedence(t *testing.T) {
+	live := map[string]float64{"VGT": 0.08, "VFTAX": 0.11}
+	overrides := map[string]float64{"sec-1": 0.015, "VGT": 0.05}
+
+	if pct, src, ok := resolveExpenseRatio("sec-1", "VGT", "etf", "us_equity", overrides, live); !ok || src != "override" || pct != 0.015 {
+		t.Fatalf("expected security_id override 0.015, got %v %q %v", pct, src, ok)
+	}
+	if pct, src, ok := resolveExpenseRatio("sec-2", "VGT", "etf", "us_equity", overrides, live); !ok || src != "override" || pct != 0.05 {
+		t.Fatalf("expected ticker override 0.05, got %v %q %v", pct, src, ok)
+	}
+	if pct, src, ok := resolveExpenseRatio("sec-3", "VGT", "etf", "us_equity", nil, live); !ok || src != "yahoo" || pct != 0.08 {
+		t.Fatalf("expected live yahoo cache 0.08 over builtin 0.09, got %v %q %v", pct, src, ok)
+	}
+	if pct, src, ok := resolveExpenseRatio("sec-4", "VTI", "etf", "us_equity", nil, live); !ok || src != "builtin" || pct != 0.03 {
+		t.Fatalf("expected builtin 0.03, got %v %q %v", pct, src, ok)
+	}
+	if pct, src, ok := resolveExpenseRatio("sec-5", "AAPL", "equity", "us_equity", nil, live); !ok || src != "equity_zero" || pct != 0 {
+		t.Fatalf("expected equity_zero, got %v %q %v", pct, src, ok)
 	}
 }

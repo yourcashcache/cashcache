@@ -57,7 +57,7 @@ func (s *Server) handleCFOBriefing(w http.ResponseWriter, r *http.Request) {
 		for _, a := range accounts {
 			accMap[a.ID] = a
 		}
-		enrichHoldings(holdings, overrides, nil, accMap)
+		enrichHoldings(holdings, overrides, nil, nil, accMap)
 		for _, h := range holdings {
 			if h.AccountSubtype == "brokerage" || classifyTaxBucket(h.AccountSubtype) == "taxable" {
 				if h.AssetClass == "cash" {

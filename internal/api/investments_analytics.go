@@ -21,6 +21,7 @@ func buildInvestmentAnalytics(
 	taxSaved bool,
 	targets map[string]float64,
 	expenseOverrides map[string]float64,
+	liveERCache map[string]float64,
 	now time.Time,
 ) domain.InvestmentAnalytics {
 	now = now.UTC()
@@ -281,7 +282,7 @@ func buildInvestmentAnalytics(
 		}
 
 		// Expense ratio tracking
-		erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, ticker, h.SecurityType, h.AssetClass, expenseOverrides)
+		erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, ticker, h.SecurityType, h.AssetClass, expenseOverrides, liveERCache)
 		if erKnown && h.MarketValueCents > 0 {
 			annFee := int64(math.Round(float64(h.MarketValueCents) * (erPct / 100.0)))
 			weightedFeeNum += float64(h.MarketValueCents) * erPct
@@ -982,7 +983,7 @@ func buildInvestmentAnalytics(
 			ID:          "unknown_expense_ratios",
 			Severity:    "low",
 			Title:       fmt.Sprintf("%d fund%s missing expense ratio", unknownERCount, pluralS(unknownERCount)),
-			Detail:      "These funds aren't in the built-in expense ratio table yet. Add their expense ratio to include them in annual and 10-year fee drag estimates.",
+			Detail:      "Tickered funds are looked up automatically; tickerless holdings (such as 401(k) trusts) need a manual expense ratio to be included in annual and 10-year fee drag estimates.",
 			Impacts:     "Weighted ER · Annual & 10Y Fee Drag",
 			ActionLabel: "Add Expense Ratios",
 			ActionKind:  "investments_fees",

@@ -14,11 +14,22 @@ import (
 )
 
 const (
-	defaultManualCooldown = 60 * time.Second
-	defaultFreshnessTTL   = 4 * time.Hour
-	maxSymbolsPerRefresh  = 100
-	fetchConcurrency      = 4
+	defaultManualCooldown   = 60 * time.Second
+	defaultFreshnessTTL     = 4 * time.Hour
+	maxSymbolsPerRefresh    = 100
+	fetchConcurrency        = 4
+	expenseRatioCacheKey    = "expense_ratio_cache_v1"
+	expenseRatioPositiveTTL = 30 * 24 * time.Hour
+	expenseRatioNegativeTTL = 7 * 24 * time.Hour
+	erFetchConcurrency      = 3
 )
+
+// CachedExpenseRatio stores a fetched fund expense ratio (or negative cache miss) in app_settings.
+type CachedExpenseRatio struct {
+	ExpenseRatioPct *float64 `json:"expense_ratio_pct,omitempty"`
+	FetchedAt       string   `json:"fetched_at"`
+	Source          string   `json:"source"` // "yahoo" | "none"
+}
 
 // Service coordinates cached market quote lookups, scheduled refreshes, and benchmark comparisons.
 type Service struct {
@@ -335,6 +346,23 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 		res.FailedSymbols = failed
 	}
 
+	// Non-fatal: refresh cached fund expense ratios (30-day TTL, or immediate on manual force refresh)
+	// so fee cuts/changes are picked up automatically over time.
+	fundSeen := make(map[string]bool)
+	fundTickers := make([]string, 0)
+	for _, h := range holdings {
+		if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.Ticker == nil {
+			continue
+		}
+		if sym, ok := NormalizeSymbol(*h.Ticker); ok && !fundSeen[sym] {
+			fundSeen[sym] = true
+			fundTickers = append(fundTickers, sym)
+		}
+	}
+	if len(fundTickers) > 0 {
+		_ = s.EnsureExpenseRatios(ctx, fundTickers, force)
+	}
+
 	// Group latest holdings by account_id to enforce strict carry-forward on manual accounts.
 	byAccount := make(map[string][]domain.HoldingView)
 	for _, h := range holdings {
@@ -438,4 +466,136 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 	}
 
 	return res, nil
+}
+
+// LoadExpenseRatioCache returns cached Yahoo expense ratio percentages keyed by uppercase ticker.
+func (s *Service) LoadExpenseRatioCache(ctx context.Context) map[string]float64 {
+	raw, ok, err := store.GetSettingJSON[map[string]CachedExpenseRatio](ctx, s.store, expenseRatioCacheKey)
+	if err != nil || !ok || len(raw) == 0 {
+		return map[string]float64{}
+	}
+	out := make(map[string]float64, len(raw))
+	for sym, entry := range raw {
+		if entry.ExpenseRatioPct != nil {
+			out[sym] = *entry.ExpenseRatioPct
+		}
+	}
+	return out
+}
+
+// EnsureExpenseRatios returns cached expense ratios for rawSymbols, fetching missing or expired
+// fundProfile entries from Yahoo Finance when live lookups are enabled.
+func (s *Service) EnsureExpenseRatios(ctx context.Context, rawSymbols []string, force bool) map[string]float64 {
+	cache, ok, err := store.GetSettingJSON[map[string]CachedExpenseRatio](ctx, s.store, expenseRatioCacheKey)
+	if err != nil || !ok || cache == nil {
+		cache = make(map[string]CachedExpenseRatio)
+	}
+
+	toMap := func(c map[string]CachedExpenseRatio) map[string]float64 {
+		out := make(map[string]float64, len(c))
+		for sym, entry := range c {
+			if entry.ExpenseRatioPct != nil {
+				out[sym] = *entry.ExpenseRatioPct
+			}
+		}
+		return out
+	}
+
+	if !s.enabled || len(rawSymbols) == 0 {
+		return toMap(cache)
+	}
+
+	now := time.Now().UTC()
+	seen := make(map[string]bool, len(rawSymbols))
+	need := make([]string, 0, len(rawSymbols))
+	for _, raw := range rawSymbols {
+		sym, valid := NormalizeSymbol(raw)
+		if !valid || seen[sym] {
+			continue
+		}
+		seen[sym] = true
+		if !force {
+			if entry, exists := cache[sym]; exists {
+				ttl := expenseRatioNegativeTTL
+				if entry.ExpenseRatioPct != nil {
+					ttl = expenseRatioPositiveTTL
+				}
+				if ts, pErr := time.Parse(time.RFC3339, entry.FetchedAt); pErr == nil && now.Sub(ts) < ttl {
+					continue
+				}
+			}
+		}
+		need = append(need, sym)
+	}
+
+	if len(need) == 0 {
+		return toMap(cache)
+	}
+
+	type erOutcome struct {
+		sym   string
+		pct   float64
+		found bool
+		err   error
+	}
+	jobs := make(chan string, len(need))
+	results := make(chan erOutcome, len(need))
+	for _, sym := range need {
+		jobs <- sym
+	}
+	close(jobs)
+
+	workers := erFetchConcurrency
+	if len(need) < workers {
+		workers = len(need)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for sym := range jobs {
+				fCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				pct, found, fErr := s.client.FetchExpenseRatio(fCtx, sym)
+				cancel()
+				results <- erOutcome{sym: sym, pct: pct, found: found, err: fErr}
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	fetchedAt := now.Format(time.RFC3339)
+	dirty := false
+	for out := range results {
+		if out.err != nil {
+			if s.logger != nil {
+				s.logger.Warn("expense ratio lookup failed", "symbol", out.sym, "error", out.err)
+			}
+			continue
+		}
+		if out.found {
+			v := out.pct
+			cache[out.sym] = CachedExpenseRatio{
+				ExpenseRatioPct: &v,
+				FetchedAt:       fetchedAt,
+				Source:          "yahoo",
+			}
+			dirty = true
+		} else {
+			cache[out.sym] = CachedExpenseRatio{
+				FetchedAt: fetchedAt,
+				Source:    "none",
+			}
+			dirty = true
+		}
+	}
+
+	if dirty {
+		if pErr := store.SetSettingJSON(ctx, s.store, expenseRatioCacheKey, cache); pErr != nil && s.logger != nil {
+			s.logger.Warn("failed persisting expense ratio cache", "error", pErr)
+		}
+	}
+
+	return toMap(cache)
 }

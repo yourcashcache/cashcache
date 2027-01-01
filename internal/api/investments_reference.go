@@ -53,7 +53,43 @@ var builtinExpenseRatios = map[string]float64{
 	"XLF":   0.09,
 	"XLV":   0.09,
 	"XLE":   0.09,
-	"VGT":   0.10,
+	"VGT":   0.09,
+	"VFTAX": 0.11,
+	"VWIGX": 0.36,
+	"VWILX": 0.26,
+	"VUSTX": 0.20,
+	"VUSUX": 0.10,
+	"VFIDX": 0.10,
+	"VFIJX": 0.11,
+	"VGHAX": 0.29,
+	"VGHCX": 0.34,
+	"VWUSX": 0.32,
+	"VWUAX": 0.22,
+	"VPMAX": 0.31,
+	"VPMCX": 0.38,
+	"VWINX": 0.23,
+	"VWIAX": 0.16,
+	"VWELX": 0.25,
+	"VWENX": 0.18,
+	"VBINX": 0.18,
+	"VBIAX": 0.07,
+	"VFINX": 0.14,
+	"VTSMX": 0.14,
+	"VGTSX": 0.17,
+	"VBMFX": 0.15,
+	"VTTHX": 0.08,
+	"VFIFX": 0.08,
+	"VFFVX": 0.08,
+	"VTIVX": 0.08,
+	"VTHRX": 0.08,
+	"VTTSX": 0.08,
+	"VLXVX": 0.08,
+	"VSVNX": 0.08,
+	"FSPSX": 0.035,
+	"FSMDX": 0.025,
+	"FSSNX": 0.025,
+	"FBGRX": 0.69,
+	"FCNTX": 0.39,
 	"SMH":   0.35,
 	"SOXX":  0.35,
 	"AVUV":  0.25,
@@ -168,7 +204,7 @@ var reitTickers = map[string]bool{
 	"O": true, "AMT": true, "PLD": true, "EQIX": true, "SPG": true,
 }
 
-func resolveExpenseRatio(securityID, ticker, secType, assetClass string, overrides map[string]float64) (pct float64, source string, known bool) {
+func resolveExpenseRatio(securityID, ticker, secType, assetClass string, overrides, liveCache map[string]float64) (pct float64, source string, known bool) {
 	tUpper := strings.ToUpper(strings.TrimSpace(ticker))
 	if overrides != nil {
 		if v, ok := overrides[securityID]; ok {
@@ -178,6 +214,11 @@ func resolveExpenseRatio(securityID, ticker, secType, assetClass string, overrid
 			if v, ok := overrides[tUpper]; ok {
 				return math.Round(v*1000) / 1000, "override", true
 			}
+		}
+	}
+	if liveCache != nil && tUpper != "" {
+		if v, ok := liveCache[tUpper]; ok {
+			return math.Round(v*1000) / 1000, "yahoo", true
 		}
 	}
 	if tUpper != "" {

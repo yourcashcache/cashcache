@@ -258,7 +258,7 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context, userID, zipCode st
 	snap.HomeEquityCents = realEstateAssets - realEstateLoans
 
 	// Process holdings for asset-class weights, tax location breakdown, cost basis, and TLH candidates
-	enrichHoldings(holdings, overrides, nil, accByID)
+	enrichHoldings(holdings, overrides, nil, nil, accByID)
 	assetClassTotals := make(map[string]int64)
 	for _, h := range holdings {
 		if h.MarketValueCents <= 0 {

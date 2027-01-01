@@ -39,7 +39,7 @@ func (s *Server) loadCostBasisOverrides(ctx context.Context) map[string]int64 {
 // by account ownership (when accByID is non-nil), resolves cost basis precedence, computes unrealized
 // gains, and optionally attaches expense ratio/annual fee metadata (when expenseOverrides is non-nil).
 // Returns a map of securityID -> newly inferred assetClass for best-effort persistence.
-func enrichHoldings(holdings []domain.HoldingView, overrides map[string]int64, expenseOverrides map[string]float64, accByID map[string]domain.Account) map[string]string {
+func enrichHoldings(holdings []domain.HoldingView, overrides map[string]int64, expenseOverrides, liveERCache map[string]float64, accByID map[string]domain.Account) map[string]string {
 	reclassified := make(map[string]string)
 	for i := range holdings {
 		h := &holdings[i]
@@ -95,12 +95,12 @@ func enrichHoldings(holdings []domain.HoldingView, overrides map[string]int64, e
 			}
 		}
 
-		if expenseOverrides != nil {
+		if expenseOverrides != nil || liveERCache != nil {
 			tickerStr := ""
 			if h.Ticker != nil {
 				tickerStr = strings.ToUpper(strings.TrimSpace(*h.Ticker))
 			}
-			if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, tickerStr, h.SecurityType, h.AssetClass, expenseOverrides); erKnown {
+			if erPct, erSrc, erKnown := resolveExpenseRatio(h.SecurityID, tickerStr, h.SecurityType, h.AssetClass, expenseOverrides, liveERCache); erKnown {
 				v := erPct
 				h.ExpenseRatioPct = &v
 				h.ExpenseRatioSource = erSrc
@@ -144,7 +144,8 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 
 	overrides := s.loadCostBasisOverrides(ctx)
 	expenseOverrides := s.loadExpenseRatioOverrides(ctx)
-	reclassified := enrichHoldings(holdings, overrides, expenseOverrides, invAccByID)
+	liveERCache := s.loadExpenseRatiosForHoldings(ctx, holdings, expenseOverrides, true)
+	reclassified := enrichHoldings(holdings, overrides, expenseOverrides, liveERCache, invAccByID)
 
 	var totalHoldings, totalTrackedMV, totalCost, totalGain int64
 	var missingCBCount int
@@ -264,6 +265,7 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 		tpSaved,
 		targets,
 		expenseOverrides,
+		liveERCache,
 		now,
 	)
 
@@ -375,6 +377,47 @@ func (s *Server) loadExpenseRatioOverrides(ctx context.Context) map[string]float
 		return make(map[string]float64)
 	}
 	return overrides
+}
+
+func (s *Server) loadExpenseRatiosForHoldings(ctx context.Context, holdings []domain.HoldingView, overrides map[string]float64, allowLiveFetch bool) map[string]float64 {
+	if s.marketData == nil {
+		return map[string]float64{}
+	}
+	liveCache := s.marketData.LoadExpenseRatioCache(ctx)
+	if !allowLiveFetch || !s.marketData.Enabled() || len(holdings) == 0 {
+		return liveCache
+	}
+	missing := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, h := range holdings {
+		if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.Ticker == nil {
+			continue
+		}
+		tUpper := strings.ToUpper(strings.TrimSpace(*h.Ticker))
+		if tUpper == "" || seen[tUpper] {
+			continue
+		}
+		if _, ok := overrides[h.SecurityID]; ok {
+			continue
+		}
+		if _, ok := overrides[tUpper]; ok {
+			continue
+		}
+		if _, ok := liveCache[tUpper]; ok {
+			continue
+		}
+		if _, ok := builtinExpenseRatios[tUpper]; ok {
+			continue
+		}
+		seen[tUpper] = true
+		missing = append(missing, tUpper)
+	}
+	if len(missing) == 0 {
+		return liveCache
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return s.marketData.EnsureExpenseRatios(fetchCtx, missing, false)
 }
 
 func (s *Server) handleSetExpenseRatioOverride(w http.ResponseWriter, r *http.Request) {
@@ -568,7 +611,8 @@ func (s *Server) handleGetHoldingDetail(w http.ResponseWriter, r *http.Request) 
 	}
 	overrides := s.loadCostBasisOverrides(ctx)
 	expenseOverrides := s.loadExpenseRatioOverrides(ctx)
-	enrichHoldings(holdings, overrides, expenseOverrides, nil)
+	liveERCache := s.loadExpenseRatiosForHoldings(ctx, holdings, expenseOverrides, true)
+	enrichHoldings(holdings, overrides, expenseOverrides, liveERCache, nil)
 
 	var totalPortfolioMV int64
 	matched := make([]domain.HoldingView, 0)
@@ -816,7 +860,7 @@ func (s *Server) handleGetPortfolioBenchmark(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	overrides := s.loadCostBasisOverrides(ctx)
-	enrichHoldings(holdings, overrides, nil, invAccByID)
+	enrichHoldings(holdings, overrides, nil, nil, invAccByID)
 
 	res, err := s.marketData.ComputeBenchmark(ctx, holdings, benchSym, rng)
 	if err != nil {

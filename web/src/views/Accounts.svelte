@@ -116,6 +116,25 @@
 
   let balAccount = $state<Account | null>(null);
 
+  const PHYSICAL_ASSET_SUBTYPES = ['real_estate', 'vehicle', 'private_equity', 'collectible', 'other'] as const;
+
+  function assetNamePlaceholder(subtype: string): string {
+    switch (subtype) {
+      case 'real_estate':
+        return 'Primary Residence';
+      case 'vehicle':
+        return '2024 Honda Civic';
+      case 'private_equity':
+        return 'Company RSUs / Equity';
+      case 'collectible':
+        return 'Watch / Art Collection';
+      default:
+        return 'Asset name';
+    }
+  }
+
+  let isAddingAsset = $derived(mode === 'assets' || addType === 'asset');
+
   let addOwnershipNum = $derived.by(() => {
     const v = Number(addOwnership);
     if (!Number.isFinite(v) || v <= 0 || v > 100) return 100;
@@ -233,10 +252,10 @@
         name: addName,
         type: addType,
         subtype: addSubtype,
-        institution_name: addInstName.trim() || undefined,
-        institution_domain: addInstDomain.trim() || undefined,
+        institution_name: addType !== 'asset' ? addInstName.trim() || undefined : undefined,
+        institution_domain: addType !== 'asset' ? addInstDomain.trim() || undefined : undefined,
         current_balance_cents: dollarsToCents(addBalance),
-        mask: addMask || undefined,
+        mask: addType !== 'asset' ? addMask || undefined : undefined,
         ownership_pct: ownershipNum,
         property_address: useAddress ? addAddress.trim() : undefined,
         valuation_provider: isRealEstate ? addValProvider : undefined,
@@ -246,7 +265,7 @@
             : undefined,
         auto_fetch_valuation: useAddress && addValProvider === 'rentcast' && rentcastConfigured,
         include_in_net_worth: addIncNW,
-        include_in_budget: addIncBudget
+        include_in_budget: addType === 'asset' ? false : addIncBudget
       });
       showAdd = false;
       addName = '';
@@ -258,6 +277,7 @@
       addAddress = '';
       addValProvider = 'manual';
       addLinkedLoanID = '';
+      ui.bumpDataVersion();
       await load();
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to create account';
@@ -775,87 +795,129 @@
 </div>
 
 {#if showAdd}
-  <Modal open={true} onClose={() => (showAdd = false)} title="Add Manual Account" maxWidth="md" closeLabel="Close add account modal">
+  <Modal
+    open={true}
+    onClose={() => (showAdd = false)}
+    title={isAddingAsset ? 'Add Asset' : 'Add Account'}
+    maxWidth="md"
+    closeLabel={isAddingAsset ? 'Close add asset modal' : 'Close add account modal'}
+  >
       <form onsubmit={handleCreate} class="space-y-4">
-        <div>
-          <label for="acc-name" class="mb-1 block text-xs text-slate-300">Account Name</label>
-          <input
-            id="acc-name"
-            required
-            bind:value={addName}
-            placeholder="Ally Checking"
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-          />
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="min-w-0">
-            <label for="acc-type" class="mb-1 block text-xs text-slate-300">Type</label>
-            <select
-              id="acc-type"
-              bind:value={addType}
-              onchange={() => {
-                const opts = ACCOUNT_SUBTYPE_OPTIONS[addType] ?? ['other'];
-                if (!opts.includes(addSubtype)) addSubtype = opts[0];
-                if (addType === 'asset' || addType === 'investment' || addType === 'loan' || addType === 'liability') {
-                  addIncBudget = false;
-                } else {
-                  addIncBudget = true;
-                }
-              }}
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              <option value="depository">Cash / Banking</option>
-              <option value="credit">Credit Card</option>
-              <option value="investment">Investment / Brokerage</option>
-              <option value="loan">Loan / Mortgage</option>
-              <option value="asset">Real Estate / Crypto / Other Asset</option>
-              <option value="liability">Other Liability</option>
-            </select>
-          </div>
-          <div class="min-w-0">
-            <label for="acc-subtype" class="mb-1 block text-xs text-slate-300">Subtype</label>
-            <select
-              id="acc-subtype"
-              bind:value={addSubtype}
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              {#each (ACCOUNT_SUBTYPE_OPTIONS[addType] ?? ['other']) as st}
-                <option value={st}>{formatAccountSubtype(st)}</option>
+        {#if isAddingAsset}
+          <div>
+            <span class="mb-1.5 block text-xs text-slate-300">Asset Type</span>
+            <div class="flex flex-wrap gap-1.5">
+              {#each PHYSICAL_ASSET_SUBTYPES as st (st)}
+                <button
+                  type="button"
+                  onclick={() => {
+                    addType = 'asset';
+                    addSubtype = st;
+                    addIncBudget = false;
+                  }}
+                  class="rounded-full border px-3 py-1.5 text-xs font-semibold transition {addSubtype === st
+                    ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                    : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-white'}"
+                >
+                  {formatAccountSubtype(st)}
+                </button>
               {/each}
-            </select>
+            </div>
           </div>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="min-w-0">
-            <label for="acc-inst-name" class="mb-1 block text-xs text-slate-300">Institution (optional)</label>
+          <div>
+            <label for="acc-name" class="mb-1 block text-xs text-slate-300">Asset Name</label>
             <input
-              id="acc-inst-name"
-              bind:value={addInstName}
-              placeholder="Ally Bank"
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              id="acc-name"
+              required
+              bind:value={addName}
+              placeholder={assetNamePlaceholder(addSubtype)}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
-          <div class="min-w-0">
-            <label for="acc-inst-dom" class="mb-1 block text-xs text-slate-300">Icon Domain (optional)</label>
+        {:else}
+          <div>
+            <label for="acc-name" class="mb-1 block text-xs text-slate-300">Account Name</label>
             <input
-              id="acc-inst-dom"
-              bind:value={addInstDomain}
-              placeholder="ally.com"
-              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              id="acc-name"
+              required
+              bind:value={addName}
+              placeholder="Ally Checking"
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </div>
-        </div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="min-w-0">
+              <label for="acc-type" class="mb-1 block text-xs text-slate-300">Type</label>
+              <select
+                id="acc-type"
+                bind:value={addType}
+                onchange={() => {
+                  const opts = ACCOUNT_SUBTYPE_OPTIONS[addType] ?? ['other'];
+                  if (!opts.includes(addSubtype)) addSubtype = opts[0];
+                  if (addType === 'investment' || addType === 'loan' || addType === 'liability') {
+                    addIncBudget = false;
+                  } else {
+                    addIncBudget = true;
+                  }
+                }}
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              >
+                <option value="depository">Cash / Banking</option>
+                <option value="credit">Credit Card</option>
+                <option value="investment">Investment / Brokerage</option>
+                <option value="loan">Loan / Mortgage</option>
+                <option value="liability">Other Liability</option>
+              </select>
+            </div>
+            <div class="min-w-0">
+              <label for="acc-subtype" class="mb-1 block text-xs text-slate-300">Subtype</label>
+              <select
+                id="acc-subtype"
+                bind:value={addSubtype}
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              >
+                {#each (ACCOUNT_SUBTYPE_OPTIONS[addType] ?? ['other']) as st}
+                  <option value={st}>{formatAccountSubtype(st)}</option>
+                {/each}
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="min-w-0">
+              <label for="acc-inst-name" class="mb-1 block text-xs text-slate-300">Institution (optional)</label>
+              <input
+                id="acc-inst-name"
+                bind:value={addInstName}
+                placeholder="Ally Bank"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div class="min-w-0">
+              <label for="acc-inst-dom" class="mb-1 block text-xs text-slate-300">Icon Domain (optional)</label>
+              <input
+                id="acc-inst-dom"
+                bind:value={addInstDomain}
+                placeholder="ally.com"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              />
+            </div>
+          </div>
+        {/if}
         <div class="grid grid-cols-2 gap-3">
           <div class="min-w-0">
             <label for="acc-bal" class="mb-1 block text-xs text-slate-300">
-              {addOwnershipNum < 100 ? 'Full (100%) Value' : 'Current Balance'}
+              {addOwnershipNum < 100
+                ? 'Full (100%) Value'
+                : isAddingAsset
+                  ? 'Estimated Value'
+                  : 'Current Balance'}
             </label>
             <MoneyInput
               id="acc-bal"
               required
               prefix="$"
               allowCents={true}
-              allowNegative={true}
+              allowNegative={!isAddingAsset}
               bind:value={addBalance}
               class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
@@ -984,9 +1046,11 @@
           <label class="flex items-center gap-2">
             <input type="checkbox" bind:checked={addIncNW} /> Include in Net Worth
           </label>
-          <label class="flex items-center gap-2">
-            <input type="checkbox" bind:checked={addIncBudget} /> Include in Budget
-          </label>
+          {#if !isAddingAsset}
+            <label class="flex items-center gap-2">
+              <input type="checkbox" bind:checked={addIncBudget} /> Include in Budget
+            </label>
+          {/if}
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button
@@ -1000,7 +1064,7 @@
             type="submit"
             class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
           >
-            Create Account
+            {isAddingAsset ? 'Add Asset' : 'Create Account'}
           </button>
         </div>
       </form>

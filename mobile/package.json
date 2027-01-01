@@ -33,7 +33,7 @@
     "react-native-svg": "15.16.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.26.0",
+    "@babel/core": "^8.1.9",
     "@types/react": "~19.3.4",
     "typescript": "~5.7.2"
   }

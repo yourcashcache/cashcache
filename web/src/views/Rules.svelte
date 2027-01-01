@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Modal from '../components/Modal.svelte';
-  import { Pencil, Play, Plus, Sparkles, Tag as TagIcon, Trash2, X } from 'lucide-svelte';
+  import { Pencil, Play, Plus, Sparkles, Tag as TagIcon, Trash2, X } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { formatMoney, safeHexColor } from '../lib/format';
   import type {

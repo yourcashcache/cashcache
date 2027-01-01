@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Trash2, Unlink } from 'lucide-svelte';
+  import { Trash2, Unlink } from '@lucide/svelte';
   import Modal from './Modal.svelte';
   import MoneyInput from './MoneyInput.svelte';
   import { api } from '../lib/api';

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Fingerprint, Lock } from 'lucide-svelte';
+  import { Fingerprint, Lock } from '@lucide/svelte';
   import BrandLogo from '../components/BrandLogo.svelte';
   import { api, ApiError } from '../lib/api';
   import type { User } from '../lib/types';

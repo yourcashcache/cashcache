@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Download } from 'lucide-svelte';
+  import { Download } from '@lucide/svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import CardRewardsPanel from '../components/CardRewardsPanel.svelte';
   import EChart from '../components/EChart.svelte';

@@ -8,7 +8,7 @@
     ShieldCheck,
     TrendingDown,
     TrendingUp
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import MoneyInput from './MoneyInput.svelte';
   import Sparkline from './Sparkline.svelte';
   import { api } from '../lib/api';

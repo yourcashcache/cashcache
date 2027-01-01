@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Repeat, Sparkles, Tag, X } from 'lucide-svelte';
+  import { Repeat, Sparkles, Tag, X } from '@lucide/svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';
   import { formatMoney } from '../lib/format';

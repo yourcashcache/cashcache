@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { GitCompare, History, Plus, Sparkles, Trash2 } from 'lucide-svelte';
+  import { GitCompare, History, Plus, Sparkles, Trash2 } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { formatCompactDollars, formatMoney } from '../lib/format';
   import type {

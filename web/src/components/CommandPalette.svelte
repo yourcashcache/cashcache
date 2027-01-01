@@ -19,7 +19,7 @@
     Sun,
     Target,
     TrendingUp
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import { api } from '../lib/api';
   import InstitutionIcon from './InstitutionIcon.svelte';
   import type { Account } from '../lib/types';

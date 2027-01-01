@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fly } from 'svelte/transition';
-  import { AlertCircle, CheckCircle2, Info, X } from 'lucide-svelte';
+  import { AlertCircle, CheckCircle2, Info, X } from '@lucide/svelte';
   import { ui } from '../lib/ui.svelte';
 </script>
 

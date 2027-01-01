@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Activity, CheckCircle2 } from 'lucide-svelte';
+  import { Activity, CheckCircle2 } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { formatMoney } from '../lib/format';
   import type { AccountReconciliationItem, AccountReconciliationResponse } from '../lib/types';

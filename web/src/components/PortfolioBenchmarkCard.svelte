@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { RefreshCw } from 'lucide-svelte';
+  import { RefreshCw } from '@lucide/svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from './EChart.svelte';
   import SegmentedControl from './SegmentedControl.svelte';

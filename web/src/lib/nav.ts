@@ -11,7 +11,7 @@ import {
   Sparkles,
   Target,
   TrendingUp
-} from 'lucide-svelte';
+} from '@lucide/svelte';
 
 export interface NavItem {
   id: string;

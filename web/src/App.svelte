@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { registerSW } from 'virtual:pwa-register';
-  import { ChevronRight, WifiOff } from 'lucide-svelte';
+  import { ChevronRight, WifiOff } from '@lucide/svelte';
   import AppLockScreen from './components/AppLockScreen.svelte';
   import BrandLogo from './components/BrandLogo.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -721,6 +721,11 @@
           el.tagName === 'TEXTAREA' ||
           el.tagName === 'SELECT' ||
           el.isContentEditable);
+      if (!typing && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        ui.toggleSidebarCollapsed();
+        return;
+      }
       if (!typing && !e.metaKey && !e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         const masked = ui.togglePrivacyMask();

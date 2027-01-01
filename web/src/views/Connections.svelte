@@ -11,7 +11,7 @@
     RefreshCw,
     Trash2,
     X
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Modal from '../components/Modal.svelte';
   import { api } from '../lib/api';

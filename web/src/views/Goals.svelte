@@ -6,7 +6,7 @@
     Plus,
     Target,
     Trash2
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import Modal from '../components/Modal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import MortgageEvaluator, { type HomeEquityPair } from '../components/MortgageEvaluator.svelte';

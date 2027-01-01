@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CreditCard, Pencil, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-svelte';
+  import { CreditCard, Pencil, Plus, RotateCcw, Sparkles, Trash2 } from '@lucide/svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';
   import { formatMoney } from '../lib/format';

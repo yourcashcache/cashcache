@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Plus, X } from 'lucide-svelte';
+  import { Check, Plus, X } from '@lucide/svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';
   import { formatMoney, safeHexColor } from '../lib/format';

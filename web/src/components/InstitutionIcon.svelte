@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Building2, CreditCard, Home, Landmark, TrendingUp, Wallet } from 'lucide-svelte';
+  import { Building2, CreditCard, Home, Landmark, TrendingUp, Wallet } from '@lucide/svelte';
   import { matchBrand } from '../lib/brands';
   import { safeHexColor } from '../lib/format';
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, onMount } from 'svelte';
-  import { ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-svelte';
+  import { ChevronRight, Pencil, Plus, Trash2, X } from '@lucide/svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import HoldingDetailModal from '../components/HoldingDetailModal.svelte';

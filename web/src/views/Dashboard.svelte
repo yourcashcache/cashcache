@@ -14,7 +14,7 @@
     RotateCcw,
     TrendingUp,
     X
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import MissingInfoBanner from '../components/MissingInfoBanner.svelte';
   import QuickCategorizeModal from '../components/QuickCategorizeModal.svelte';

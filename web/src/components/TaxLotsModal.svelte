@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Trash2, Upload } from 'lucide-svelte';
+  import { Trash2, Upload } from '@lucide/svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';
   import { formatMoney } from '../lib/format';

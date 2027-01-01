@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-svelte';
+  import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
   import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';

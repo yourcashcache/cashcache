@@ -9,7 +9,7 @@
     Pencil,
     Receipt,
     TrendingDown
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import { formatMoney } from '../lib/format';
   import { formatShares, saveExpenseRatioOverride } from '../lib/investments';
   import type {

@@ -64,12 +64,23 @@ function readStoredPrivacy(): boolean {
   }
 }
 
+function readStoredSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem('money.sidebarCollapsed') === '1';
+  } catch {
+    return false;
+  }
+}
+
 const initialThemeMode: ThemeMode = typeof window !== 'undefined' ? readStoredTheme() : 'dark';
 let themeMode = $state<ThemeMode>(initialThemeMode);
 let resolvedTheme = $state<'dark' | 'light'>(
   typeof window !== 'undefined' ? resolveTheme(initialThemeMode) : 'dark'
 );
 let privacyMask = $state<boolean>(typeof window !== 'undefined' ? readStoredPrivacy() : false);
+let sidebarCollapsed = $state<boolean>(
+  typeof window !== 'undefined' ? readStoredSidebarCollapsed() : false
+);
 let toasts = $state<ToastItem[]>([]);
 let confirmState = $state<ConfirmState | null>(null);
 let badges = $state<{ uncategorized: number; unhealthyConnections: number }>({
@@ -167,6 +178,20 @@ function togglePrivacyMask(): boolean {
   return privacyMask;
 }
 
+function setSidebarCollapsed(v: boolean) {
+  sidebarCollapsed = v;
+  try {
+    localStorage.setItem('money.sidebarCollapsed', v ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
+function toggleSidebarCollapsed(): boolean {
+  setSidebarCollapsed(!sidebarCollapsed);
+  return sidebarCollapsed;
+}
+
 function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
   if (confirmState) {
     confirmState.resolve(false);
@@ -207,6 +232,9 @@ export const ui = {
   get privacyMask() {
     return privacyMask;
   },
+  get sidebarCollapsed() {
+    return sidebarCollapsed;
+  },
   get toasts() {
     return toasts;
   },
@@ -236,6 +264,8 @@ export const ui = {
   initThemeListener,
   setPrivacyMask,
   togglePrivacyMask,
+  setSidebarCollapsed,
+  toggleSidebarCollapsed,
   dismissToast,
   clearToasts,
   confirmDialog,

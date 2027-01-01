@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Download, FileText, Lock, Trash2, Upload } from 'lucide-svelte';
+  import { Download, FileText, Lock, Trash2, Upload } from '@lucide/svelte';
   import { api } from '../lib/api';
   import type { DocumentMeta } from '../lib/types';
   import { ui } from '../lib/ui.svelte';

@@ -22,7 +22,7 @@
     Sun,
     Trash2,
     Users
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import CategoriesManagerCard from '../components/CategoriesManagerCard.svelte';
   import DocumentVaultPanel from '../components/DocumentVaultPanel.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';

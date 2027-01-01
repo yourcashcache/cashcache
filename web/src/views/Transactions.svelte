@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { Check, MoreHorizontal, Pencil, Plus, Repeat, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
+  import { Check, MoreHorizontal, Pencil, Plus, Repeat, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from '@lucide/svelte';
   import DocumentVaultPanel from '../components/DocumentVaultPanel.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import MerchantDetailModal from '../components/MerchantDetailModal.svelte';

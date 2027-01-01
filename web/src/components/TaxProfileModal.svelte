@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Landmark, X } from 'lucide-svelte';
+  import { Landmark, X } from '@lucide/svelte';
   import Modal from './Modal.svelte';
   import TaxProfileForm from './TaxProfileForm.svelte';
   import type { ResolvedTaxRates, StateTaxInfo, TaxProfile } from '../lib/types';

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Pencil, Plus, Sparkles, Tag as TagIcon } from 'lucide-svelte';
+  import { Pencil, Plus, Sparkles, Tag as TagIcon } from '@lucide/svelte';
   import CategoryPacksModal from './CategoryPacksModal.svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';

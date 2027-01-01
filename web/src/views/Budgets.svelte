@@ -3,7 +3,7 @@
   import CategoryPacksModal from '../components/CategoryPacksModal.svelte';
   import Modal from '../components/Modal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
-  import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from 'lucide-svelte';
+  import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from '@lucide/svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney, safeHexColor } from '../lib/format';
   import type { BudgetCategoryView, CategoryGroup, MonthlyBudgetSummary } from '../lib/types';

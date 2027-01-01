@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AlertTriangle, Pencil, X } from 'lucide-svelte';
+  import { AlertTriangle, Pencil, X } from '@lucide/svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from './EChart.svelte';
   import Modal from './Modal.svelte';

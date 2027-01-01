@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertCircle, X } from 'lucide-svelte';
+  import { AlertCircle, X } from '@lucide/svelte';
   import type { MissingInfoItem } from '../lib/types';
 
   let {

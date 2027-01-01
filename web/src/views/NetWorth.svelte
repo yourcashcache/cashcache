@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { History, Home, RefreshCw } from 'lucide-svelte';
+  import { History, Home, RefreshCw } from '@lucide/svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
   import EChart from '../components/EChart.svelte';

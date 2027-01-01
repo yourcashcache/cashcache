@@ -17,7 +17,7 @@
     Trash2,
     TrendingUp,
     Users
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import EChart from './EChart.svelte';
   import MoneyInput from './MoneyInput.svelte';
   import RetirementAdvancedCards from './RetirementAdvancedCards.svelte';

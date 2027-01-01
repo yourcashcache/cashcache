@@ -13,7 +13,7 @@
   "dependencies": {
     "@cashcache/core": "*",
     "echarts": "^6.1.0",
-    "lucide-svelte": "^1.0.1"
+    "@lucide/svelte": "^1.98.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.4.0",

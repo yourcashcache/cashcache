@@ -16,7 +16,7 @@
     TrendingDown,
     TrendingUp,
     X
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import type { EChartsCoreOption } from 'echarts/core';
   import EChart from '../components/EChart.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';

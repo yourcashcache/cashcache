@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fade, fly } from 'svelte/transition';
-  import { X } from 'lucide-svelte';
+  import { X } from '@lucide/svelte';
   import MoneyInput from './MoneyInput.svelte';
   import { api } from '../lib/api';
   import { dollarsToCents, todayISO } from '../lib/format';

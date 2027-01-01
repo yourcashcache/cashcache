@@ -8,7 +8,7 @@
     Moon,
     Sun,
     X
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import BrandLogo from './BrandLogo.svelte';
   import { navGroups } from '../lib/nav';
   import type { User } from '../lib/types';

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Fingerprint, KeyRound, LogOut } from 'lucide-svelte';
+  import { Fingerprint, KeyRound, LogOut } from '@lucide/svelte';
   import BrandLogo from './BrandLogo.svelte';
   import { api } from '../lib/api';
   import type { User } from '../lib/types';

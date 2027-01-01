@@ -12,7 +12,7 @@
     Search,
     Settings as SettingsIcon,
     Sun
-  } from 'lucide-svelte';
+  } from '@lucide/svelte';
   import BrandLogo from './BrandLogo.svelte';
   import { TAB_SHORT_LABELS } from '../lib/nav';
   import type { User } from '../lib/types';

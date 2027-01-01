@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Briefcase, Building2, Car, Coins, CreditCard, Gem, Home, Landmark, Sparkles, TrendingUp, Wallet } from '@lucide/svelte';
+  import { Briefcase, Building2, Car, Coins, CreditCard, Home, Landmark, Sparkles, TrendingUp, Wallet } from '@lucide/svelte';
+  import BullionIcon from './BullionIcon.svelte';
   import { matchBrand } from '../lib/brands';
   import { safeHexColor } from '../lib/format';
 
@@ -93,7 +94,7 @@
     class="inline-flex shrink-0 items-center justify-center border border-amber-500/25 bg-amber-500/15 text-amber-300 {cls.box}"
     title={accountName || 'Precious Metals'}
   >
-    <Gem class={cls.icon} />
+    <BullionIcon class={cls.icon} />
   </span>
 {:else if assetIconKind === 'vehicle'}
   <span

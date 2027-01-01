@@ -17,7 +17,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Coins,
-  Gem,
   Home,
   Pencil,
   Plus,
@@ -40,6 +39,7 @@ import {
   parseOptionalNonNegativeCents,
 } from '@cashcache/core';
 import type { Account, HoldingView } from '@cashcache/core';
+import { BullionIcon } from '@/components/BullionIcon';
 import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
@@ -625,7 +625,7 @@ export default function AssetsScreen() {
             onPress={openAddMetal}
             style={[styles.actionBtn, { backgroundColor: METAL_ACCENT }]}
           >
-            <Gem size={14} color="#0B1120" />
+            <BullionIcon size={14} color="#0B1120" />
             <Text style={[styles.actionBtnText, { color: '#0B1120' }]}>Add Metal</Text>
           </Pressable>
           <Pressable
@@ -824,7 +824,7 @@ export default function AssetsScreen() {
               <View style={[styles.cardHeader, { borderBottomColor: colors.borderSubtle }]}>
                 <View style={styles.cardHeaderLeft}>
                   <View style={[styles.iconBadge, { backgroundColor: METAL_BG, borderColor: METAL_BORDER }]}>
-                    <Gem size={16} color={METAL_ACCENT} />
+                    <BullionIcon size={16} color={METAL_ACCENT} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, { color: colors.text }]}>Precious Metals</Text>

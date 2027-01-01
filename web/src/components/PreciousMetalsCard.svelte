@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Gem, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
+  import { Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
+  import BullionIcon from './BullionIcon.svelte';
   import { api } from '../lib/api';
   import { dollarsToCents, formatMoney, parseOptionalNonNegativeCents } from '../lib/format';
   import {
@@ -251,7 +252,7 @@
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <div class="flex min-w-0 items-center gap-2.5">
       <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15">
-        <Gem class="h-4.5 w-4.5 text-amber-400" />
+        <BullionIcon class="h-4.5 w-4.5 text-amber-400" />
       </div>
       <div class="min-w-0">
         <h3 class="text-sm font-semibold text-white">Precious Metals</h3>

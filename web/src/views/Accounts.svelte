@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { ChevronDown, Coins, Gem, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
+  import { ChevronDown, Coins, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
+  import BullionIcon from '../components/BullionIcon.svelte';
   import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
   import CryptoAssetsCard from '../components/CryptoAssetsCard.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
@@ -651,7 +652,7 @@
           onclick={() => (openMetalModalSeq += 1)}
           class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 sm:px-3.5 sm:text-sm"
         >
-          <Gem class="h-4 w-4" />
+          <BullionIcon class="h-4 w-4" />
           Add Metal
         </button>
         <button

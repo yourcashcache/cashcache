@@ -8,17 +8,27 @@ A self-hosted personal finance platform shipped as a single static Go binary wit
 
 > **Disclaimer:** Tax, mortgage, investment, and retirement calculators provide estimates for personal planning only and are not licensed financial, legal, or tax advice.
 
+## Screenshots
+
+*Captured from CashCache's built-in synthetic Demo Household.*
+
+![CashCache Dashboard](docs/screenshots/dashboard.png)
+
+| Recurring & Cash-Flow Runway | Investments & Portfolio | Mobile PWA |
+| --- | --- | --- |
+| ![CashCache Recurring](docs/screenshots/recurring.png) | ![CashCache Investments](docs/screenshots/investments.png) | ![CashCache Mobile Dashboard](docs/screenshots/mobile-dashboard.png) |
+
 ## Features
 
 - **Account Aggregation & Sync:** Connect **Plaid** (transactions + investments, OAuth redirect, optional webhooks, pause/resume sync, `/item/remove`), **SimpleFIN Bridge**, **OFX/QFX & CSV imports**, and manual accounts. Non-destructive sync promotes pending rows to posted, preserves user edits, checks balance drift & reconciliation, pairs transfers automatically (including ±5d suggestions), and caches institution icons offline.
 - **Customizable Dashboard & Onboarding:** Per-user rearrangeable, hideable, width-customizable Dashboard synced between Web and Mobile, Monthly CFO Briefing summary, actionable missing-info checklist, and first-run onboarding with a removable Demo Household.
-- **Budgets, Ledger & Rules:** Category groups with monthly targets, quarterly/annual cadences, sinking funds, and deterministic rollovers; review queue with merchant normalization, aliases, and insights; dedicated **Cash Back & Rewards** income categorization; split transactions, tags, multi-condition auto-categorization rules (full create/edit, dry-run preview, retroactive apply); select-then-apply category picker; and an infinite-scroll transaction ledger.
-- **Recurring & Cash-Flow Projections:** Flexible recurring schedules (`daily`, `weekly`, `biweekly`, `semimonthly`, `monthly`, `quarterly`, `yearly`) with auto-post or projected-only modes, plus 90-day projected balance curves and low-water mark warnings.
+- **Budgets, Ledger & Rules:** Category groups with monthly targets, quarterly/annual cadences, sinking funds, and deterministic rollovers; review queue with merchant normalization, aliases, and insights; dedicated **Cash Back & Rewards** income categorization; split transactions, tags, multi-condition auto-categorization rules (full create/edit, dry-run preview, retroactive apply); select-then-apply category picker; a thumb-friendly mobile bottom action sheet & desktop `⋯` action menu for quick editing, tagging, splitting, merchant insights, and recurring linking; and an infinite-scroll transaction ledger.
+- **Recurring & Cash-Flow Projections:** Flexible recurring schedules (`daily`, `weekly`, `biweekly`, `semimonthly`, `monthly`, `quarterly`, `yearly`) with auto-post or projected-only modes, `30D–1Y` projected Liquid Cash & Net Worth curves, compact Account Runway table with per-account sparklines, creating/linking recurring rules directly from transactions, mortgage & transfer recurring detection, and prompted 1-click amount updates when bills change.
 - **Net Worth, Real Estate & Mortgages:** Daily balance snapshots, partial ownership percentages, optional **RentCast** property valuation refreshes, linked mortgage equity tracking, and a mortgage rate/refinance evaluator.
-- **Investments, Tax Lots & Analytics:** Holdings snapshots, FIFO / SpecID tax lots with 30-day wash-sale warnings, brokerage CSV imports (Fidelity, Vanguard, Schwab, IBKR), portfolio XIRR, automated daily stock/ETF market quotes with ticker lookup, portfolio vs. benchmark comparison (S&P 500, VTI, QQQ, VT, BND), manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
+- **Investments, Tax Lots & Analytics:** Holdings snapshots, FIFO / SpecID tax lots with 30-day wash-sale warnings, brokerage CSV imports (Fidelity, Vanguard, Schwab, IBKR), portfolio XIRR, automated daily stock/ETF market quotes with ticker lookup, portfolio vs. benchmark comparison (S&P 500, VTI, QQQ, VT, BND), manual cost-basis overrides, asset allocation & target drift, tax-aware rebalancing, federal + US state tax profile, quantified tax insights (cash sweep, tax-loss harvesting, asset location), built-in plus opt-in automatic Yahoo Finance fund expense-ratio lookup, fee drag analysis, forward dividend calendar, per-holding drill-down, and time-filtered activity.
 - **Long-Term Retirement Planner & ACA Estimator:** Monte Carlo simulator with optional logarithmic scale, side-by-side scenario comparison, 1928–2025 historical sequence-of-returns backtest, Roth conversion & ACA/IRMAA cliff optimizer, partner & children expense modeling, Social Security estimator, glide path, and a 2026 ACA Pre-Medicare Healthcare Estimator with optional **CMS HealthCare.gov Marketplace API** lookups (owner-configured in Settings or via env var).
 - **Opt-In Credit Card Rewards Optimizer:** Disabled by default per user; ships with a curated catalog of 31 popular US credit cards plus optional owner-triggered or scheduled **OpenCard DB** (`cards-all.json`) auto-sync, custom card rules/caps/merchant exclusions, missed-rewards audits, annual-fee ROI, Best Card cheat sheet, and per-transaction estimated rewards in the ledger.
-- **Reports, Vault & Privacy:** Cash flow, Sankey diagram, top merchants, category trends, budget forecasts, financial health, net worth trends, unified date-range picker (including YTD & Custom), DEK-encrypted Household Document Vault, Web Push alerts with quiet hours and per-device lock-screen privacy mode, WebAuthn Passkeys (Face ID / Touch ID) sign-in, per-device App Lock with background privacy shield, one-click balance privacy mask, and light/dark themes.
+- **Reports, Vault & Privacy:** Cash flow, Sankey diagram, top merchants, category trends, budget forecasts, financial health, net worth trends, unified date-range picker (including YTD & Custom), DEK-encrypted Household Document Vault, Web Push alerts with quiet hours and per-device lock-screen privacy mode, WebAuthn Passkeys (Face ID / Touch ID) sign-in, per-device App Lock with background privacy shield, one-click balance privacy mask, owner-only **External Internet Services & Privacy** controls in Settings (individually toggle or 1-click disable all keyless outbound lookups — market quotes, opt-in fund expense ratios, Freddie Mac mortgage rates, and institution icons — for strict offline/air-gapped deployments), and light/dark themes.
 - **Native Mobile Companion (`mobile/`):** Cross-platform Expo / React Native iOS & Android app sharing TypeScript types and API client logic via `@cashcache/core` and the OpenAPI 3.1 contract (`api/openapi.yaml`).
 
 ## Quick Start (Docker / Podman Compose)
@@ -160,7 +170,7 @@ The repository uses npm workspaces to keep web and mobile clients aligned with t
 
 - Architecture overview: [`docs/DESIGN.md`](docs/DESIGN.md)
 - Security architecture, production hardening, and vulnerability reporting: [`SECURITY.md`](SECURITY.md)
-- Upcoming priorities (multi-currency, non-US bank sync, multi-user households): [`ROADMAP.md`](ROADMAP.md)
+- Upcoming priorities (multi-currency, non-US bank sync, multi-user households, crypto & alternative assets): [`ROADMAP.md`](ROADMAP.md)
 
 ## License
 

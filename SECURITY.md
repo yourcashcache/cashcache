@@ -32,11 +32,13 @@ CashCache is designed for self-hosting with a minimal attack surface:
 - **Authentication & Sessions:** Passwords are hashed with **Argon2id**. Session tokens are stored SHA-256 hashed in the database and delivered via `HttpOnly`, `SameSite=Lax`, and `Secure` (in production) cookies. Optional TOTP MFA and **WebAuthn Passkeys** (ES256, User Verification required, `signCount` rollback/clone detection, single-use challenges) are supported. `AUTH_TRUSTED_HEADER` is refused at startup unless `TRUSTED_PROXY_CIDRS` is explicitly set.
 - **HTTP Hardening, CSRF & Rate Limiting:** API and app responses set strict security headers (`Content-Security-Policy` with no `'unsafe-inline'` in `script-src`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Strict-Transport-Security` when `COOKIE_SECURE=true`). Mutating `/api/v1/*` requests require `X-Requested-With: fetch` and pass `Sec-Fetch-Site` checks. Bounded fixed-window rate limiters protect authentication, setup, TOTP, and passkey endpoints. The PWA service worker uses `NetworkOnly` for `/api/*` so financial responses are never persisted to browser Cache Storage.
 - **SSRF Protection:** [`internal/netguard`](internal/netguard/netguard.go) validates outbound dial targets and blocks private/RFC 1918, loopback, link-local, CGNAT, and IPv6 ULA addresses for SimpleFIN claims, Web Push endpoints, and institution icon fetches.
+- **Outbound Network & Privacy Controls:** Owner-only **External Internet Services & Privacy** toggles in Settings let you individually enable or disable each keyless outbound lookup (Yahoo Finance market quotes, opt-in Yahoo Finance fund expense ratios, Freddie Mac mortgage rates, and institution icons) — or disable all of them in one click for air-gapped deployments.
 - **Minimal Container Runtime:** Production images run on `gcr.io/distroless/static-debian12:nonroot` (UID/GID `65532`) with no shell or package manager.
 
 ## Production Hardening Checklist
 
-- Prefer file-based secrets (`APP_ENCRYPTION_KEY_FILE`, `PLAID_SECRET_FILE`, `PLAID_WEBHOOK_SECRET_FILE`, `RENTCAST_API_KEY_FILE`) with `chmod 600` over plaintext environment variables where supported.
+- Prefer file-based secrets (`APP_ENCRYPTION_KEY_FILE`, `PLAID_SECRET_FILE`, `PLAID_WEBHOOK_SECRET_FILE`, `RENTCAST_API_KEY_FILE`, `CMS_MARKETPLACE_API_KEY_FILE`) with `chmod 600` over plaintext environment variables where supported.
+- Review **Settings → External Internet Services & Privacy** and disable any outbound data sources not needed in your environment.
 - Run behind HTTPS with `APP_ENV=production` and `COOKIE_SECURE=true`.
 - Explicitly set `WEBAUTHN_RP_ID` and `WEBAUTHN_ALLOWED_ORIGINS` (e.g., `cashcache.example.com` and `https://cashcache.example.com`).
 - Explicitly set `TRUSTED_PROXY_CIDRS` to your reverse proxy IP or subnet (required whenever `AUTH_TRUSTED_HEADER` is enabled).

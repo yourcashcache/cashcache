@@ -208,11 +208,11 @@ func (s *Store) UpdateTransaction(ctx context.Context, txn *domain.Transaction) 
 	res, err := s.execWrite(ctx, `
 		UPDATE transactions SET
 			date = ?, amount_cents = ?, display_name = ?, merchant_name = ?,
-			category_id = ?, type = ?, notes = ?, is_excluded_from_budget = ?,
+			category_id = ?, recurring_rule_id = ?, type = ?, notes = ?, is_excluded_from_budget = ?,
 			status = ?, user_modified_at = ?, updated_at = ?
 		WHERE id = ?`,
 		txn.Date, txn.AmountCents, txn.DisplayName, txn.MerchantName,
-		txn.CategoryID, txn.Type, txn.Notes, s.boolArg(txn.IsExcludedFromBudget),
+		txn.CategoryID, txn.RecurringRuleID, txn.Type, txn.Notes, s.boolArg(txn.IsExcludedFromBudget),
 		txn.Status, txn.UserModifiedAt, txn.UpdatedAt, txn.ID,
 	)
 	if err != nil {
@@ -336,6 +336,34 @@ func (s *Store) MarkTransactionsReviewed(ctx context.Context, ids []string, revi
 	)
 	if err != nil {
 		return 0, fmt.Errorf("mark transactions reviewed: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// SetTransactionsRecurringRule links or unlinks the given transaction IDs to a recurring rule.
+func (s *Store) SetTransactionsRecurringRule(ctx context.Context, ruleID *string, txnIDs []string) (int, error) {
+	if len(txnIDs) == 0 {
+		return 0, nil
+	}
+	now := domain.NowUTC()
+	var val any
+	if ruleID != nil && *ruleID != "" {
+		val = *ruleID
+	}
+	placeholders := make([]string, len(txnIDs))
+	args := make([]any, 0, len(txnIDs)+2)
+	args = append(args, val, now)
+	for i, id := range txnIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	res, err := s.execWrite(ctx,
+		`UPDATE transactions SET recurring_rule_id = ?, updated_at = ? WHERE id IN (`+strings.Join(placeholders, ",")+`)`,
+		args...,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("set transactions recurring rule: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	return int(n), nil

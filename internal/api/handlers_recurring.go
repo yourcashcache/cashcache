@@ -42,6 +42,8 @@ func (s *Server) handleCreateRecurring(w http.ResponseWriter, r *http.Request) {
 		MatchAmountToleranceCents int64   `json:"match_amount_tolerance_cents"`
 		IsActive                  *bool   `json:"is_active"`
 		Notes                     *string `json:"notes"`
+		SourceTransactionID       *string `json:"source_transaction_id"`
+		LinkSimilarTransactions   *bool   `json:"link_similar_transactions"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -119,6 +121,103 @@ func (s *Server) handleCreateRecurring(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create recurring rule")
 		return
 	}
+
+	ctx := r.Context()
+	if req.SourceTransactionID != nil && strings.TrimSpace(*req.SourceTransactionID) != "" {
+		srcID := strings.TrimSpace(*req.SourceTransactionID)
+		if srcTxn, err := s.store.GetTransaction(ctx, srcID); err == nil && srcTxn != nil {
+			linkedIDs := []string{srcTxn.ID}
+			occ := &domain.RecurringOccurrence{
+				RuleID:              rule.ID,
+				DueDate:             srcTxn.Date,
+				ExpectedAmountCents: srcTxn.AmountCents,
+				Status:              "matched",
+				TransactionID:       &srcTxn.ID,
+			}
+			_ = s.store.UpsertRecurringOccurrence(ctx, occ)
+
+			linkSimilar := true
+			if req.LinkSimilarTransactions != nil {
+				linkSimilar = *req.LinkSimilarTransactions
+			}
+			if linkSimilar {
+				pat := ""
+				if rule.MatchMerchantPattern != nil && strings.TrimSpace(*rule.MatchMerchantPattern) != "" {
+					pat = recurring.NormalizeMatchKey(*rule.MatchMerchantPattern)
+				}
+				if pat == "" {
+					srcName := srcTxn.DisplayName
+					if srcTxn.MerchantName != nil && strings.TrimSpace(*srcTxn.MerchantName) != "" {
+						srcName = *srcTxn.MerchantName
+					}
+					pat = recurring.NormalizeMatchKey(srcName)
+				}
+				if pat == "" {
+					pat = recurring.NormalizeMatchKey(rule.Name)
+				}
+				tol := rule.MatchAmountToleranceCents
+				if tol < 0 {
+					tol = -tol
+				}
+				absAmt := rule.AmountCents
+				if absAmt < 0 {
+					absAmt = -absAmt
+				}
+				pctTol := absAmt * 25 / 100
+				if pctTol > tol {
+					tol = pctTol
+				}
+				if tol < 1500 {
+					tol = 1500
+				}
+
+				today := domain.TodayISO()
+				todayTime, tErr := time.Parse("2006-01-02", today)
+				if tErr != nil {
+					todayTime = time.Now().UTC()
+				}
+				cutoff := todayTime.AddDate(0, 0, -400).Format("2006-01-02")
+
+				for page := 0; page < 2; page++ {
+					batch, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{
+						AccountID: rule.AccountID,
+						StartDate: cutoff,
+						Status:    "posted",
+						Limit:     500,
+						Offset:    page * 500,
+					})
+					if err != nil || len(batch) == 0 {
+						break
+					}
+					for _, t := range batch {
+						if t.ID == srcTxn.ID || (t.RecurringRuleID != nil && *t.RecurringRuleID != "") {
+							continue
+						}
+						diff := t.AmountCents - rule.AmountCents
+						if diff < 0 {
+							diff = -diff
+						}
+						if diff > tol {
+							continue
+						}
+						tName := t.DisplayName
+						if t.MerchantName != nil && strings.TrimSpace(*t.MerchantName) != "" {
+							tName = *t.MerchantName
+						}
+						tKey := recurring.NormalizeMatchKey(tName)
+						if pat != "" && tKey != "" && (tKey == pat || strings.Contains(tKey, pat) || strings.Contains(pat, tKey)) {
+							linkedIDs = append(linkedIDs, t.ID)
+						}
+					}
+					if len(batch) < 500 {
+						break
+					}
+				}
+			}
+			_, _ = s.store.SetTransactionsRecurringRule(ctx, &rule.ID, linkedIDs)
+		}
+	}
+
 	writeJSON(w, http.StatusCreated, rule)
 }
 
@@ -147,9 +246,11 @@ func (s *Server) handleUpdateRecurring(w http.ResponseWriter, r *http.Request) {
 		SecondDayOfMonth  *int    `json:"second_day_of_month"`
 		EndDate           *string `json:"end_date"`
 		NextDueDate       *string `json:"next_due_date"`
-		AutoPost          *bool   `json:"auto_post"`
-		IsActive          *bool   `json:"is_active"`
-		Notes             *string `json:"notes"`
+		AutoPost                  *bool   `json:"auto_post"`
+		MatchMerchantPattern      *string `json:"match_merchant_pattern"`
+		MatchAmountToleranceCents *int64  `json:"match_amount_tolerance_cents"`
+		IsActive                  *bool   `json:"is_active"`
+		Notes                     *string `json:"notes"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -217,6 +318,17 @@ func (s *Server) handleUpdateRecurring(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutoPost != nil {
 		existing.AutoPost = *req.AutoPost
+	}
+	if req.MatchMerchantPattern != nil {
+		if strings.TrimSpace(*req.MatchMerchantPattern) == "" {
+			existing.MatchMerchantPattern = nil
+		} else {
+			p := strings.TrimSpace(*req.MatchMerchantPattern)
+			existing.MatchMerchantPattern = &p
+		}
+	}
+	if req.MatchAmountToleranceCents != nil && *req.MatchAmountToleranceCents >= 0 {
+		existing.MatchAmountToleranceCents = *req.MatchAmountToleranceCents
 	}
 	if req.IsActive != nil {
 		existing.IsActive = *req.IsActive
@@ -413,7 +525,8 @@ func (s *Server) handleRecurringSuggestions(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "failed to load recurring rules")
 		return
 	}
-	suggestions := recurring.DetectPatterns(txns, existing, today)
+	accounts, _ := s.store.ListAccounts(ctx)
+	suggestions := recurring.DetectPatternsWithAccounts(txns, existing, accounts, today)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"suggestions":   suggestions,
 		"scanned_count": len(txns),

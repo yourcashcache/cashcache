@@ -125,6 +125,8 @@ export interface RecurringRule {
   end_date?: string;
   next_due_date: string;
   auto_post: boolean;
+  match_merchant_pattern?: string | null;
+  match_amount_tolerance_cents?: number;
   is_active: boolean;
   notes?: string;
 }
@@ -550,10 +552,14 @@ export interface RuleApplyResult {
 export interface RecurringSuggestion {
   account_id: string;
   account_name: string;
+  account_type?: string;
   suggested_name: string;
+  match_pattern?: string;
+  category_id?: string | null;
+  category_name?: string | null;
   average_amount_cents: number;
-  type: 'expense' | 'income';
-  frequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
+  type: RecurringRule['type'];
+  frequency: RecurringRule['frequency'];
   last_date: string;
   next_expected_date: string;
   occurrences: number;

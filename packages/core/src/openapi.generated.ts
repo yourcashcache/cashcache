@@ -3239,6 +3239,9 @@ export interface paths {
                         /** Format: date */
                         next_due_date?: string;
                         auto_post?: boolean;
+                        match_merchant_pattern?: string | null;
+                        /** Format: int64 */
+                        match_amount_tolerance_cents?: number;
                         is_active?: boolean;
                         notes?: string | null;
                     };
@@ -7082,6 +7085,8 @@ export interface components {
             merchant_name?: string | null;
             category_id?: string | null;
             clear_category?: boolean;
+            recurring_rule_id?: string | null;
+            clear_recurring_rule?: boolean;
             apply_to_similar?: boolean;
             create_rule?: boolean;
             type?: components["schemas"]["TransactionType"];
@@ -7295,6 +7300,9 @@ export interface components {
             /** @default true */
             is_active: boolean;
             notes?: string | null;
+            source_transaction_id?: string | null;
+            /** @default true */
+            link_similar_transactions: boolean;
         };
         RecurringOccurrence: {
             id: string;
@@ -7313,7 +7321,11 @@ export interface components {
         RecurringSuggestion: {
             account_id: string;
             account_name: string;
+            account_type?: string;
             suggested_name: string;
+            match_pattern?: string;
+            category_id?: string | null;
+            category_name?: string | null;
             /** Format: int64 */
             average_amount_cents: number;
             type: string;

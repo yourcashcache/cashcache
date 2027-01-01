@@ -206,14 +206,18 @@ type RuleApplyResult struct {
 }
 
 type RecurringSuggestion struct {
-	AccountID          string `json:"account_id"`
-	AccountName        string `json:"account_name"`
-	SuggestedName      string `json:"suggested_name"`
-	AverageAmountCents int64  `json:"average_amount_cents"`
-	Type               string `json:"type"`
-	Frequency          string `json:"frequency"`
-	LastDate           string `json:"last_date"`
-	NextExpectedDate   string `json:"next_expected_date"`
-	Occurrences        int    `json:"occurrences"`
-	Confidence         string `json:"confidence"` // high | medium
+	AccountID          string  `json:"account_id"`
+	AccountName        string  `json:"account_name"`
+	AccountType        string  `json:"account_type,omitempty"`
+	SuggestedName      string  `json:"suggested_name"`
+	MatchPattern       string  `json:"match_pattern,omitempty"`
+	CategoryID         *string `json:"category_id,omitempty"`
+	CategoryName       *string `json:"category_name,omitempty"`
+	AverageAmountCents int64   `json:"average_amount_cents"`
+	Type               string  `json:"type"`
+	Frequency          string  `json:"frequency"`
+	LastDate           string  `json:"last_date"`
+	NextExpectedDate   string  `json:"next_expected_date"`
+	Occurrences        int     `json:"occurrences"`
+	Confidence         string  `json:"confidence"` // high | medium
 }

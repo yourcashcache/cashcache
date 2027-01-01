@@ -13,14 +13,43 @@ import (
 var nonAlphaRegex = regexp.MustCompile(`[^a-z\s]+`)
 var multiSpaceRegex = regexp.MustCompile(`\s+`)
 
-// DetectPatterns inspects posted non-transfer transactions from the last 400 days
-// to suggest recurring bills, subscriptions, or paychecks not yet tracked by a rule.
+var genericPaymentLabels = map[string]bool{
+	"payment":            true,
+	"autopay":            true,
+	"auto pay":           true,
+	"ach payment":        true,
+	"online payment":     true,
+	"monthly payment":    true,
+	"loan payment":       true,
+	"bill payment":       true,
+	"electronic payment": true,
+	"web payment":        true,
+	"payment thank you":  true,
+	"transfer":           true,
+	"auto transfer":      true,
+	"recurring transfer": true,
+	"direct deposit":     true,
+}
+
+// DetectPatterns inspects posted transactions from the last 400 days to suggest recurring
+// bills, subscriptions, loan/mortgage payments, transfers, or paychecks not yet tracked.
 func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringRule, today string) []domain.RecurringSuggestion {
+	return DetectPatternsWithAccounts(txns, existingRules, nil, today)
+}
+
+// DetectPatternsWithAccounts behaves like DetectPatterns while also using account types
+// to classify unpaired transfers on loan/liability accounts as recurring expenses.
+func DetectPatternsWithAccounts(txns []domain.Transaction, existingRules []domain.RecurringRule, accounts []domain.Account, today string) []domain.RecurringSuggestion {
 	todayTime, err := time.Parse(dateLayout, today)
 	if err != nil {
 		todayTime = time.Now().UTC()
 	}
 	cutoff := todayTime.AddDate(0, 0, -400).Format(dateLayout)
+
+	accountTypes := make(map[string]string, len(accounts))
+	for _, a := range accounts {
+		accountTypes[a.ID] = a.Type
+	}
 
 	type groupItem struct {
 		accountID   string
@@ -32,17 +61,22 @@ func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringR
 	groups := make(map[string]*groupItem)
 
 	for _, t := range txns {
-		if t.Status != "posted" || t.Type == "transfer" || t.AmountCents == 0 || t.Date < cutoff {
+		if t.Status != "posted" || t.AmountCents == 0 || t.Date < cutoff {
 			continue
 		}
 		if t.RecurringRuleID != nil && *t.RecurringRuleID != "" {
+			continue
+		}
+		// For paired transfers, keep only the outflow leg so transfers aren't suggested twice.
+		// Unpaired transfers (e.g., Plaid/SimpleFIN mortgage or loan payments) are kept.
+		if t.Type == "transfer" && t.TransferPairID != nil && *t.TransferPairID != "" && t.AmountCents > 0 {
 			continue
 		}
 		rawName := t.DisplayName
 		if t.MerchantName != nil && strings.TrimSpace(*t.MerchantName) != "" {
 			rawName = *t.MerchantName
 		}
-		norm := normalizeMerchant(rawName)
+		norm := NormalizeMatchKey(rawName)
 		if len(norm) < 3 {
 			continue
 		}
@@ -60,13 +94,21 @@ func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringR
 		g.txns = append(g.txns, t)
 	}
 
-	// Build normalized lookup of existing active rules to avoid duplicate suggestions.
+	// Build normalized lookup of existing active rules (both name and match pattern)
+	// so enriched rule names (e.g. "Mortgage 3455 Payment") still suppress duplicates.
 	existingByAcc := make(map[string][]string)
 	for _, r := range existingRules {
 		if !r.IsActive {
 			continue
 		}
-		existingByAcc[r.AccountID] = append(existingByAcc[r.AccountID], normalizeMerchant(r.Name))
+		if n := NormalizeMatchKey(r.Name); n != "" {
+			existingByAcc[r.AccountID] = append(existingByAcc[r.AccountID], n)
+		}
+		if r.MatchMerchantPattern != nil {
+			if p := NormalizeMatchKey(*r.MatchMerchantPattern); p != "" {
+				existingByAcc[r.AccountID] = append(existingByAcc[r.AccountID], p)
+			}
+		}
 	}
 
 	suggestions := make([]domain.RecurringSuggestion, 0)
@@ -91,6 +133,7 @@ func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringR
 		intervals := make([]int, 0, len(g.txns)-1)
 		var sumAmt int64
 		minAmt, maxAmt := g.txns[0].AmountCents, g.txns[0].AmountCents
+		hasPairedTransfer := false
 		for i, t := range g.txns {
 			sumAmt += t.AmountCents
 			if t.AmountCents < minAmt {
@@ -98,6 +141,9 @@ func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringR
 			}
 			if t.AmountCents > maxAmt {
 				maxAmt = t.AmountCents
+			}
+			if t.TransferPairID != nil && *t.TransferPairID != "" {
+				hasPairedTransfer = true
 			}
 			if i > 0 {
 				d1, e1 := time.Parse(dateLayout, g.txns[i-1].Date)
@@ -154,11 +200,75 @@ func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringR
 			continue
 		}
 
-		txnType := "expense"
-		if avgAmt > 0 {
-			txnType = "income"
+		// Prefer recent settled amount for step changes (e.g., mortgage escrow adjustments or price hikes).
+		latest := g.txns[len(g.txns)-1]
+		expectedAmt := avgAmt
+		if len(g.txns) >= 2 && g.txns[len(g.txns)-1].AmountCents == g.txns[len(g.txns)-2].AmountCents {
+			expectedAmt = latest.AmountCents
+		} else {
+			tailStart := len(g.txns) - 3
+			if tailStart < 0 {
+				tailStart = 0
+			}
+			var tailSum int64
+			tailCount := 0
+			for i := tailStart; i < len(g.txns); i++ {
+				tailSum += g.txns[i].AmountCents
+				tailCount++
+			}
+			if tailCount > 0 {
+				expectedAmt = tailSum / int64(tailCount)
+			}
 		}
-		lastDate := g.txns[len(g.txns)-1].Date
+
+		// Most recent category assigned in the group.
+		var catID, catName *string
+		for i := len(g.txns) - 1; i >= 0; i-- {
+			if g.txns[i].CategoryID != nil && *g.txns[i].CategoryID != "" {
+				cID := *g.txns[i].CategoryID
+				catID = &cID
+				if g.txns[i].CategoryName != nil && *g.txns[i].CategoryName != "" {
+					cName := *g.txns[i].CategoryName
+					catName = &cName
+				}
+				break
+			}
+		}
+
+		accType := accountTypes[g.accountID]
+		txnType := "expense"
+		if hasPairedTransfer {
+			txnType = "transfer"
+		} else if latest.Type == "expense" || latest.Type == "income" {
+			if expectedAmt > 0 {
+				txnType = "income"
+			} else {
+				txnType = "expense"
+			}
+		} else {
+			// Unpaired transfer (e.g. mortgage/loan payment or categorized bill payment).
+			if (accType == "loan" || accType == "liability") && expectedAmt < 0 {
+				txnType = "expense"
+			} else if catID != nil && expectedAmt < 0 {
+				txnType = "expense"
+			} else {
+				txnType = "transfer"
+			}
+		}
+
+		rawPattern := strings.TrimSpace(latest.DisplayName)
+		if latest.MerchantName != nil && strings.TrimSpace(*latest.MerchantName) != "" {
+			rawPattern = strings.TrimSpace(*latest.MerchantName)
+		}
+		if rawPattern == "" {
+			rawPattern = g.displayName
+		}
+		suggestedName := rawPattern
+		if genericPaymentLabels[g.normKey] && strings.TrimSpace(g.accountName) != "" {
+			suggestedName = strings.TrimSpace(g.accountName) + " " + rawPattern
+		}
+
+		lastDate := latest.Date
 		dummyRule := domain.RecurringRule{Frequency: freq, IntervalCount: 1}
 		nextExp, err := NextDate(dummyRule, lastDate)
 		if err != nil || nextExp == "" {
@@ -193,8 +303,12 @@ func DetectPatterns(txns []domain.Transaction, existingRules []domain.RecurringR
 		suggestions = append(suggestions, domain.RecurringSuggestion{
 			AccountID:          g.accountID,
 			AccountName:        g.accountName,
-			SuggestedName:      g.displayName,
-			AverageAmountCents: avgAmt,
+			AccountType:        accType,
+			SuggestedName:      suggestedName,
+			MatchPattern:       rawPattern,
+			CategoryID:         catID,
+			CategoryName:       catName,
+			AverageAmountCents: expectedAmt,
 			Type:               txnType,
 			Frequency:          freq,
 			LastDate:           lastDate,
@@ -219,7 +333,7 @@ func classifyInterval(days int) string {
 		return "weekly"
 	case days >= 12 && days <= 16:
 		return "biweekly"
-	case days >= 26 && days <= 34:
+	case days >= 25 && days <= 35:
 		return "monthly"
 	case days >= 82 && days <= 98:
 		return "quarterly"
@@ -230,7 +344,9 @@ func classifyInterval(days int) string {
 	}
 }
 
-func normalizeMerchant(s string) string {
+// NormalizeMatchKey lowercases and strips punctuation/numbers so recurring rules
+// and transaction descriptions can be matched consistently.
+func NormalizeMatchKey(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	s = nonAlphaRegex.ReplaceAllString(s, " ")
 	s = multiSpaceRegex.ReplaceAllString(s, " ")

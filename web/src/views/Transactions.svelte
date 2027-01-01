@@ -1,15 +1,16 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { Check, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
+  import { Check, Pencil, Plus, Repeat, Search, SlidersHorizontal, Sparkles, Split, Tag as TagIcon, Trash2, Upload, X } from 'lucide-svelte';
   import DocumentVaultPanel from '../components/DocumentVaultPanel.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import MerchantDetailModal from '../components/MerchantDetailModal.svelte';
   import Modal from '../components/Modal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import QuickCategorizeModal from '../components/QuickCategorizeModal.svelte';
+  import RecurringRuleModal from '../components/RecurringRuleModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatDateHeading, formatMoney, safeHexColor, todayISO } from '../lib/format';
-  import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, ReviewQueueResponse, Tag, Transaction } from '../lib/types';
+  import type { Account, Category, CategoryGroup, CSVImportResult, OFXImportResult, RecurringRule, ReviewQueueResponse, Tag, Transaction } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let {
@@ -180,6 +181,14 @@
 
   let tagTxn = $state<Transaction | null>(null);
   let selectedTagIDs = $state<string[]>([]);
+
+  let recurringRules = $state<RecurringRule[]>([]);
+  let recurringRuleByID = $derived(new Map(recurringRules.map((r) => [r.id, r])));
+  let recurringModalOpen = $state(false);
+  let recurringSourceTxn = $state<Transaction | null>(null);
+  let recurringEditRule = $state<RecurringRule | null>(null);
+  let recurringLinkedTxnID = $state('');
+  let linkExistingRuleID = $state('');
 
   let showAdd = $state(false);
   let addAccountID = $state('');
@@ -752,6 +761,66 @@
     }
   }
 
+  async function ensureRecurringRules() {
+    const cached = getCachedApi<{ rules: RecurringRule[] }>('/recurring');
+    if (cached) recurringRules = cached.rules;
+    try {
+      const res = await api.listRecurring();
+      recurringRules = res.rules;
+    } catch {
+      // non-fatal
+    }
+  }
+
+  async function openRecurringForTxn(txn: Transaction) {
+    await ensureRecurringRules();
+    recurringLinkedTxnID = txn.id;
+    if (txn.recurring_rule_id) {
+      const found = recurringRuleByID.get(txn.recurring_rule_id) ?? recurringRules.find((r) => r.id === txn.recurring_rule_id) ?? null;
+      if (found) {
+        recurringEditRule = found;
+        recurringSourceTxn = null;
+        recurringModalOpen = true;
+        return;
+      }
+    }
+    recurringEditRule = null;
+    recurringSourceTxn = txn;
+    recurringModalOpen = true;
+  }
+
+  function closeRecurringModal() {
+    recurringModalOpen = false;
+    recurringSourceTxn = null;
+    recurringEditRule = null;
+    recurringLinkedTxnID = '';
+  }
+
+  async function handleUnlinkRecurring(txnID: string, closeModal = false) {
+    try {
+      const updated = await api.updateTransaction(txnID, { clear_recurring_rule: true });
+      transactions = transactions.map((t) => (t.id === updated.id ? updated : t));
+      if (editTxn?.id === updated.id) editTxn = updated;
+      notice = 'Unlinked transaction from recurring rule.';
+      if (closeModal) closeRecurringModal();
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to unlink recurring rule';
+    }
+  }
+
+  async function handleLinkExistingRule(txnID: string, ruleID: string) {
+    if (!ruleID) return;
+    try {
+      const updated = await api.updateTransaction(txnID, { recurring_rule_id: ruleID });
+      transactions = transactions.map((t) => (t.id === updated.id ? updated : t));
+      if (editTxn?.id === updated.id) editTxn = updated;
+      linkExistingRuleID = '';
+      notice = 'Linked transaction to recurring rule.';
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to link recurring rule';
+    }
+  }
+
   function openEdit(txn: Transaction) {
     editTxn = txn;
     editDate = txn.date;
@@ -760,6 +829,8 @@
     editType = txn.type;
     editNotes = txn.notes ?? '';
     editExcluded = txn.is_excluded_from_budget;
+    linkExistingRuleID = '';
+    void ensureRecurringRules();
   }
 
   async function saveEdit(e: Event) {
@@ -1189,7 +1260,14 @@
                           <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">Transfer</span>
                         {/if}
                         {#if txn.recurring_rule_id}
-                          <span class="text-[10px] text-sky-400">Recurring</span>
+                          <button
+                            type="button"
+                            onclick={() => void openRecurringForTxn(txn)}
+                            class="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25"
+                            title="Manage recurring rule"
+                          >
+                            <Repeat class="h-2.5 w-2.5" /> Recurring
+                          </button>
                         {/if}
                         {#if txn.splits && txn.splits.length > 0}
                           <span class="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
@@ -1252,7 +1330,10 @@
                       <button onclick={() => openSplit(txn)} class="rounded p-1 text-slate-500 hover:bg-indigo-500/10 hover:text-indigo-300" title="Split transaction">
                         <Split class="h-3.5 w-3.5" />
                       </button>
-                      <button onclick={() => openTags(txn)} class="rounded p-1 text-slate-500 hover:bg-sky-500/10 hover:text-sky-300" title="Assign tags">
+                      <button onclick={() => void openRecurringForTxn(txn)} class="rounded p-1 hover:bg-sky-500/10 {txn.recurring_rule_id ? 'text-sky-400 hover:text-sky-300' : 'text-slate-500 hover:text-sky-300'}" title={txn.recurring_rule_id ? 'Manage recurring rule' : 'Set as recurring'}>
+                      <Repeat class="h-3.5 w-3.5" />
+                    </button>
+                    <button onclick={() => openTags(txn)} class="rounded p-1 text-slate-500 hover:bg-sky-500/10 hover:text-sky-300" title="Assign tags">
                         <TagIcon class="h-3.5 w-3.5" />
                       </button>
                       {#if onCreateRuleFromTxn}
@@ -1285,7 +1366,14 @@
                         <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">Transfer</span>
                       {/if}
                       {#if txn.recurring_rule_id}
-                        <span class="text-[10px] text-sky-400">Recurring</span>
+                        <button
+                          type="button"
+                          onclick={() => void openRecurringForTxn(txn)}
+                          class="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25"
+                          title="Manage recurring rule"
+                        >
+                          <Repeat class="h-2.5 w-2.5" /> Recurring
+                        </button>
                       {/if}
                       {#if txn.splits && txn.splits.length > 0}
                         <span class="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
@@ -1342,6 +1430,9 @@
                     </button>
                     <button onclick={() => openSplit(txn)} class="rounded p-1 text-slate-500 hover:bg-indigo-500/10 hover:text-indigo-300" title="Split transaction">
                       <Split class="h-3.5 w-3.5" />
+                    </button>
+                    <button onclick={() => void openRecurringForTxn(txn)} class="rounded p-1 hover:bg-sky-500/10 {txn.recurring_rule_id ? 'text-sky-400 hover:text-sky-300' : 'text-slate-500 hover:text-sky-300'}" title={txn.recurring_rule_id ? 'Manage recurring rule' : 'Set as recurring'}>
+                      <Repeat class="h-3.5 w-3.5" />
                     </button>
                     <button onclick={() => openTags(txn)} class="rounded p-1 text-slate-500 hover:bg-sky-500/10 hover:text-sky-300" title="Assign tags">
                       <TagIcon class="h-3.5 w-3.5" />
@@ -1401,7 +1492,14 @@
                         {/each}
                       {/if}
                       {#if txn.recurring_rule_id}
-                        <span class="text-[10px] text-sky-400">Recurring</span>
+                        <button
+                          type="button"
+                          onclick={() => void openRecurringForTxn(txn)}
+                          class="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25"
+                          title="Manage recurring rule"
+                        >
+                          <Repeat class="h-2.5 w-2.5" /> Recurring
+                        </button>
                       {/if}
                       {#if txn.splits && txn.splits.length > 0}
                         <span class="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
@@ -1491,6 +1589,13 @@
                     title="Split transaction"
                   >
                     <Split class="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onclick={() => void openRecurringForTxn(txn)}
+                    class="rounded p-1 hover:bg-sky-500/10 {txn.recurring_rule_id ? 'text-sky-400 hover:text-sky-300' : 'text-slate-500 hover:text-sky-300'}"
+                    title={txn.recurring_rule_id ? 'Manage recurring rule' : 'Set as recurring'}
+                  >
+                    <Repeat class="h-3.5 w-3.5" />
                   </button>
                   <button
                     onclick={() => openTags(txn)}
@@ -1916,6 +2021,78 @@
         <label class="flex items-center gap-2 text-xs text-slate-300">
           <input type="checkbox" bind:checked={editExcluded} /> Exclude from budget &amp; cash-flow reports
         </label>
+        <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 text-xs font-medium text-slate-200">
+              <Repeat class="h-3.5 w-3.5 text-sky-400" />
+              Recurring Schedule
+            </div>
+            {#if editTxn.recurring_rule_id}
+              {@const linkedRule = recurringRuleByID.get(editTxn.recurring_rule_id)}
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => {
+                    const target = editTxn;
+                    editTxn = null;
+                    if (target) void openRecurringForTxn(target);
+                  }}
+                  class="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
+                >
+                  Edit Rule
+                </button>
+                <button
+                  type="button"
+                  onclick={() => editTxn && void handleUnlinkRecurring(editTxn.id)}
+                  class="rounded-md border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                >
+                  Unlink
+                </button>
+              </div>
+              <div class="w-full text-[11px] text-slate-400">
+                {#if linkedRule}
+                  Linked to <strong class="text-slate-200">{linkedRule.name}</strong> · <span class="capitalize">{linkedRule.frequency}</span> · Next due {linkedRule.next_due_date}
+                {:else}
+                  Linked to recurring rule
+                {/if}
+              </div>
+            {:else}
+              <button
+                type="button"
+                onclick={() => {
+                  const target = editTxn;
+                  editTxn = null;
+                  if (target) void openRecurringForTxn(target);
+                }}
+                class="rounded-md border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
+              >
+                Make Recurring
+              </button>
+              {#if recurringRules.length > 0}
+                <div class="flex w-full items-center gap-2 pt-1">
+                  <select
+                    bind:value={linkExistingRuleID}
+                    aria-label="Link to existing recurring rule"
+                    class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
+                  >
+                    <option value="">Or link to an existing rule...</option>
+                    {#each recurringRules as rl}
+                      <option value={rl.id}>{rl.name} ({rl.frequency})</option>
+                    {/each}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!linkExistingRuleID}
+                    onclick={() => editTxn && void handleLinkExistingRule(editTxn.id, linkExistingRuleID)}
+                    class="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    Link
+                  </button>
+                </div>
+              {/if}
+            {/if}
+          </div>
+        </div>
         <DocumentVaultPanel entityType="transaction" entityID={editTxn.id} title="Receipt & Document Attachments" />
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick={() => (editTxn = null)} class="rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-300">Cancel</button>
@@ -1955,3 +2132,37 @@
     onCreateRule={onCreateRuleFromTxn}
   />
 {/if}
+
+<RecurringRuleModal
+  open={recurringModalOpen}
+  {accounts}
+  {groups}
+  rule={recurringEditRule}
+  sourceTransaction={recurringSourceTxn}
+  linkedTransactionId={recurringLinkedTxnID}
+  onClose={closeRecurringModal}
+  onUnlink={recurringLinkedTxnID ? () => handleUnlinkRecurring(recurringLinkedTxnID, true) : undefined}
+  onSaved={async (saved, mode) => {
+    notice = mode === 'create'
+      ? `Created recurring rule "${saved.name}" and linked matching transactions.`
+      : `Updated recurring rule "${saved.name}".`;
+    await Promise.all([ensureRecurringRules(), loadTxns(false)]);
+  }}
+  onDeleted={async (ruleId) => {
+    const ok = await ui.confirmDialog({
+      title: 'Delete recurring rule',
+      message: 'Delete this recurring rule? Linked transactions will be kept.',
+      confirmLabel: 'Delete',
+      destructive: true
+    });
+    if (!ok) return;
+    try {
+      await api.deleteRecurring(ruleId);
+      closeRecurringModal();
+      notice = 'Deleted recurring rule.';
+      await Promise.all([ensureRecurringRules(), loadTxns(false)]);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to delete recurring rule';
+    }
+  }}
+/>

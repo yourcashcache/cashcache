@@ -75,3 +75,70 @@ func TestDetectPatternsYearlyVariableStaleAndIrregular(t *testing.T) {
 		t.Fatalf("did not expect irregular cadence IRREGULAR SHOP suggestion, got %+v", sugg)
 	}
 }
+
+func TestDetectPatternsMortgageUnpairedTransfersAndPatternSuppression(t *testing.T) {
+	housingID := "cat-housing"
+	housingName := "Housing"
+	pairID := "pair-1"
+	pat := "Payment"
+
+	accounts := []domain.Account{
+		{ID: "mort", Name: "Mortgage 3455", Type: "loan"},
+		{ID: "chk", Name: "Checking", Type: "depository"},
+		{ID: "sav", Name: "Savings", Type: "depository"},
+	}
+
+	txns := []domain.Transaction{
+		// Mortgage loan account: older rows unpaired transfers (-$3049.50), latest two expense/transfer (-$3072.97)
+		{AccountID: "mort", AccountName: "Mortgage 3455", Date: "2026-09-01", AmountCents: -304950, DisplayName: "Payment", Status: "posted", Type: "transfer", CategoryID: &housingID, CategoryName: &housingName},
+		{AccountID: "mort", AccountName: "Mortgage 3455", Date: "2026-10-01", AmountCents: -307297, DisplayName: "Payment", Status: "posted", Type: "transfer", CategoryID: &housingID, CategoryName: &housingName},
+		{AccountID: "mort", AccountName: "Mortgage 3455", Date: "2026-11-02", AmountCents: -307297, DisplayName: "Payment", Status: "posted", Type: "transfer", CategoryID: &housingID, CategoryName: &housingName},
+		{AccountID: "mort", AccountName: "Mortgage 3455", Date: "2026-12-01", AmountCents: -307297, DisplayName: "Payment", Status: "posted", Type: "expense", CategoryID: &housingID, CategoryName: &housingName},
+		// Paired transfer: both legs present, should emit only ONE outflow suggestion with type "transfer"
+		{AccountID: "chk", AccountName: "Checking", Date: "2026-10-15", AmountCents: -50000, DisplayName: "Monthly Savings", Status: "posted", Type: "transfer", TransferPairID: &pairID},
+		{AccountID: "sav", AccountName: "Savings", Date: "2026-10-15", AmountCents: 50000, DisplayName: "Monthly Savings", Status: "posted", Type: "transfer", TransferPairID: &pairID},
+		{AccountID: "chk", AccountName: "Checking", Date: "2026-11-15", AmountCents: -50000, DisplayName: "Monthly Savings", Status: "posted", Type: "transfer", TransferPairID: &pairID},
+		{AccountID: "sav", AccountName: "Savings", Date: "2026-11-15", AmountCents: 50000, DisplayName: "Monthly Savings", Status: "posted", Type: "transfer", TransferPairID: &pairID},
+		{AccountID: "chk", AccountName: "Checking", Date: "2026-12-15", AmountCents: -50000, DisplayName: "Monthly Savings", Status: "posted", Type: "transfer", TransferPairID: &pairID},
+		{AccountID: "sav", AccountName: "Savings", Date: "2026-12-15", AmountCents: 50000, DisplayName: "Monthly Savings", Status: "posted", Type: "transfer", TransferPairID: &pairID},
+	}
+
+	sugg := DetectPatternsWithAccounts(txns, nil, accounts, "2026-12-31")
+	if len(sugg) != 2 {
+		t.Fatalf("expected 2 suggestions (mortgage + single paired transfer leg), got %d: %+v", len(sugg), sugg)
+	}
+	var mort, xfer *domain.RecurringSuggestion
+	for i := range sugg {
+		if sugg[i].AccountID == "mort" {
+			mort = &sugg[i]
+		} else if sugg[i].AccountID == "chk" {
+			xfer = &sugg[i]
+		}
+	}
+	if mort == nil {
+		t.Fatalf("expected mortgage suggestion, got %+v", sugg)
+	}
+	if mort.SuggestedName != "Mortgage 3455 Payment" || mort.MatchPattern != "Payment" {
+		t.Fatalf("unexpected mortgage names: %+v", mort)
+	}
+	if mort.AverageAmountCents != -307297 || mort.Type != "expense" || mort.Frequency != "monthly" || mort.Confidence != "high" {
+		t.Fatalf("unexpected mortgage fields: %+v", mort)
+	}
+	if mort.CategoryID == nil || *mort.CategoryID != housingID || mort.AccountType != "loan" {
+		t.Fatalf("expected mortgage category & account type preserved: %+v", mort)
+	}
+	if xfer == nil || xfer.Type != "transfer" || xfer.AverageAmountCents != -50000 {
+		t.Fatalf("expected single outflow transfer suggestion, got %+v", sugg)
+	}
+
+	// Existing rule with MatchMerchantPattern "Payment" must suppress re-suggesting even with custom Name.
+	existing := []domain.RecurringRule{
+		{ID: "r-mort", AccountID: "mort", Name: "My House Mortgage", MatchMerchantPattern: &pat, IsActive: true},
+	}
+	sugg2 := DetectPatternsWithAccounts(txns, existing, accounts, "2026-12-31")
+	for _, s := range sugg2 {
+		if s.AccountID == "mort" {
+			t.Fatalf("expected mortgage suggestion to be suppressed by MatchMerchantPattern, got %+v", s)
+		}
+	}
+}

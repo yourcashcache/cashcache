@@ -222,6 +222,98 @@ func TestEndToEndAPIWorkflow(t *testing.T) {
 		t.Fatalf("expected net worth 200000 after posting rent, got %d", dash.NetWorthCents)
 	}
 
+	// 9a. Create recurring rule from source transaction with link_similar_transactions & unlink
+	nowUTC := time.Now().UTC()
+	firstOfMonth := time.Date(nowUTC.Year(), nowUTC.Month(), 1, 0, 0, 0, 0, time.UTC)
+	dPrev := firstOfMonth.AddDate(0, -1, 0).Format("2006-01-02")
+	dCurr := firstOfMonth.Format("2006-01-02")
+	dNext := firstOfMonth.AddDate(0, 1, 0).Format("2006-01-02")
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/accounts", map[string]any{
+		"name":                  "Test Mortgage",
+		"type":                  "loan",
+		"subtype":               "mortgage",
+		"current_balance_cents": 20000000,
+	})
+	var mortAcc domain.Account
+	_ = json.NewDecoder(resp.Body).Decode(&mortAcc)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create mortgage account status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions", map[string]any{
+		"account_id":   mortAcc.ID,
+		"date":         dPrev,
+		"amount_cents": -304950,
+		"display_name": "Payment",
+		"type":         "transfer",
+		"status":       "posted",
+	})
+	var mortTxn1 domain.Transaction
+	_ = json.NewDecoder(resp.Body).Decode(&mortTxn1)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/transactions", map[string]any{
+		"account_id":   mortAcc.ID,
+		"date":         dCurr,
+		"amount_cents": -307297,
+		"display_name": "Payment",
+		"type":         "expense",
+		"status":       "posted",
+	})
+	var mortTxn2 domain.Transaction
+	_ = json.NewDecoder(resp.Body).Decode(&mortTxn2)
+	resp.Body.Close()
+
+	resp = doReq(t, client, http.MethodPost, ts.URL+"/api/v1/recurring", map[string]any{
+		"account_id":                mortAcc.ID,
+		"name":                      "Test Mortgage Payment",
+		"match_merchant_pattern":    "Payment",
+		"amount_cents":              -307297,
+		"type":                      "expense",
+		"frequency":                 "monthly",
+		"start_date":                dNext,
+		"source_transaction_id":     mortTxn2.ID,
+		"link_similar_transactions": true,
+	})
+	var mortRule domain.RecurringRule
+	_ = json.NewDecoder(resp.Body).Decode(&mortRule)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || mortRule.ID == "" {
+		t.Fatalf("create recurring from txn status=%d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/transactions?account_id="+mortAcc.ID, nil)
+	var mortTxnsRes struct {
+		Transactions []domain.Transaction `json:"transactions"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&mortTxnsRes)
+	resp.Body.Close()
+	if len(mortTxnsRes.Transactions) != 2 {
+		t.Fatalf("expected 2 mortgage txns, got %d", len(mortTxnsRes.Transactions))
+	}
+	for _, mt := range mortTxnsRes.Transactions {
+		if mt.RecurringRuleID == nil || *mt.RecurringRuleID != mortRule.ID {
+			t.Fatalf("expected txn %s linked to rule %s, got %+v", mt.ID, mortRule.ID, mt.RecurringRuleID)
+		}
+	}
+
+	// Unlink one transaction via PATCH clear_recurring_rule
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/transactions/"+mortTxn1.ID, map[string]any{
+		"clear_recurring_rule": true,
+	})
+	var unlinked domain.Transaction
+	_ = json.NewDecoder(resp.Body).Decode(&unlinked)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || unlinked.RecurringRuleID != nil {
+		t.Fatalf("unlink recurring status=%d rule_id=%v", resp.StatusCode, unlinked.RecurringRuleID)
+	}
+
+	// Cleanup mortgage account so downstream net-worth assertions remain unchanged
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/accounts/"+mortAcc.ID, nil)
+	resp.Body.Close()
+
 	// 9b. Connections list & SimpleFIN mock connect
 	var sfinSrv *httptest.Server
 	sfinSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

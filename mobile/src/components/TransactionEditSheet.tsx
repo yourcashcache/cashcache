@@ -14,15 +14,41 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, Trash2, X } from 'lucide-react-native';
-import { dollarsToCents, formatMoney, safeHexColor } from '@cashcache/core';
-import type { CategoryGroup, Tag, Transaction, TransactionSplit } from '@cashcache/core';
+import { Plus, Repeat, Trash2, X } from 'lucide-react-native';
+import { dollarsToCents, formatMoney, safeHexColor, todayISO } from '@cashcache/core';
+import type { CategoryGroup, RecurringRule, Tag, Transaction, TransactionSplit } from '@cashcache/core';
 import { useAuth } from '@/context/AuthContext';
 import { MoneyTextInput } from '@/components/MoneyTextInput';
 import { radius, spacing, tabularNums, typography } from '@/theme';
 
 const TXN_TYPES: Transaction['type'][] = ['expense', 'income', 'transfer', 'investment'];
+const REC_FREQS: RecurringRule['frequency'][] = ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 const NEW_CAT_COLORS = ['#EC4899', '#10B981', '#38BDF8', '#6366F1', '#F59E0B', '#14B8A6', '#A855F7'];
+
+function computeNextUpcomingISO(anchorISO: string, freq: RecurringRule['frequency']): string {
+  const today = todayISO();
+  let cur = anchorISO || today;
+  for (let i = 0; i < 60 && cur < today; i++) {
+    const [ys, ms, ds] = cur.split('-');
+    const y = Number(ys);
+    const m = Number(ms);
+    const d = Number(ds);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return today;
+    if (freq === 'weekly') {
+      cur = new Date(Date.UTC(y, m - 1, d + 7)).toISOString().slice(0, 10);
+    } else if (freq === 'biweekly') {
+      cur = new Date(Date.UTC(y, m - 1, d + 14)).toISOString().slice(0, 10);
+    } else {
+      const addM = freq === 'quarterly' ? 3 : freq === 'yearly' ? 12 : 1;
+      const target = new Date(Date.UTC(y, m - 1 + addM, 1));
+      const dim = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+      cur = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(d, dim)))
+        .toISOString()
+        .slice(0, 10);
+    }
+  }
+  return cur;
+}
 
 interface TransactionEditSheetProps {
   visible: boolean;
@@ -64,6 +90,13 @@ export function TransactionEditSheet({
   const [splits, setSplits] = useState<SplitDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Recurring quick-setup state
+  const [showMakeRecurring, setShowMakeRecurring] = useState(false);
+  const [recFreq, setRecFreq] = useState<RecurringRule['frequency']>('monthly');
+  const [recNextDate, setRecNextDate] = useState(todayISO());
+  const [recBusy, setRecBusy] = useState(false);
+  const [linkedRuleId, setLinkedRuleId] = useState<string | null>(null);
 
   // Inline "+ New" category creation state
   const [showNewCat, setShowNewCat] = useState(false);
@@ -118,6 +151,11 @@ export function TransactionEditSheet({
     setNewGroupName('');
     setCreateCatError(null);
     setLocalAddedCats([]);
+    setShowMakeRecurring(false);
+    setRecFreq('monthly');
+    setRecNextDate(computeNextUpcomingISO(transaction.date, 'monthly'));
+    setRecBusy(false);
+    setLinkedRuleId(transaction.recurring_rule_id ?? null);
     const expGroup = categoryGroups.find((g) => g.kind === 'expense') ?? categoryGroups[0];
     setNewCatGroupId(expGroup?.id ?? '');
   }, [visible, transaction, categoryGroups]);
@@ -239,6 +277,63 @@ export function TransactionEditSheet({
       setError(e instanceof Error ? e.message : 'Failed to save transaction.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCreateRecurringFromTxn = async () => {
+    if (!transaction) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(recNextDate.trim())) {
+      setError('Next due date must be YYYY-MM-DD.');
+      return;
+    }
+    const rawName = (transaction.merchant_name || transaction.display_name || '').trim();
+    const isGeneric = /^(payment|autopay|auto pay|ach payment|online payment|monthly payment|loan payment|transfer)$/i.test(rawName);
+    const ruleName = isGeneric && transaction.account_name ? `${transaction.account_name} ${rawName}` : rawName;
+    const ruleType: RecurringRule['type'] =
+      transaction.type === 'transfer' && !transaction.transfer_pair_id && Boolean(transaction.category_id) && transaction.amount_cents < 0
+        ? 'expense'
+        : transaction.type;
+
+    setRecBusy(true);
+    setError(null);
+    try {
+      const created = await api.createRecurring({
+        name: ruleName || transaction.display_name,
+        account_id: transaction.account_id,
+        category_id: transaction.category_id ?? null,
+        amount_cents: transaction.amount_cents,
+        type: ruleType,
+        frequency: recFreq,
+        start_date: recNextDate.trim(),
+        auto_post: false,
+        match_merchant_pattern: rawName || transaction.display_name,
+        match_amount_tolerance_cents: Math.max(500, Math.round(Math.abs(transaction.amount_cents) * 0.15)),
+        source_transaction_id: transaction.id,
+        link_similar_transactions: true,
+      });
+      setLinkedRuleId(created.id);
+      setShowMakeRecurring(false);
+      onSaved();
+      Alert.alert('Recurring Rule Created', `Tracking "${created.name}" (${recFreq}).`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to create recurring rule.');
+    } finally {
+      setRecBusy(false);
+    }
+  };
+
+  const handleUnlinkRecurring = async () => {
+    if (!transaction) return;
+    setRecBusy(true);
+    setError(null);
+    try {
+      await api.updateTransaction(transaction.id, { clear_recurring_rule: true });
+      setLinkedRuleId(null);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to unlink recurring rule.');
+    } finally {
+      setRecBusy(false);
     }
   };
 
@@ -658,6 +753,119 @@ export function TransactionEditSheet({
               />
             </View>
 
+            <View
+              style={[
+                styles.inlineCatCard,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border, marginTop: spacing.md },
+              ]}
+            >
+              <View style={styles.inlineGroupHeader}>
+                <View style={styles.recHeader}>
+                  <Repeat size={14} color={colors.info} />
+                  <Text style={[styles.captionBold, { color: colors.text }]}>Recurring Schedule</Text>
+                </View>
+                {linkedRuleId ? (
+                  <Pressable
+                    disabled={recBusy}
+                    onPress={() => void handleUnlinkRecurring()}
+                    style={[styles.recSmallBtn, { borderColor: colors.border }]}
+                  >
+                    <Text style={[styles.micro, { color: colors.textMuted }]}>
+                      {recBusy ? 'Unlinking…' : 'Unlink'}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => setShowMakeRecurring((prev) => !prev)}
+                    style={[
+                      styles.recSmallBtn,
+                      { borderColor: colors.info, backgroundColor: colors.infoMuted },
+                    ]}
+                  >
+                    <Text style={[styles.micro, { color: colors.info, fontWeight: '700' }]}>
+                      {showMakeRecurring ? 'Cancel' : 'Make Recurring'}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+              {linkedRuleId ? (
+                <Text style={[styles.micro, { color: colors.textMuted }]}>
+                  Linked to a recurring rule. Unlink to stop tracking this occurrence.
+                </Text>
+              ) : showMakeRecurring ? (
+                <>
+                  <ScrollView
+                    horizontal
+                    style={styles.chipScroll}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.chipRow}
+                  >
+                    {REC_FREQS.map((f) => {
+                      const active = recFreq === f;
+                      return (
+                        <Pressable
+                          key={f}
+                          onPress={() => {
+                            setRecFreq(f);
+                            setRecNextDate(computeNextUpcomingISO(transaction.date, f));
+                          }}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? colors.primaryMuted : colors.inputBg,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.micro,
+                              {
+                                color: active ? colors.primaryBright : colors.textMuted,
+                                textTransform: 'capitalize',
+                              },
+                            ]}
+                          >
+                            {f}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                  <Text style={[styles.micro, { color: colors.textMuted, marginTop: spacing.xs }]}>
+                    Next Due Date (YYYY-MM-DD)
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                        height: 40,
+                      },
+                    ]}
+                    autoCapitalize="none"
+                    keyboardAppearance={colors.mode}
+                    value={recNextDate}
+                    onChangeText={setRecNextDate}
+                  />
+                  <Pressable
+                    disabled={recBusy}
+                    onPress={() => void handleCreateRecurringFromTxn()}
+                    style={[
+                      styles.recCreateBtn,
+                      { backgroundColor: colors.primary, opacity: recBusy ? 0.65 : 1 },
+                    ]}
+                  >
+                    <Text style={[styles.micro, { color: '#FFFFFF', fontWeight: '700' }]}>
+                      {recBusy ? 'Creating…' : 'Create Recurring Rule'}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
+
             <View style={styles.actions}>
               <Pressable
                 disabled={saving}
@@ -846,5 +1054,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.md,
+  },
+  recHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recSmallBtn: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  recCreateBtn: {
+    marginTop: spacing.xs,
+    borderRadius: radius.md,
+    paddingVertical: 9,
+    alignItems: 'center',
   },
 });

@@ -512,6 +512,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
     listRecurring: () => request<{ rules: RecurringRule[] }>('/recurring'),
     createRecurring: (body: Record<string, unknown>) =>
       request<RecurringRule>('/recurring', { method: 'POST', body: JSON.stringify(body) }),
+    updateRecurring: (id: string, body: Record<string, unknown>) =>
+      request<RecurringRule>(`/recurring/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body)
+      }),
     deleteRecurring: (id: string) =>
       request<{ ok: boolean }>(`/recurring/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     skipRecurring: (id: string, due_date: string) =>

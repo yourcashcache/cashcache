@@ -1929,6 +1929,8 @@ paths:
                 end_date: { type: [string, "null"], format: date }
                 next_due_date: { type: string, format: date }
                 auto_post: { type: boolean }
+                match_merchant_pattern: { type: [string, "null"] }
+                match_amount_tolerance_cents: { type: integer, format: int64 }
                 is_active: { type: boolean }
                 notes: { type: [string, "null"] }
       responses:
@@ -4245,6 +4247,8 @@ components:
         merchant_name: { type: [string, "null"] }
         category_id: { type: [string, "null"] }
         clear_category: { type: boolean }
+        recurring_rule_id: { type: [string, "null"] }
+        clear_recurring_rule: { type: boolean }
         apply_to_similar: { type: boolean }
         create_rule: { type: boolean }
         type: { $ref: "#/components/schemas/TransactionType" }
@@ -4482,6 +4486,8 @@ components:
         match_amount_tolerance_cents: { type: integer, format: int64 }
         is_active: { type: boolean, default: true }
         notes: { type: [string, "null"] }
+        source_transaction_id: { type: [string, "null"] }
+        link_similar_transactions: { type: boolean, default: true }
 
     RecurringOccurrence:
       type: object
@@ -4502,7 +4508,11 @@ components:
       properties:
         account_id: { type: string }
         account_name: { type: string }
+        account_type: { type: string }
         suggested_name: { type: string }
+        match_pattern: { type: string }
+        category_id: { type: [string, "null"] }
+        category_name: { type: [string, "null"] }
         average_amount_cents: { type: integer, format: int64 }
         type: { type: string }
         frequency: { type: string }

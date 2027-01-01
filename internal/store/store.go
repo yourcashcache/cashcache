@@ -120,6 +120,7 @@ type Store interface {
 	DeleteTransaction(ctx context.Context, id string) error
 	BulkInsertIdempotent(ctx context.Context, txns []domain.Transaction) (imported int, skipped int, err error)
 	MarkTransactionsReviewed(ctx context.Context, ids []string, reviewed bool) (int, error)
+	SetTransactionsRecurringRule(ctx context.Context, ruleID *string, txnIDs []string) (int, error)
 	CountUncategorizedTransactions(ctx context.Context) (int, error)
 	MonthlyCashFlow(ctx context.Context, month string) (incomeCents int64, expenseCents int64, err error)
 

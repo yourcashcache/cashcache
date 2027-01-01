@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CalendarClock,
   Check,
+  Pencil,
   Plus,
   Search,
   SkipForward,
@@ -50,6 +51,11 @@ const SUB_TABS: { id: SubTab; label: string }[] = [
 ];
 
 const RULE_TYPES: RecurringRule['type'][] = ['expense', 'income', 'transfer', 'investment'];
+const HORIZONS: { days: number; label: string }[] = [
+  { days: 30, label: '30D' },
+  { days: 90, label: '90D' },
+  { days: 180, label: '6M' },
+];
 const FREQUENCIES: RecurringRule['frequency'][] = [
   'weekly',
   'biweekly',
@@ -70,15 +76,17 @@ export default function RecurringScreen() {
   const [suggestions, setSuggestions] = useState<RecurringSuggestion[]>([]);
   const [scannedCount, setScannedCount] = useState<number>(0);
 
-  const [selectedSeriesId, setSelectedSeriesId] = useState<string>('net_worth');
+  const [selectedSeriesId, setSelectedSeriesId] = useState<string>('liquid_cash');
+  const [horizonDays, setHorizonDays] = useState<number>(90);
   const [loading, setLoading] = useState(true);
   const [detectLoading, setDetectLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Add rule modal state
+  // Add / Edit rule modal state
   const [showAdd, setShowAdd] = useState(false);
+  const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
   const [ruleName, setRuleName] = useState('');
   const [ruleAccountId, setRuleAccountId] = useState('');
   const [ruleType, setRuleType] = useState<RecurringRule['type']>('expense');
@@ -86,11 +94,12 @@ export default function RecurringScreen() {
   const [ruleFreq, setRuleFreq] = useState<RecurringRule['frequency']>('monthly');
   const [ruleDate, setRuleDate] = useState(todayISO());
   const [ruleAutoPost, setRuleAutoPost] = useState(false);
+  const [ruleActive, setRuleActive] = useState(true);
   const [ruleSaving, setRuleSaving] = useState(false);
   const [ruleError, setRuleError] = useState<string | null>(null);
 
   const load = useCallback(
-    async (isRefresh = false) => {
+    async (isRefresh = false, days = horizonDays) => {
       if (isRefresh) {
         api.invalidateApiCache();
         setRefreshing(true);
@@ -100,7 +109,7 @@ export default function RecurringScreen() {
       setError(null);
       try {
         const [projRes, rulesRes, accRes] = await Promise.all([
-          api.projections(90),
+          api.projections(days),
           api.listRecurring(),
           api.listAccounts().catch(() => ({ accounts: [] })),
         ]);
@@ -117,7 +126,7 @@ export default function RecurringScreen() {
         setRefreshing(false);
       }
     },
-    [api, ruleAccountId]
+    [api, ruleAccountId, horizonDays]
   );
 
   const loadSuggestions = useCallback(async () => {
@@ -158,9 +167,41 @@ export default function RecurringScreen() {
     );
   }, [projection]);
 
+  const activeAccountIdsWithRules = useMemo(() => {
+    const s = new Set<string>();
+    for (const r of rules) {
+      if (!r.is_active) continue;
+      s.add(r.account_id);
+      if (r.transfer_account_id) s.add(r.transfer_account_id);
+    }
+    return s;
+  }, [rules]);
+
+  const chartAccounts = useMemo(() => {
+    return (projection?.accounts ?? []).filter((a) => {
+      if (a.account_type === 'depository') return true;
+      if (activeAccountIdsWithRules.has(a.account_id)) return true;
+      const end = a.points[a.points.length - 1]?.balance_cents ?? a.current_balance_cents;
+      return end !== a.current_balance_cents || a.lowest_balance_cents !== a.current_balance_cents;
+    });
+  }, [projection, activeAccountIdsWithRules]);
+
   const chartPoints = useMemo(() => {
     if (!projection) return [];
-    if (selectedSeriesId === 'net_worth') {
+    if (selectedSeriesId === 'liquid_cash') {
+      const depProjs = projection.accounts.filter((a) => a.account_type === 'depository');
+      if (depProjs.length > 0) {
+        const len = depProjs[0].points.length;
+        const out: { date: string; valueCents: number }[] = [];
+        for (let i = 0; i < len; i++) {
+          let sum = 0;
+          for (const a of depProjs) sum += a.points[i]?.balance_cents ?? 0;
+          out.push({ date: depProjs[0].points[i].date, valueCents: sum });
+        }
+        return out;
+      }
+    }
+    if (selectedSeriesId === 'net_worth' || selectedSeriesId === 'liquid_cash') {
       return (projection.net_worth_series ?? []).map((p) => ({
         date: p.date,
         valueCents: p.balance_cents,
@@ -200,6 +241,7 @@ export default function RecurringScreen() {
   };
 
   const openAddModal = () => {
+    setEditingRule(null);
     setRuleName('');
     setRuleAccountId(accounts[0]?.id ?? '');
     setRuleType('expense');
@@ -207,6 +249,21 @@ export default function RecurringScreen() {
     setRuleFreq('monthly');
     setRuleDate(todayISO());
     setRuleAutoPost(false);
+    setRuleActive(true);
+    setRuleError(null);
+    setShowAdd(true);
+  };
+
+  const openEditModal = (r: RecurringRule) => {
+    setEditingRule(r);
+    setRuleName(r.name);
+    setRuleAccountId(r.account_id);
+    setRuleType(r.type);
+    setRuleAmount((Math.abs(r.amount_cents) / 100).toFixed(2));
+    setRuleFreq(r.frequency);
+    setRuleDate(r.next_due_date);
+    setRuleAutoPost(r.auto_post);
+    setRuleActive(r.is_active);
     setRuleError(null);
     setShowAdd(true);
   };
@@ -235,19 +292,33 @@ export default function RecurringScreen() {
     setRuleSaving(true);
     setRuleError(null);
     try {
-      await api.createRecurring({
-        name: ruleName.trim(),
-        account_id: ruleAccountId,
-        type: ruleType,
-        amount_cents: cents,
-        frequency: ruleFreq,
-        start_date: ruleDate.trim(),
-        auto_post: ruleAutoPost,
-      });
+      if (editingRule) {
+        await api.updateRecurring(editingRule.id, {
+          name: ruleName.trim(),
+          account_id: ruleAccountId,
+          type: ruleType,
+          amount_cents: cents,
+          frequency: ruleFreq,
+          next_due_date: ruleDate.trim(),
+          auto_post: ruleAutoPost,
+          is_active: ruleActive,
+        });
+      } else {
+        await api.createRecurring({
+          name: ruleName.trim(),
+          account_id: ruleAccountId,
+          type: ruleType,
+          amount_cents: cents,
+          frequency: ruleFreq,
+          start_date: ruleDate.trim(),
+          auto_post: ruleAutoPost,
+        });
+      }
       setShowAdd(false);
+      setEditingRule(null);
       await load(true);
     } catch (e) {
-      setRuleError(e instanceof Error ? e.message : 'Failed to create rule.');
+      setRuleError(e instanceof Error ? e.message : 'Failed to save rule.');
     } finally {
       setRuleSaving(false);
     }
@@ -282,15 +353,17 @@ export default function RecurringScreen() {
     const k = `sug-${s.account_id}-${s.suggested_name}`;
     setBusyKey(k);
     try {
+      const matchPat = s.match_pattern || s.suggested_name;
       await api.createRecurring({
         name: s.suggested_name,
         account_id: s.account_id,
+        category_id: s.category_id ?? null,
         amount_cents: s.average_amount_cents,
         type: s.type,
         frequency: s.frequency,
         start_date: s.next_expected_date,
         auto_post: false,
-        match_merchant_pattern: s.suggested_name,
+        match_merchant_pattern: matchPat,
         match_amount_tolerance_cents: Math.max(
           500,
           Math.round(Math.abs(s.average_amount_cents) * 0.15)
@@ -381,11 +454,43 @@ export default function RecurringScreen() {
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
-              <View style={styles.sectionHeader}>
-                <CalendarClock size={18} color={colors.info} />
-                <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
-                  90-Day Forecast
-                </Text>
+              <View style={styles.sectionHeaderRow}>
+                <View style={styles.sectionHeaderInline}>
+                  <CalendarClock size={18} color={colors.info} />
+                  <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
+                    {horizonDays}d Forecast
+                  </Text>
+                </View>
+                <View style={styles.horizonRow}>
+                  {HORIZONS.map((h) => {
+                    const active = horizonDays === h.days;
+                    return (
+                      <Pressable
+                        key={h.days}
+                        onPress={() => {
+                          setHorizonDays(h.days);
+                          void load(true, h.days);
+                        }}
+                        style={[
+                          styles.horizonPill,
+                          {
+                            backgroundColor: active ? colors.primary : colors.inputBg,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.micro,
+                            { color: active ? '#FFFFFF' : colors.textMuted, fontWeight: '700' },
+                          ]}
+                        >
+                          {h.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
               <View style={styles.summaryRow}>
                 <View style={styles.flex1}>
@@ -454,6 +559,32 @@ export default function RecurringScreen() {
                 contentContainerStyle={styles.pillRow}
               >
                 <Pressable
+                  onPress={() => setSelectedSeriesId('liquid_cash')}
+                  style={[
+                    styles.pill,
+                    {
+                      backgroundColor:
+                        selectedSeriesId === 'liquid_cash' ? colors.primaryMuted : colors.inputBg,
+                      borderColor:
+                        selectedSeriesId === 'liquid_cash' ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      {
+                        color:
+                          selectedSeriesId === 'liquid_cash'
+                            ? colors.primaryBright
+                            : colors.textMuted,
+                      },
+                    ]}
+                  >
+                    Liquid Cash
+                  </Text>
+                </Pressable>
+                <Pressable
                   onPress={() => setSelectedSeriesId('net_worth')}
                   style={[
                     styles.pill,
@@ -476,10 +607,10 @@ export default function RecurringScreen() {
                       },
                     ]}
                   >
-                    Total Net Worth
+                    Net Worth
                   </Text>
                 </Pressable>
-                {projection.accounts.map((acc) => {
+                {chartAccounts.map((acc) => {
                   const active = selectedSeriesId === acc.account_id;
                   return (
                     <Pressable
@@ -672,13 +803,22 @@ export default function RecurringScreen() {
                     >
                       {formatMoney(r.amount_cents, 'USD', { masked: privacyMask })}
                     </Text>
-                    <Pressable
-                      onPress={() => handleDeleteRule(r)}
-                      hitSlop={8}
-                      style={[styles.trashBtn, { backgroundColor: colors.dangerMuted }]}
-                    >
-                      <Trash2 size={14} color={colors.danger} />
-                    </Pressable>
+                    <View style={styles.ruleBtnRow}>
+                      <Pressable
+                        onPress={() => openEditModal(r)}
+                        hitSlop={8}
+                        style={[styles.trashBtn, { backgroundColor: colors.surfaceAlt }]}
+                      >
+                        <Pencil size={14} color={colors.textMuted} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleDeleteRule(r)}
+                        hitSlop={8}
+                        style={[styles.trashBtn, { backgroundColor: colors.dangerMuted }]}
+                      >
+                        <Trash2 size={14} color={colors.danger} />
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
               ))
@@ -838,7 +978,7 @@ export default function RecurringScreen() {
           >
             <View style={styles.modalHeader}>
               <Text style={[styles.sectionTitle, { color: colors.text, flex: 1, minWidth: 0 }]} numberOfLines={1}>
-                Add Recurring Rule
+                {editingRule ? 'Edit Recurring Rule' : 'Add Recurring Rule'}
               </Text>
               <Pressable onPress={() => setShowAdd(false)} hitSlop={8}>
                 <X size={20} color={colors.textMuted} />
@@ -1004,6 +1144,23 @@ export default function RecurringScreen() {
                 />
               </View>
 
+              {editingRule ? (
+                <View style={styles.switchRow}>
+                  <View style={styles.flex1}>
+                    <Text style={[styles.bodyMed, { color: colors.text }]}>Active</Text>
+                    <Text style={[styles.caption, { color: colors.textSubtle }]}>
+                      Include this rule in projections and upcoming bills.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={ruleActive}
+                    onValueChange={setRuleActive}
+                    ios_backgroundColor={colors.border}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                  />
+                </View>
+              ) : null}
+
               {ruleError ? (
                 <Text style={[styles.caption, { color: colors.danger, marginTop: spacing.sm }]}>
                   {ruleError}
@@ -1079,6 +1236,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     marginBottom: spacing.md,
+  },
+  sectionHeaderInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  horizonRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  horizonPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+  ruleBtnRow: {
+    flexDirection: 'row',
+    gap: 6,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

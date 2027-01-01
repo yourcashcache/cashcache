@@ -181,6 +181,8 @@ func (s *Server) handleUpdateTransaction(w http.ResponseWriter, r *http.Request)
 		MerchantName         *string `json:"merchant_name"`
 		CategoryID           *string `json:"category_id"`
 		ClearCategory        bool    `json:"clear_category"`
+		RecurringRuleID      *string `json:"recurring_rule_id"`
+		ClearRecurringRule   bool    `json:"clear_recurring_rule"`
 		ApplyToSimilar       bool    `json:"apply_to_similar"`
 		CreateRule           bool    `json:"create_rule"`
 		Type                 *string `json:"type"`
@@ -215,6 +217,24 @@ func (s *Server) handleUpdateTransaction(w http.ResponseWriter, r *http.Request)
 			existing.CategoryID = nil
 		} else {
 			existing.CategoryID = req.CategoryID
+		}
+	}
+	if req.ClearRecurringRule {
+		existing.RecurringRuleID = nil
+	} else if req.RecurringRuleID != nil {
+		rid := strings.TrimSpace(*req.RecurringRuleID)
+		if rid == "" {
+			existing.RecurringRuleID = nil
+		} else {
+			if _, err := s.store.GetRecurringRule(r.Context(), rid); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					writeError(w, http.StatusBadRequest, "recurring rule not found")
+					return
+				}
+				writeError(w, http.StatusInternalServerError, "failed to load recurring rule")
+				return
+			}
+			existing.RecurringRuleID = &rid
 		}
 	}
 	if req.Type != nil {

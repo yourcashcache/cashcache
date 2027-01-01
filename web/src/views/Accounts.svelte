@@ -624,7 +624,7 @@
           class="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-orange-400 sm:px-3.5 sm:text-sm"
         >
           <Coins class="h-4 w-4" />
-          Add Coin
+          Add Crypto
         </button>
         <button
           type="button"
@@ -964,7 +964,7 @@
                 }}
                 class="shrink-0 font-semibold text-orange-100 underline hover:text-white"
               >
-                Use Add Coin →
+                Use Add Crypto →
               </button>
             {/if}
           </div>

@@ -287,7 +287,7 @@
         class="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-orange-400"
       >
         <Plus class="h-3.5 w-3.5" />
-        Add Coin
+        Add Crypto
       </button>
     </div>
   </div>
@@ -376,7 +376,7 @@
               class="inline-flex items-center gap-1 rounded-lg border border-orange-500/35 bg-orange-500/10 px-2.5 py-1.5 text-xs font-medium text-orange-300 hover:bg-orange-500/20"
             >
               <Plus class="h-3.5 w-3.5" />
-              Add Coin
+              Add Crypto
             </button>
             <button
               type="button"
@@ -425,7 +425,7 @@
   <Modal
     open={true}
     onClose={() => (showModal = false)}
-    title={editingExisting ? 'Update Crypto Holding' : 'Add Crypto Coin'}
+    title={editingExisting ? 'Update Crypto Holding' : 'Add Crypto'}
     maxWidth="md"
     closeLabel="Close crypto coin modal"
   >

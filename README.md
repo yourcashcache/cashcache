@@ -45,7 +45,11 @@ A self-hosted personal finance platform shipped as a single static Go binary wit
    openssl rand -hex 32
    ```
 
-3. Start the container:
+3. Start the container using the pre-built multi-arch image (`linux/amd64`, `linux/arm64`):
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+   Or build locally from source instead:
    ```bash
    docker compose up -d --build
    ```

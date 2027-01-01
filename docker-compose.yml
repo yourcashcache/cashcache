@@ -1,7 +1,7 @@
 services:
   cashcache:
     build: .
-    image: cashcache:local
+    image: ghcr.io/yourcashcache/cashcache:latest
     container_name: cashcache
     restart: unless-stopped
     ports:

@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install web workspace dependencies
+        run: npm ci --workspace=@cashcache/core --workspace=cashcache-web
+      - name: Check @cashcache/core types
+        run: npm run check:core
+      - name: Check web app & form labels
+        run: npm run check:web
+      - name: Build embedded web assets
+        run: npm run build:web
+      - name: Check OpenAPI generated types freshness
+        run: |
+          npx openapi-typescript api/openapi.yaml -o /tmp/openapi.generated.ts
+          diff -u packages/core/src/openapi.generated.ts /tmp/openapi.generated.ts
+      - name: Vet Go packages
+        run: go vet ./...
+      - name: Test Go packages
+        run: go test -race ./...
+
+  docker:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+          labels: |
+            org.opencontainers.image.licenses=AGPL-3.0-only
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          VERSION: ${{ needs.docker.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          IMAGE_REF="ghcr.io/${REPO,,}:${VERSION}"
+          EXTRA_ARGS=()
+          if [[ "$TAG_NAME" == *-* ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          NOTES=$(printf "\n---\n\n### Container Image\n\nMulti-arch (\`linux/amd64\`, \`linux/arm64\`):\n\`\`\`bash\ndocker pull %s\n\`\`\`\n" "$IMAGE_REF")
+          gh release create "$TAG_NAME" \
+            --verify-tag \
+            --generate-notes \
+            --title "$TAG_NAME" \
+            --notes "$NOTES" \
+            "${EXTRA_ARGS[@]}"

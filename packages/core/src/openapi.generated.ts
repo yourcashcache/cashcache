@@ -7271,6 +7271,11 @@ export interface components {
             match_amount_tolerance_cents: number;
             is_active: boolean;
             notes?: string | null;
+            /** Format: int64 */
+            latest_actual_amount_cents?: number | null;
+            /** Format: date */
+            latest_actual_date?: string | null;
+            latest_actual_transaction_id?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -7443,6 +7448,11 @@ export interface components {
             title: string;
             detail: string;
             action_tab?: string;
+            rule_id?: string;
+            /** Format: int64 */
+            suggested_amount_cents?: number;
+            /** Format: date */
+            transaction_date?: string;
         };
         DashboardSummary: {
             month: string;

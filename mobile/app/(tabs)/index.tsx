@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -92,6 +93,7 @@ export default function HomeScreen() {
     DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w }))
   );
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [updatingAlertRuleId, setUpdatingAlertRuleId] = useState<string | null>(null);
 
   useEffect(() => {
     void Promise.all([
@@ -719,54 +721,108 @@ export default function HomeScreen() {
                               </View>
                               {(dashboard.alerts ?? []).map((alert, idx) => {
                                 const isWarn = alert.severity === 'warning';
+                                const canUpdateRule =
+                                  alert.kind === 'price_hike' &&
+                                  Boolean(alert.rule_id) &&
+                                  alert.suggested_amount_cents != null;
                                 return (
-                                  <Pressable
+                                  <View
                                     key={`${alert.kind}-${idx}`}
-                                    onPress={() => {
-                                      if (alert.kind === 'low_balance') {
-                                        router.replace('/(tabs)/recurring' as Href);
-                                      } else {
-                                        router.replace('/(tabs)/transactions' as Href);
-                                      }
-                                    }}
                                     style={[
-                                      styles.attentionRow,
                                       idx > 0 && { borderTopWidth: 1, borderTopColor: colors.borderSubtle },
+                                      { paddingVertical: spacing.xs },
                                     ]}
                                   >
-                                    <View
-                                      style={[
-                                        styles.alertBadge,
-                                        {
-                                          backgroundColor: isWarn
-                                            ? colors.warningMuted
-                                            : colors.infoMuted,
-                                        },
-                                      ]}
+                                    <Pressable
+                                      onPress={() => {
+                                        if (alert.kind === 'low_balance' || alert.kind === 'price_hike') {
+                                          router.replace('/(tabs)/recurring' as Href);
+                                        } else {
+                                          router.replace('/(tabs)/transactions' as Href);
+                                        }
+                                      }}
+                                      style={[styles.attentionRow, { paddingVertical: spacing.xs }]}
                                     >
-                                      <Text
+                                      <View
                                         style={[
-                                          styles.alertBadgeText,
-                                          { color: isWarn ? colors.warning : colors.info },
+                                          styles.alertBadge,
+                                          {
+                                            backgroundColor: isWarn
+                                              ? colors.warningMuted
+                                              : colors.infoMuted,
+                                          },
                                         ]}
                                       >
-                                        {alert.kind === 'low_balance'
-                                          ? 'LOW'
-                                          : alert.kind === 'price_hike'
-                                            ? 'HIKE'
-                                            : 'DUP'}
-                                      </Text>
-                                    </View>
-                                    <View style={styles.flex1}>
-                                      <Text style={[styles.attentionTitle, { color: colors.text }]} numberOfLines={1}>
-                                        {alert.title}
-                                      </Text>
-                                      <Text style={[styles.caption, { color: colors.textMuted }]} numberOfLines={2}>
-                                        {alert.detail}
-                                      </Text>
-                                    </View>
-                                    <ChevronRight size={16} color={colors.textSubtle} />
-                                  </Pressable>
+                                        <Text
+                                          style={[
+                                            styles.alertBadgeText,
+                                            { color: isWarn ? colors.warning : colors.info },
+                                          ]}
+                                        >
+                                          {alert.kind === 'low_balance'
+                                            ? 'LOW'
+                                            : alert.kind === 'price_hike'
+                                              ? 'HIKE'
+                                              : 'DUP'}
+                                        </Text>
+                                      </View>
+                                      <View style={styles.flex1}>
+                                        <Text style={[styles.attentionTitle, { color: colors.text }]} numberOfLines={1}>
+                                          {alert.title}
+                                        </Text>
+                                        <Text style={[styles.caption, { color: colors.textMuted }]} numberOfLines={2}>
+                                          {alert.detail}
+                                        </Text>
+                                      </View>
+                                      <ChevronRight size={16} color={colors.textSubtle} />
+                                    </Pressable>
+                                    {canUpdateRule && alert.rule_id && alert.suggested_amount_cents != null ? (
+                                      <Pressable
+                                        disabled={updatingAlertRuleId === alert.rule_id}
+                                        onPress={async () => {
+                                          const ruleId = alert.rule_id!;
+                                          const nextAmt = alert.suggested_amount_cents!;
+                                          setUpdatingAlertRuleId(ruleId);
+                                          try {
+                                            await api.updateRecurring(ruleId, {
+                                              amount_cents: nextAmt,
+                                              match_amount_tolerance_cents: Math.max(
+                                                500,
+                                                Math.round(Math.abs(nextAmt) * 0.15)
+                                              ),
+                                            });
+                                            await loadData(true);
+                                          } catch (e) {
+                                            Alert.alert(
+                                              'Update Failed',
+                                              e instanceof Error
+                                                ? e.message
+                                                : 'Unable to update recurring rule.'
+                                            );
+                                          } finally {
+                                            setUpdatingAlertRuleId(null);
+                                          }
+                                        }}
+                                        style={{
+                                          alignSelf: 'flex-start',
+                                          marginLeft: 50,
+                                          marginTop: 4,
+                                          marginBottom: 4,
+                                          paddingHorizontal: 10,
+                                          paddingVertical: 5,
+                                          borderRadius: radius.sm,
+                                          backgroundColor: colors.warning,
+                                          opacity: updatingAlertRuleId === alert.rule_id ? 0.6 : 1,
+                                        }}
+                                      >
+                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>
+                                          {updatingAlertRuleId === alert.rule_id
+                                            ? 'Updating…'
+                                            : `Update rule to ${formatMoney(alert.suggested_amount_cents, 'USD', { masked: privacyMask })}`}
+                                        </Text>
+                                      </Pressable>
+                                    ) : null}
+                                  </View>
                                 );
                               })}
                             </View>

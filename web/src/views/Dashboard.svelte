@@ -67,6 +67,7 @@
   let loading = $state(true);
   let error = $state('');
   let dismissedAlerts = $state<string[]>([]);
+  let updatingAlertRuleID = $state<string | null>(null);
   let dismissedMissing = $state<string[]>([]);
   let taxModalOpen = $state(false);
   let taxProfileData = $state<TaxProfileResponse | null>(null);
@@ -246,6 +247,24 @@
       .map((a) => ({ ...a, key: `${a.kind}:${a.title}` }))
       .filter((a) => !dismissedAlerts.includes(a.key))
   );
+
+  async function handleAcceptPriceHike(alert: (typeof visibleAlerts)[number]) {
+    if (!alert.rule_id || alert.suggested_amount_cents == null) return;
+    updatingAlertRuleID = alert.rule_id;
+    try {
+      const nextAmt = alert.suggested_amount_cents;
+      await api.updateRecurring(alert.rule_id, {
+        amount_cents: nextAmt,
+        match_amount_tolerance_cents: Math.max(500, Math.round(Math.abs(nextAmt) * 0.15))
+      });
+      ui.toast.success(`Updated recurring rule to ${formatMoney(nextAmt)}`);
+      await load();
+    } catch (err) {
+      ui.toast.error(err instanceof Error ? err.message : 'Failed to update recurring rule');
+    } finally {
+      updatingAlertRuleID = null;
+    }
+  }
 
   let nwSeriesValues = $derived((nwHistory?.series ?? []).map((p) => p.net_worth_cents / 100));
   let nwParts = $derived(formatMoneyParts(data?.net_worth_cents ?? 0));
@@ -1081,7 +1100,7 @@
                     <div class="space-y-2">
                       {#each visibleAlerts as alert}
                         <div
-                          class="flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs {alert.severity === 'warning'
+                          class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-4 py-2.5 text-xs {alert.severity === 'warning'
                             ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
                             : 'border-sky-500/40 bg-sky-500/10 text-sky-200'}"
                         >
@@ -1093,14 +1112,28 @@
                             <span class="font-semibold">{alert.title}</span>
                             <span class="ml-1.5 opacity-85">{alert.detail}</span>
                           </button>
-                          <button
-                            type="button"
-                            onclick={() => (dismissedAlerts = [...dismissedAlerts, alert.key])}
-                            class="shrink-0 opacity-70 hover:opacity-100"
-                            aria-label="Dismiss alert"
-                          >
-                            <X class="h-3.5 w-3.5" />
-                          </button>
+                          <div class="flex shrink-0 items-center gap-2">
+                            {#if alert.kind === 'price_hike' && alert.rule_id && alert.suggested_amount_cents != null}
+                              <button
+                                type="button"
+                                disabled={updatingAlertRuleID === alert.rule_id}
+                                onclick={() => void handleAcceptPriceHike(alert)}
+                                class="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-60"
+                              >
+                                {updatingAlertRuleID === alert.rule_id
+                                  ? 'Updating...'
+                                  : `Update rule to ${formatMoney(alert.suggested_amount_cents)}`}
+                              </button>
+                            {/if}
+                            <button
+                              type="button"
+                              onclick={() => (dismissedAlerts = [...dismissedAlerts, alert.key])}
+                              class="shrink-0 opacity-70 hover:opacity-100"
+                              aria-label="Dismiss alert"
+                            >
+                              <X class="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
                       {/each}
                     </div>

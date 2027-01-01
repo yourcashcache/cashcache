@@ -324,6 +324,27 @@ export default function RecurringScreen() {
     }
   };
 
+  const handleAcceptLatestAmount = async (rule: RecurringRule) => {
+    if (rule.latest_actual_amount_cents == null) return;
+    const k = `amt-${rule.id}`;
+    setBusyKey(k);
+    try {
+      const nextAmt = rule.latest_actual_amount_cents;
+      await api.updateRecurring(rule.id, {
+        amount_cents: nextAmt,
+        match_amount_tolerance_cents: Math.max(500, Math.round(Math.abs(nextAmt) * 0.15)),
+      });
+      await load(true);
+    } catch (e) {
+      Alert.alert(
+        'Update Failed',
+        e instanceof Error ? e.message : 'Unable to update recurring rule amount.'
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleDeleteRule = (rule: RecurringRule) => {
     Alert.alert(
       'Delete Rule',
@@ -768,58 +789,90 @@ export default function RecurringScreen() {
                 <View
                   key={r.id}
                   style={[
-                    styles.row,
+                    { paddingVertical: spacing.md },
                     idx > 0 && { borderTopWidth: 1, borderTopColor: colors.borderSubtle },
                   ]}
                 >
-                  <View style={styles.flex1}>
-                    <Text style={[styles.bodyMed, { color: colors.text }]} numberOfLines={1}>
-                      {r.name}
-                    </Text>
-                    <Text style={[styles.caption, { color: colors.textSubtle }]} numberOfLines={1}>
-                      {r.frequency} · Next {r.next_due_date}
-                      {r.account_name ? ` · ${r.account_name}` : ''}
-                    </Text>
-                    <View style={styles.badgeRow}>
-                      <View style={[styles.miniBadge, { backgroundColor: colors.surfaceAlt }]}>
-                        <Text style={[styles.micro, { color: colors.textMuted, textTransform: 'capitalize' }]}>
-                          {r.type}
-                        </Text>
-                      </View>
-                      {r.auto_post ? (
-                        <View style={[styles.miniBadge, { backgroundColor: colors.infoMuted }]}>
-                          <Text style={[styles.micro, { color: colors.info }]}>Auto-post</Text>
+                  <View style={styles.ruleMainRow}>
+                    <View style={styles.flex1}>
+                      <Text style={[styles.bodyMed, { color: colors.text }]} numberOfLines={1}>
+                        {r.name}
+                      </Text>
+                      <Text style={[styles.caption, { color: colors.textSubtle }]} numberOfLines={1}>
+                        {r.frequency} · Next {r.next_due_date}
+                        {r.account_name ? ` · ${r.account_name}` : ''}
+                      </Text>
+                      <View style={styles.badgeRow}>
+                        <View style={[styles.miniBadge, { backgroundColor: colors.surfaceAlt }]}>
+                          <Text style={[styles.micro, { color: colors.textMuted, textTransform: 'capitalize' }]}>
+                            {r.type}
+                          </Text>
                         </View>
-                      ) : null}
+                        {r.auto_post ? (
+                          <View style={[styles.miniBadge, { backgroundColor: colors.infoMuted }]}>
+                            <Text style={[styles.micro, { color: colors.info }]}>Auto-post</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </View>
+                    <View style={styles.ruleRight}>
+                      <Text
+                        style={[
+                          styles.amountText,
+                          { color: r.type === 'income' ? colors.primaryBright : colors.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {formatMoney(r.amount_cents, 'USD', { masked: privacyMask })}
+                      </Text>
+                      <View style={styles.ruleBtnRow}>
+                        <Pressable
+                          onPress={() => openEditModal(r)}
+                          hitSlop={8}
+                          style={[styles.trashBtn, { backgroundColor: colors.surfaceAlt }]}
+                        >
+                          <Pencil size={14} color={colors.textMuted} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => handleDeleteRule(r)}
+                          hitSlop={8}
+                          style={[styles.trashBtn, { backgroundColor: colors.dangerMuted }]}
+                        >
+                          <Trash2 size={14} color={colors.danger} />
+                        </Pressable>
+                      </View>
                     </View>
                   </View>
-                  <View style={styles.ruleRight}>
-                    <Text
+                  {r.is_active &&
+                  r.latest_actual_amount_cents != null &&
+                  r.latest_actual_amount_cents !== r.amount_cents ? (
+                    <View
                       style={[
-                        styles.amountText,
-                        { color: r.type === 'income' ? colors.primaryBright : colors.text },
+                        styles.priceChangeBanner,
+                        { backgroundColor: colors.warningMuted, borderColor: colors.warning },
                       ]}
-                      numberOfLines={1}
                     >
-                      {formatMoney(r.amount_cents, 'USD', { masked: privacyMask })}
-                    </Text>
-                    <View style={styles.ruleBtnRow}>
-                      <Pressable
-                        onPress={() => openEditModal(r)}
-                        hitSlop={8}
-                        style={[styles.trashBtn, { backgroundColor: colors.surfaceAlt }]}
+                      <Text
+                        style={[styles.micro, { color: colors.warning, flex: 1, minWidth: 0 }]}
+                        numberOfLines={1}
                       >
-                        <Pencil size={14} color={colors.textMuted} />
-                      </Pressable>
+                        Latest: {formatMoney(r.latest_actual_amount_cents, 'USD', { masked: privacyMask })}
+                        {r.latest_actual_date ? ` (${r.latest_actual_date})` : ''}
+                      </Text>
                       <Pressable
-                        onPress={() => handleDeleteRule(r)}
-                        hitSlop={8}
-                        style={[styles.trashBtn, { backgroundColor: colors.dangerMuted }]}
+                        disabled={busyKey === `amt-${r.id}`}
+                        onPress={() => void handleAcceptLatestAmount(r)}
+                        style={[
+                          styles.priceChangeBtn,
+                          { backgroundColor: colors.warning, opacity: busyKey === `amt-${r.id}` ? 0.6 : 1 },
+                        ]}
                       >
-                        <Trash2 size={14} color={colors.danger} />
+                        <Text style={[styles.micro, { color: '#0F172A', fontWeight: '700' }]}>
+                          {busyKey === `amt-${r.id}` ? 'Updating…' : 'Update'}
+                        </Text>
                       </Pressable>
                     </View>
-                  </View>
+                  ) : null}
                 </View>
               ))
             )}
@@ -1255,6 +1308,29 @@ const styles = StyleSheet.create({
   ruleBtnRow: {
     flexDirection: 'row',
     gap: 6,
+  },
+  ruleMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  priceChangeBanner: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  priceChangeBtn: {
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    flexShrink: 0,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

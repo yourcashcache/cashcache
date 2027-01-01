@@ -4462,6 +4462,9 @@ components:
         match_amount_tolerance_cents: { type: integer, format: int64 }
         is_active: { type: boolean }
         notes: { type: [string, "null"] }
+        latest_actual_amount_cents: { type: [integer, "null"], format: int64 }
+        latest_actual_date: { type: [string, "null"], format: date }
+        latest_actual_transaction_id: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
@@ -4656,6 +4659,9 @@ components:
         title: { type: string }
         detail: { type: string }
         action_tab: { type: string }
+        rule_id: { type: string }
+        suggested_amount_cents: { type: integer, format: int64 }
+        transaction_date: { type: string, format: date }
 
     DashboardSummary:
       type: object

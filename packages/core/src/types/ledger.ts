@@ -129,6 +129,9 @@ export interface RecurringRule {
   match_amount_tolerance_cents?: number;
   is_active: boolean;
   notes?: string;
+  latest_actual_amount_cents?: number | null;
+  latest_actual_date?: string | null;
+  latest_actual_transaction_id?: string | null;
 }
 
 export interface ProjectedEvent {
@@ -181,6 +184,9 @@ export interface DashboardAlert {
   title: string;
   detail: string;
   action_tab?: string;
+  rule_id?: string;
+  suggested_amount_cents?: number;
+  transaction_date?: string;
 }
 
 export interface MissingInfoItem {

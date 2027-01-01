@@ -65,6 +65,7 @@
 
   let modalOpen = $state(false);
   let editingRule = $state<RecurringRule | null>(null);
+  let updatingRuleAmountID = $state<string | null>(null);
 
   function suggestionKey(s: RecurringSuggestion): string {
     return `${s.account_id}|${(s.match_pattern || s.suggested_name).toLowerCase().trim()}`;
@@ -490,6 +491,25 @@
       await load(horizonDays);
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to update rule status';
+    }
+  }
+
+  async function handleAcceptLatestAmount(rule: RecurringRule) {
+    if (rule.latest_actual_amount_cents == null) return;
+    updatingRuleAmountID = rule.id;
+    error = '';
+    try {
+      const nextAmt = rule.latest_actual_amount_cents;
+      await api.updateRecurring(rule.id, {
+        amount_cents: nextAmt,
+        match_amount_tolerance_cents: Math.max(500, Math.round(Math.abs(nextAmt) * 0.15))
+      });
+      notice = `Updated "${rule.name}" to ${formatMoney(nextAmt)}.`;
+      await load(horizonDays);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Failed to update rule amount';
+    } finally {
+      updatingRuleAmountID = null;
     }
   }
 
@@ -1046,54 +1066,73 @@
       {:else}
         <div class="divide-y divide-slate-800/70">
           {#each rules as rule (rule.id)}
-            <div class="flex items-center justify-between gap-3 py-2.5 text-sm {rule.is_active ? '' : 'opacity-55'}">
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="truncate font-medium text-white">{rule.name}</span>
-                  {#if !rule.is_active}
-                    <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">Paused</span>
-                  {/if}
-                  {#if rule.category_name}
-                    <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{rule.category_name}</span>
-                  {/if}
+            <div class="py-2.5 text-sm {rule.is_active ? '' : 'opacity-55'}">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate font-medium text-white">{rule.name}</span>
+                    {#if !rule.is_active}
+                      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">Paused</span>
+                    {/if}
+                    {#if rule.category_name}
+                      <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{rule.category_name}</span>
+                    {/if}
+                  </div>
+                  <div class="mt-0.5 truncate text-xs text-slate-500">
+                    <span class="capitalize">{rule.frequency}</span> · Next: {rule.next_due_date} · {rule.account_name}
+                    {#if rule.auto_post}
+                      <span class="text-emerald-400">· Auto-post</span>
+                    {/if}
+                  </div>
                 </div>
-                <div class="mt-0.5 truncate text-xs text-slate-500">
-                  <span class="capitalize">{rule.frequency}</span> · Next: {rule.next_due_date} · {rule.account_name}
-                  {#if rule.auto_post}
-                    <span class="text-emerald-400">· Auto-post</span>
-                  {/if}
+                <div class="flex shrink-0 items-center gap-1">
+                  <span class="mr-1 font-medium whitespace-nowrap tabular-nums {rule.amount_cents >= 0 ? 'text-emerald-400' : 'text-slate-100'}">
+                    {formatMoney(rule.amount_cents)}
+                  </span>
+                  <button
+                    onclick={() => openEditRule(rule)}
+                    class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-white"
+                    title="Edit rule"
+                  >
+                    <Pencil class="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onclick={() => void handleToggleActive(rule)}
+                    class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-sky-300"
+                    title={rule.is_active ? 'Pause rule' : 'Resume rule'}
+                  >
+                    {#if rule.is_active}
+                      <Pause class="h-3.5 w-3.5" />
+                    {:else}
+                      <Play class="h-3.5 w-3.5" />
+                    {/if}
+                  </button>
+                  <button
+                    onclick={() => void handleDelete(rule.id, rule.name)}
+                    class="rounded p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
+                    title="Delete rule"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <span class="mr-1 font-medium whitespace-nowrap tabular-nums {rule.amount_cents >= 0 ? 'text-emerald-400' : 'text-slate-100'}">
-                  {formatMoney(rule.amount_cents)}
-                </span>
-                <button
-                  onclick={() => openEditRule(rule)}
-                  class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-white"
-                  title="Edit rule"
-                >
-                  <Pencil class="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onclick={() => void handleToggleActive(rule)}
-                  class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-sky-300"
-                  title={rule.is_active ? 'Pause rule' : 'Resume rule'}
-                >
-                  {#if rule.is_active}
-                    <Pause class="h-3.5 w-3.5" />
-                  {:else}
-                    <Play class="h-3.5 w-3.5" />
-                  {/if}
-                </button>
-                <button
-                  onclick={() => void handleDelete(rule.id, rule.name)}
-                  class="rounded p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
-                  title="Delete rule"
-                >
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
-              </div>
+              {#if rule.is_active && rule.latest_actual_amount_cents != null && rule.latest_actual_amount_cents !== rule.amount_cents}
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                  <span class="tabular-nums">
+                    Latest charge <strong>{formatMoney(rule.latest_actual_amount_cents)}</strong>{#if rule.latest_actual_date} on {rule.latest_actual_date}{/if}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={updatingRuleAmountID === rule.id}
+                    onclick={() => void handleAcceptLatestAmount(rule)}
+                    class="rounded-md bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-60"
+                  >
+                    {updatingRuleAmountID === rule.id
+                      ? 'Updating...'
+                      : `Update to ${formatMoney(rule.latest_actual_amount_cents)}`}
+                  </button>
+                </div>
+              {/if}
             </div>
           {/each}
         </div>

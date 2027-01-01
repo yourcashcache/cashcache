@@ -215,11 +215,14 @@ type MissingInfoItem struct {
 }
 
 type DashboardAlert struct {
-	Severity  string `json:"severity"` // warning | info
-	Kind      string `json:"kind"`     // low_balance | duplicate | price_hike
-	Title     string `json:"title"`
-	Detail    string `json:"detail"`
-	ActionTab string `json:"action_tab,omitempty"`
+	Severity             string `json:"severity"` // warning | info
+	Kind                 string `json:"kind"`     // low_balance | duplicate | price_hike
+	Title                string `json:"title"`
+	Detail               string `json:"detail"`
+	ActionTab            string `json:"action_tab,omitempty"`
+	RuleID               string `json:"rule_id,omitempty"`
+	SuggestedAmountCents *int64 `json:"suggested_amount_cents,omitempty"`
+	TransactionDate      string `json:"transaction_date,omitempty"`
 }
 
 type DashboardSummary struct {

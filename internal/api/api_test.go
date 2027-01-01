@@ -1693,16 +1693,63 @@ func TestAllSevenEnhancements(t *testing.T) {
 		t.Fatalf("expected dashboard alerts, got status=%d alerts=%+v", resp.StatusCode, dash.Alerts)
 	}
 	foundDup, foundHike := false, false
+	var hikeRuleID string
+	var hikeSuggested int64
 	for _, al := range dash.Alerts {
 		if al.Kind == "duplicate" {
 			foundDup = true
 		}
 		if al.Kind == "price_hike" {
 			foundHike = true
+			hikeRuleID = al.RuleID
+			if al.SuggestedAmountCents != nil {
+				hikeSuggested = *al.SuggestedAmountCents
+			}
 		}
 	}
 	if !foundDup || !foundHike {
 		t.Fatalf("expected duplicate and price_hike alerts, got %+v", dash.Alerts)
+	}
+	if hikeRuleID == "" || hikeSuggested == 0 {
+		t.Fatalf("expected price_hike alert to include rule_id and suggested_amount_cents, got %+v", dash.Alerts)
+	}
+
+	// Verify GET /api/v1/recurring attaches latest_actual_amount_cents before update and clears after update
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/recurring", nil)
+	var recList struct {
+		Rules []domain.RecurringRule `json:"rules"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&recList)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list recurring status=%d", resp.StatusCode)
+	}
+	var foundLatest bool
+	for _, rl := range recList.Rules {
+		if rl.ID == hikeRuleID && rl.LatestActualAmountCents != nil && *rl.LatestActualAmountCents == hikeSuggested && rl.LatestActualDate != nil {
+			foundLatest = true
+			break
+		}
+	}
+	if !foundLatest {
+		t.Fatalf("expected rule %s to include latest_actual_amount_cents=%d, got %+v", hikeRuleID, hikeSuggested, recList.Rules)
+	}
+
+	resp = doReq(t, client, http.MethodPatch, ts.URL+"/api/v1/recurring/"+hikeRuleID, map[string]any{
+		"amount_cents": hikeSuggested,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update recurring amount status=%d", resp.StatusCode)
+	}
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/recurring", nil)
+	recList.Rules = nil
+	_ = json.NewDecoder(resp.Body).Decode(&recList)
+	resp.Body.Close()
+	for _, rl := range recList.Rules {
+		if rl.ID == hikeRuleID && rl.LatestActualAmountCents != nil {
+			t.Fatalf("expected latest_actual_amount_cents cleared after updating rule amount, got %+v", rl)
+		}
 	}
 
 	// 6. Goals CRUD (linked account + manual)

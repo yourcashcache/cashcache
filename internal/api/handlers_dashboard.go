@@ -233,23 +233,37 @@ func computeDashboardAlerts(
 		}
 		expected := -rl.AmountCents
 		for _, t := range recentTxns {
-			if t.AccountID != rl.AccountID || t.AmountCents >= 0 || t.Status != "posted" {
+			if t.AmountCents >= 0 || t.Status != "posted" {
 				continue
 			}
-			hay := strings.ToLower(t.OriginalDescription + " " + t.DisplayName)
-			if !strings.Contains(hay, pattern) {
-				continue
+			linkedToRule := t.RecurringRuleID != nil && *t.RecurringRuleID == rl.ID
+			if !linkedToRule {
+				if t.AccountID != rl.AccountID {
+					continue
+				}
+				merch := ""
+				if t.MerchantName != nil {
+					merch = *t.MerchantName
+				}
+				hay := strings.ToLower(t.OriginalDescription + " " + merch + " " + t.DisplayName)
+				if !strings.Contains(hay, pattern) {
+					continue
+				}
 			}
 			actual := -t.AmountCents
 			diff := actual - expected
 			if diff >= 200 && actual*100 > expected*110 {
 				hikeCount++
+				suggested := t.AmountCents
 				alerts = append(alerts, domain.DashboardAlert{
-					Severity:  "warning",
-					Kind:      "price_hike",
-					Title:     fmt.Sprintf("Price increase: %s", rl.Name),
-					Detail:    fmt.Sprintf("Charged $%.2f on %s (expected ~$%.2f)", float64(actual)/100.0, t.Date, float64(expected)/100.0),
-					ActionTab: "recurring",
+					Severity:             "warning",
+					Kind:                 "price_hike",
+					Title:                fmt.Sprintf("Price increase: %s", rl.Name),
+					Detail:               fmt.Sprintf("Charged $%.2f on %s (expected ~$%.2f)", float64(actual)/100.0, t.Date, float64(expected)/100.0),
+					ActionTab:            "recurring",
+					RuleID:               rl.ID,
+					SuggestedAmountCents: &suggested,
+					TransactionDate:      t.Date,
 				})
 				break
 			}

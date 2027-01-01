@@ -23,6 +23,9 @@ type RecurringRule struct {
 	MatchAmountToleranceCents int64   `json:"match_amount_tolerance_cents"`
 	IsActive                  bool    `json:"is_active"`
 	Notes                     *string `json:"notes,omitempty"`
+	LatestActualAmountCents   *int64  `json:"latest_actual_amount_cents,omitempty"`
+	LatestActualDate          *string `json:"latest_actual_date,omitempty"`
+	LatestActualTransactionID *string `json:"latest_actual_transaction_id,omitempty"`
 	CreatedAt                 string  `json:"created_at"`
 	UpdatedAt                 string  `json:"updated_at"`
 }

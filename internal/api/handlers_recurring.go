@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -20,7 +21,117 @@ func (s *Server) handleListRecurring(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to list recurring rules")
 		return
 	}
+	s.attachLatestRecurringAmounts(r.Context(), rules)
 	writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
+}
+
+func (s *Server) attachLatestRecurringAmounts(ctx context.Context, rules []domain.RecurringRule) {
+	hasActive := false
+	for i := range rules {
+		if rules[i].IsActive && rules[i].AmountCents != 0 {
+			hasActive = true
+			break
+		}
+	}
+	if !hasActive {
+		return
+	}
+
+	today := domain.TodayISO()
+	todayTime, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		todayTime = time.Now().UTC()
+	}
+	cutoff := todayTime.AddDate(0, 0, -120).Format("2006-01-02")
+
+	txns := make([]domain.Transaction, 0, 500)
+	for page := 0; page < 2; page++ {
+		batch, _, err := s.store.ListTransactions(ctx, domain.TransactionFilter{
+			StartDate: cutoff,
+			Status:    "posted",
+			Limit:     500,
+			Offset:    page * 500,
+		})
+		if err != nil || len(batch) == 0 {
+			break
+		}
+		txns = append(txns, batch...)
+		if len(batch) < 500 {
+			break
+		}
+	}
+	if len(txns) == 0 {
+		return
+	}
+
+	for i := range rules {
+		r := &rules[i]
+		if !r.IsActive || r.AmountCents == 0 {
+			continue
+		}
+
+		// 1. Prefer the newest posted transaction explicitly linked to this rule.
+		var latest *domain.Transaction
+		for j := range txns {
+			t := &txns[j]
+			if t.RecurringRuleID != nil && *t.RecurringRuleID == r.ID {
+				latest = t
+				break
+			}
+		}
+
+		// 2. Fallback: newest posted transaction matching pattern on the same account with sanity bounds.
+		if latest == nil {
+			pattern := strings.ToLower(strings.TrimSpace(r.Name))
+			if r.MatchMerchantPattern != nil && strings.TrimSpace(*r.MatchMerchantPattern) != "" {
+				pattern = strings.ToLower(strings.TrimSpace(*r.MatchMerchantPattern))
+			}
+			if len(pattern) >= 3 {
+				ruleNeg := r.AmountCents < 0
+				absRule := r.AmountCents
+				if absRule < 0 {
+					absRule = -absRule
+				}
+				for j := range txns {
+					t := &txns[j]
+					if t.AccountID != r.AccountID || t.AmountCents == 0 || (t.AmountCents < 0) != ruleNeg {
+						continue
+					}
+					merch := ""
+					if t.MerchantName != nil {
+						merch = *t.MerchantName
+					}
+					hay := strings.ToLower(t.OriginalDescription + " " + merch + " " + t.DisplayName)
+					if !strings.Contains(hay, pattern) {
+						continue
+					}
+					absTxn := t.AmountCents
+					if absTxn < 0 {
+						absTxn = -absTxn
+					}
+					absDiff := absTxn - absRule
+					if absDiff < 0 {
+						absDiff = -absDiff
+					}
+					inRatio := absTxn*2 >= absRule && absTxn <= absRule*2
+					if !inRatio && absDiff > 2500 {
+						continue
+					}
+					latest = t
+					break
+				}
+			}
+		}
+
+		if latest != nil && latest.AmountCents != r.AmountCents {
+			amt := latest.AmountCents
+			dt := latest.Date
+			tid := latest.ID
+			r.LatestActualAmountCents = &amt
+			r.LatestActualDate = &dt
+			r.LatestActualTransactionID = &tid
+		}
+	}
 }
 
 func (s *Server) handleCreateRecurring(w http.ResponseWriter, r *http.Request) {

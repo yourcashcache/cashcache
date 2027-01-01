@@ -52,6 +52,33 @@ type BackupInfo struct {
 	CreatedAt string `json:"created_at"`
 }
 
+const ExternalServicesPrefsKey = "external_services_prefs_v1"
+
+// ExternalServicesPrefs controls owner-level opt-in toggles for keyless outbound HTTP lookups.
+type ExternalServicesPrefs struct {
+	MarketQuotesEnabled     bool `json:"market_quotes_enabled"`
+	ExpenseRatiosEnabled    bool `json:"expense_ratios_enabled"`
+	MortgageRatesEnabled    bool `json:"mortgage_rates_enabled"`
+	InstitutionIconsEnabled bool `json:"institution_icons_enabled"`
+}
+
+// ExternalServicesStatus pairs saved owner preferences with host env kill-switch flags.
+type ExternalServicesStatus struct {
+	ExternalServicesPrefs
+	MarketDataEnvEnabled bool `json:"market_data_env_enabled"`
+}
+
+// DefaultExternalServicesPrefs returns the default outbound lookup preferences.
+// Expense ratio Yahoo lookups default to off (opt-in) so users control fc.yahoo.com access.
+func DefaultExternalServicesPrefs() ExternalServicesPrefs {
+	return ExternalServicesPrefs{
+		MarketQuotesEnabled:     true,
+		ExpenseRatiosEnabled:    false,
+		MortgageRatesEnabled:    true,
+		InstitutionIconsEnabled: true,
+	}
+}
+
 type Session struct {
 	ID         string  `json:"id"`
 	UserID     string  `json:"user_id"`

@@ -145,6 +145,22 @@ func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, 
 	if s.auth != nil {
 		s.auth.SetLockPrefsLoader(s.loadAppLockPrefs)
 	}
+	if s.marketData != nil {
+		s.marketData.SetPrefsLoader(func(ctx context.Context) (bool, bool) {
+			p := s.loadExternalServicesPrefs(ctx)
+			return p.MarketQuotesEnabled, p.ExpenseRatiosEnabled
+		})
+	}
+	if s.mortgage != nil {
+		s.mortgage.SetEnabledChecker(func(ctx context.Context) bool {
+			return s.loadExternalServicesPrefs(ctx).MortgageRatesEnabled
+		})
+	}
+	if s.icons != nil {
+		s.icons.SetEnabledChecker(func(ctx context.Context) bool {
+			return s.loadExternalServicesPrefs(ctx).InstitutionIconsEnabled
+		})
+	}
 	s.migrateLegacyPasskeys(context.Background())
 	s.handler = s.buildRouter()
 	return s
@@ -296,6 +312,10 @@ func (s *Server) buildRouter() http.Handler {
 					admin.Post("/system/integrations/card-rewards-catalog/refresh", s.handleRefreshCardRewardsCatalog)
 					admin.Put("/system/integrations/card-rewards-catalog/auto-sync", s.handleSaveCardRewardsAutoSync)
 					admin.Delete("/system/integrations/card-rewards-catalog", s.handleResetCardRewardsCatalog)
+
+					admin.Get("/system/integrations/external-services", s.handleGetExternalServices)
+					admin.Put("/system/integrations/external-services", s.handleSaveExternalServices)
+					admin.Delete("/system/integrations/external-services/expense-ratio-cache", s.handleClearExpenseRatioCache)
 				})
 
 				priv.With(auth.RequireSameOriginNavigation).Get("/export/json", s.handleExportJSON)

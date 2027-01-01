@@ -23,6 +23,7 @@ import {
   Database,
   Eye,
   Fingerprint,
+  Globe,
   KeyRound,
   Landmark,
   Lock,
@@ -43,6 +44,8 @@ import type {
   CardRewardsSettings,
   CMSIntegrationStatus,
   DeviceTokenInfo,
+  ExternalServicesPrefs,
+  ExternalServicesStatus,
   NotificationPrefs,
   TaxProfileResponse,
   TOTPSetupResponse,
@@ -186,6 +189,16 @@ export default function SettingsScreen() {
   const [addingUser, setAddingUser] = useState(false);
   const [addUserError, setAddUserError] = useState<string | null>(null);
 
+  // External Internet Services toggles (owner only)
+  const [extServices, setExtServices] = useState<ExternalServicesStatus>({
+    market_quotes_enabled: true,
+    expense_ratios_enabled: false,
+    mortgage_rates_enabled: true,
+    institution_icons_enabled: true,
+    market_data_env_enabled: true,
+  });
+  const [extBusy, setExtBusy] = useState(false);
+
   // CMS Marketplace API key (owner only)
   const [cmsStatus, setCmsStatus] = useState<CMSIntegrationStatus>({
     configured: false,
@@ -284,6 +297,10 @@ export default function SettingsScreen() {
             api
               .getCMSIntegration()
               .then((res) => setCmsStatus(res))
+              .catch(() => {}),
+            api
+              .getExternalServices()
+              .then((res) => setExtServices(res))
               .catch(() => {})
           );
         }
@@ -554,6 +571,27 @@ export default function SettingsScreen() {
       setRewardsErr(e instanceof Error ? e.message : 'Failed to reset catalog.');
     } finally {
       setRewardsBusy(false);
+    }
+  };
+
+  const saveExtPatch = async (patch: Partial<ExternalServicesPrefs>) => {
+    setExtBusy(true);
+    try {
+      const next = await api.saveExternalServices({
+        market_quotes_enabled: extServices.market_quotes_enabled,
+        expense_ratios_enabled: extServices.expense_ratios_enabled,
+        mortgage_rates_enabled: extServices.mortgage_rates_enabled,
+        institution_icons_enabled: extServices.institution_icons_enabled,
+        ...patch,
+      });
+      setExtServices(next);
+    } catch (e) {
+      Alert.alert(
+        'Save Failed',
+        e instanceof Error ? e.message : 'Unable to update external service settings.'
+      );
+    } finally {
+      setExtBusy(false);
     }
   };
 
@@ -1768,6 +1806,121 @@ export default function SettingsScreen() {
             >
               <View style={styles.sectionHeaderBetween}>
                 <View style={styles.sectionHeaderInline}>
+                  <Globe size={18} color={colors.primary} />
+                  <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
+                    External Services
+                  </Text>
+                </View>
+                <Pressable
+                  disabled={extBusy}
+                  onPress={() =>
+                    void saveExtPatch({
+                      market_quotes_enabled: false,
+                      expense_ratios_enabled: false,
+                      mortgage_rates_enabled: false,
+                      institution_icons_enabled: false,
+                    })
+                  }
+                  style={[
+                    styles.smallBtnOutline,
+                    { borderColor: colors.border, opacity: extBusy ? 0.5 : 1 },
+                  ]}
+                >
+                  <Text style={[styles.micro, { color: colors.textMuted }]}>Disable All</Text>
+                </Pressable>
+              </View>
+              <Text style={[styles.caption, { color: colors.textMuted, marginBottom: spacing.sm }]}>
+                Toggle automatic, keyless internet lookups. Manual overrides and cached data always work offline.
+              </Text>
+              {(
+                [
+                  {
+                    key: 'market_quotes_enabled' as const,
+                    title: 'Live Market Quotes',
+                    sub: 'Yahoo Finance prices & benchmarks',
+                    val: extServices.market_quotes_enabled,
+                  },
+                  {
+                    key: 'expense_ratios_enabled' as const,
+                    title: 'Auto-Fetch Expense Ratios',
+                    sub: 'Opt-in 30d Yahoo fundProfile cache',
+                    val: extServices.expense_ratios_enabled,
+                  },
+                  {
+                    key: 'mortgage_rates_enabled' as const,
+                    title: 'Live Mortgage Rates',
+                    sub: 'FRED 30Y/15Y & 10Y Treasury',
+                    val: extServices.mortgage_rates_enabled,
+                  },
+                  {
+                    key: 'institution_icons_enabled' as const,
+                    title: 'Institution Logos',
+                    sub: 'Domain & favicon fetching',
+                    val: extServices.institution_icons_enabled,
+                  },
+                ]
+              ).map((item, idx) => (
+                <View
+                  key={item.key}
+                  style={[
+                    styles.switchRow,
+                    idx > 0 && { borderTopWidth: 1, borderTopColor: colors.borderSubtle, paddingTop: spacing.sm },
+                    { marginTop: spacing.xs },
+                  ]}
+                >
+                  <View style={styles.flex1}>
+                    <Text style={[styles.captionBold, { color: colors.text }]}>{item.title}</Text>
+                    <Text style={[styles.micro, { color: colors.textSubtle }]}>{item.sub}</Text>
+                  </View>
+                  <Switch
+                    disabled={extBusy}
+                    value={item.val}
+                    onValueChange={(v) => void saveExtPatch({ [item.key]: v })}
+                    ios_backgroundColor={colors.border}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                  />
+                </View>
+              ))}
+              <Pressable
+                disabled={extBusy}
+                onPress={async () => {
+                  setExtBusy(true);
+                  try {
+                    await api.clearExpenseRatioCache();
+                    Alert.alert('Cleared', 'Cached Yahoo fund expense ratios cleared.');
+                  } catch (e) {
+                    Alert.alert(
+                      'Error',
+                      e instanceof Error ? e.message : 'Unable to clear expense ratio cache.'
+                    );
+                  } finally {
+                    setExtBusy(false);
+                  }
+                }}
+                style={[
+                  styles.smallBtnOutline,
+                  {
+                    borderColor: colors.border,
+                    alignSelf: 'flex-start',
+                    marginTop: spacing.md,
+                    opacity: extBusy ? 0.5 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.micro, { color: colors.textMuted }]}>
+                  Clear Expense Ratio Cache
+                </Text>
+              </Pressable>
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.sectionHeaderBetween}>
+                <View style={styles.sectionHeaderInline}>
                   <KeyRound size={18} color={colors.primary} />
                   <Text style={[styles.sectionTitle, { color: colors.text }]} numberOfLines={1}>
                     CMS Marketplace API
@@ -2716,6 +2869,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  smallBtnOutline: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
   },
   flex1: { flex: 1, minWidth: 0 },
   tabular: { ...tabularNums },

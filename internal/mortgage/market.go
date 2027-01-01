@@ -59,6 +59,9 @@ type MarketRates struct {
 	Warning           string        `json:"warning,omitempty"`
 }
 
+// ErrMarketRatesDisabled indicates live FRED mortgage rate lookups are turned off in Settings.
+var ErrMarketRatesDisabled = errors.New("live mortgage rate lookups are disabled in Settings")
+
 // Service fetches/caches benchmark mortgage rates and persists per-account loan profiles.
 type Service struct {
 	store           store.Store
@@ -66,6 +69,7 @@ type Service struct {
 	baseURL         string
 	logger          *slog.Logger
 	forceRefreshGap time.Duration
+	enabledChecker  func(ctx context.Context) bool
 	mu              sync.Mutex
 	fetching        bool
 }
@@ -92,6 +96,23 @@ func (s *Service) SetBaseURL(u string) {
 	}
 }
 
+// SetEnabledChecker installs a callback controlling whether outbound FRED fetches are permitted.
+func (s *Service) SetEnabledChecker(fn func(ctx context.Context) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.enabledChecker = fn
+}
+
+func (s *Service) isFetchEnabled(ctx context.Context) bool {
+	s.mu.Lock()
+	fn := s.enabledChecker
+	s.mu.Unlock()
+	if fn == nil {
+		return true
+	}
+	return fn(ctx)
+}
+
 // GetMarketRates returns cached Freddie Mac PMMS 30Y/15Y and 10Y Treasury rates,
 // refreshing from FRED when the 12-hour cache has expired or forceRefresh is true (respecting a 5-min cooldown).
 // Network I/O runs without holding s.mu to prevent blocking concurrent readers.
@@ -107,6 +128,16 @@ func (s *Service) GetMarketRates(ctx context.Context, forceRefresh bool) (*Marke
 				return &cp, nil
 			}
 		}
+	}
+
+	if !s.isFetchEnabled(ctx) {
+		if cached != nil {
+			cp := *cached
+			cp.Stale = true
+			cp.Warning = "Live FRED mortgage rate lookups are disabled in Settings."
+			return &cp, nil
+		}
+		return nil, ErrMarketRatesDisabled
 	}
 
 	s.mu.Lock()

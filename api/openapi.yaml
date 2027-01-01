@@ -3173,6 +3173,50 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/system/integrations/external-services:
+    get:
+      tags: [System]
+      summary: Get owner toggles for keyless outbound internet lookups (owner only)
+      responses:
+        "200":
+          description: External services preferences and env kill-switch flags
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalServicesStatus"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [System]
+      summary: Save owner toggles for keyless outbound internet lookups (owner only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalServicesPrefs"
+      responses:
+        "200":
+          description: Updated external services status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalServicesStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/system/integrations/external-services/expense-ratio-cache:
+    delete:
+      tags: [System]
+      summary: Clear cached Yahoo fund expense ratios (owner only)
+      responses:
+        "200":
+          $ref: "#/components/responses/OkResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/v1/transactions/review-queue:
     get:
       tags: [Transactions]
@@ -5252,3 +5296,24 @@ components:
         annual_retirement_spend_cents: { type: integer, format: int64 }
         safe_withdrawal_rate_pct: { type: number }
         updated_at: { type: string, format: date-time }
+
+    ExternalServicesPrefs:
+      type: object
+      required:
+        - market_quotes_enabled
+        - expense_ratios_enabled
+        - mortgage_rates_enabled
+        - institution_icons_enabled
+      properties:
+        market_quotes_enabled: { type: boolean }
+        expense_ratios_enabled: { type: boolean }
+        mortgage_rates_enabled: { type: boolean }
+        institution_icons_enabled: { type: boolean }
+
+    ExternalServicesStatus:
+      allOf:
+        - $ref: "#/components/schemas/ExternalServicesPrefs"
+        - type: object
+          required: [market_data_env_enabled]
+          properties:
+            market_data_env_enabled: { type: boolean }

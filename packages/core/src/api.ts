@@ -22,6 +22,8 @@ import type {
   DeviceLoginResponse,
   DeviceTokenInfo,
   DocumentMeta,
+  ExternalServicesPrefs,
+  ExternalServicesStatus,
   Goal,
   HealthcareQuoteResponse,
   HoldingDetail,
@@ -853,6 +855,17 @@ export function createApiClient(options: ApiClientOptions = {}) {
       request<{ ok: boolean; sample_county: string }>('/system/integrations/cms-marketplace/test', {
         method: 'POST',
         body: JSON.stringify(apiKey ? { api_key: apiKey } : {})
+      }),
+    getExternalServices: () =>
+      request<ExternalServicesStatus>('/system/integrations/external-services'),
+    saveExternalServices: (body: ExternalServicesPrefs) =>
+      request<ExternalServicesStatus>('/system/integrations/external-services', {
+        method: 'PUT',
+        body: JSON.stringify(body)
+      }),
+    clearExpenseRatioCache: () =>
+      request<{ ok: boolean }>('/system/integrations/external-services/expense-ratio-cache', {
+        method: 'DELETE'
       }),
 
     // Phase 1: Review Queue, Transfer Pairing & Merchant Insights

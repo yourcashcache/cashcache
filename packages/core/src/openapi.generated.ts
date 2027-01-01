@@ -5437,6 +5437,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/integrations/external-services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get owner toggles for keyless outbound internet lookups (owner only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description External services preferences and env kill-switch flags */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExternalServicesStatus"];
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        /** Save owner toggles for keyless outbound internet lookups (owner only) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ExternalServicesPrefs"];
+                };
+            };
+            responses: {
+                /** @description Updated external services status */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExternalServicesStatus"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/integrations/external-services/expense-ratio-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clear cached Yahoo fund expense ratios (owner only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["OkResponse"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/transactions/review-queue": {
         parameters: {
             query?: never;
@@ -7877,6 +7969,15 @@ export interface components {
             updated_at?: string;
         } & {
             [key: string]: unknown;
+        };
+        ExternalServicesPrefs: {
+            market_quotes_enabled: boolean;
+            expense_ratios_enabled: boolean;
+            mortgage_rates_enabled: boolean;
+            institution_icons_enabled: boolean;
+        };
+        ExternalServicesStatus: components["schemas"]["ExternalServicesPrefs"] & {
+            market_data_env_enabled: boolean;
         };
     };
     responses: {

@@ -383,6 +383,9 @@ func (s *Server) loadExpenseRatiosForHoldings(ctx context.Context, holdings []do
 	if s.marketData == nil {
 		return map[string]float64{}
 	}
+	if !s.loadExternalServicesPrefs(ctx).ExpenseRatiosEnabled {
+		return map[string]float64{}
+	}
 	liveCache := s.marketData.LoadExpenseRatioCache(ctx)
 	if !allowLiveFetch || !s.marketData.Enabled() || len(holdings) == 0 {
 		return liveCache

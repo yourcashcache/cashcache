@@ -219,6 +219,17 @@ export interface CMSIntegrationStatus {
   updated_at?: string;
 }
 
+export interface ExternalServicesPrefs {
+  market_quotes_enabled: boolean;
+  expense_ratios_enabled: boolean;
+  mortgage_rates_enabled: boolean;
+  institution_icons_enabled: boolean;
+}
+
+export interface ExternalServicesStatus extends ExternalServicesPrefs {
+  market_data_env_enabled: boolean;
+}
+
 export interface HealthcareQuoteResponse {
   quote: HealthcareMarketQuote;
   cms_api_configured: boolean;

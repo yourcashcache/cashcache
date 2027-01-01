@@ -4754,4 +4754,50 @@ func TestCardRewardsEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 for member auto-sync, got %d", resp.StatusCode)
 	}
+
+	// 9. External services toggles (owner GET defaults, PUT air-gapped, mortgage 503, cache clear, member 403)
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/system/integrations/external-services", nil)
+	var extStatus domain.ExternalServicesStatus
+	_ = json.NewDecoder(resp.Body).Decode(&extStatus)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !extStatus.MarketQuotesEnabled || extStatus.ExpenseRatiosEnabled || !extStatus.MortgageRatesEnabled || !extStatus.InstitutionIconsEnabled {
+		t.Fatalf("unexpected default external services status: status=%d body=%+v", resp.StatusCode, extStatus)
+	}
+
+	resp = doReq(t, client, http.MethodPut, ts.URL+"/api/v1/system/integrations/external-services", map[string]any{
+		"market_quotes_enabled":     false,
+		"expense_ratios_enabled":    false,
+		"mortgage_rates_enabled":    false,
+		"institution_icons_enabled": false,
+	})
+	_ = json.NewDecoder(resp.Body).Decode(&extStatus)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || extStatus.MarketQuotesEnabled || extStatus.ExpenseRatiosEnabled || extStatus.MortgageRatesEnabled || extStatus.InstitutionIconsEnabled {
+		t.Fatalf("expected all external services disabled: status=%d body=%+v", resp.StatusCode, extStatus)
+	}
+
+	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/mortgage/market-rates", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when mortgage_rates_enabled=false, got %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, client, http.MethodDelete, ts.URL+"/api/v1/system/integrations/external-services/expense-ratio-cache", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 clearing expense ratio cache, got %d", resp.StatusCode)
+	}
+
+	resp = doReq(t, memClient, http.MethodGet, ts.URL+"/api/v1/system/integrations/external-services", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member external-services GET, got %d", resp.StatusCode)
+	}
+	resp = doReq(t, memClient, http.MethodPut, ts.URL+"/api/v1/system/integrations/external-services", map[string]any{
+		"market_quotes_enabled": true,
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member external-services PUT, got %d", resp.StatusCode)
+	}
 }

@@ -9,6 +9,7 @@
     Eye,
     EyeOff,
     Fingerprint,
+    Globe,
     HardDrive,
     KeyRound,
     Landmark,
@@ -34,6 +35,8 @@
     CardRewardsSettings,
     CMSIntegrationStatus,
     DeviceTokenInfo,
+    ExternalServicesPrefs,
+    ExternalServicesStatus,
     NotificationPrefs,
     PasskeyInfo,
     PushSubscriptionInfo,
@@ -129,6 +132,24 @@
   let newUserPass = $state('');
   let newUserRole = $state('member');
   let backingUp = $state(false);
+
+  // Owner-only External Internet Services toggles
+  let extServices = $state<ExternalServicesStatus>({
+    market_quotes_enabled: true,
+    expense_ratios_enabled: false,
+    mortgage_rates_enabled: true,
+    institution_icons_enabled: true,
+    market_data_env_enabled: true
+  });
+  let extBusy = $state(false);
+  let extMessage = $state('');
+  let extError = $state('');
+  let extEnabledCount = $derived(
+    (extServices.market_quotes_enabled ? 1 : 0) +
+      (extServices.expense_ratios_enabled ? 1 : 0) +
+      (extServices.mortgage_rates_enabled ? 1 : 0) +
+      (extServices.institution_icons_enabled ? 1 : 0)
+  );
 
   // Owner-only CMS Marketplace API integration state
   let cmsStatus = $state<CMSIntegrationStatus>({ configured: false, source: 'none' });
@@ -599,6 +620,11 @@
         } catch {
           // Non-fatal
         }
+        try {
+          extServices = await api.getExternalServices();
+        } catch {
+          // Non-fatal
+        }
       }
       await loadNotifications();
       await loadPasskeys();
@@ -621,6 +647,43 @@
       }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed loading settings';
+    }
+  }
+
+  async function saveExternalServicesPatch(patch: Partial<ExternalServicesPrefs>, label: string) {
+    extBusy = true;
+    extError = '';
+    extMessage = '';
+    const payload: ExternalServicesPrefs = {
+      market_quotes_enabled: extServices.market_quotes_enabled,
+      expense_ratios_enabled: extServices.expense_ratios_enabled,
+      mortgage_rates_enabled: extServices.mortgage_rates_enabled,
+      institution_icons_enabled: extServices.institution_icons_enabled,
+      ...patch
+    };
+    try {
+      extServices = await api.saveExternalServices(payload);
+      extMessage = label;
+      ui.toast.success(label);
+    } catch (err) {
+      extError = err instanceof Error ? err.message : 'Failed to save external service settings';
+    } finally {
+      extBusy = false;
+    }
+  }
+
+  async function handleClearExpenseRatioCache() {
+    extBusy = true;
+    extError = '';
+    extMessage = '';
+    try {
+      await api.clearExpenseRatioCache();
+      extMessage = 'Cleared cached Yahoo fund expense ratios.';
+      ui.toast.success('Expense ratio cache cleared');
+    } catch (err) {
+      extError = err instanceof Error ? err.message : 'Failed to clear expense ratio cache';
+    } finally {
+      extBusy = false;
     }
   }
 
@@ -1690,6 +1753,172 @@
         </div>
         <button type="submit" class="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Add Member</button>
       </form>
+    </div>
+
+    <!-- External Internet Services & Privacy (owner only) -->
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-sm font-semibold text-white">
+          <Globe class="h-4 w-4 text-emerald-400" />
+          External Internet Services &amp; Privacy
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {extEnabledCount === 0 ? 'bg-slate-800 text-slate-300' : 'bg-emerald-500/15 text-emerald-300'}">
+            {extEnabledCount === 0 ? 'Offline / Air-gapped' : `${extEnabledCount}/4 enabled`}
+          </span>
+          {#if extEnabledCount > 0}
+            <button
+              type="button"
+              disabled={extBusy}
+              onclick={() =>
+                void saveExternalServicesPatch(
+                  {
+                    market_quotes_enabled: false,
+                    expense_ratios_enabled: false,
+                    mortgage_rates_enabled: false,
+                    institution_icons_enabled: false
+                  },
+                  'Disabled all automatic external internet lookups.'
+                )}
+              class="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+            >
+              Disable All
+            </button>
+          {:else}
+            <button
+              type="button"
+              disabled={extBusy}
+              onclick={() =>
+                void saveExternalServicesPatch(
+                  {
+                    market_quotes_enabled: true,
+                    expense_ratios_enabled: false,
+                    mortgage_rates_enabled: true,
+                    institution_icons_enabled: true
+                  },
+                  'Restored default external internet settings.'
+                )}
+              class="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+            >
+              Reset Defaults
+            </button>
+          {/if}
+        </div>
+      </div>
+
+      <p class="mb-3 text-xs leading-relaxed text-slate-400">
+        Control every automatic, keyless outbound request CashCache can make. Bank Connections (Plaid/SimpleFIN), CMS Marketplace, Card Rewards Catalog Sync, RentCast Valuations, and Web Push each have their own opt-in controls.
+      </p>
+
+      <div class="space-y-2.5">
+        <div class="flex items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
+          <input
+            id="ext-market-quotes"
+            type="checkbox"
+            disabled={extBusy}
+            checked={extServices.market_quotes_enabled}
+            onchange={(e) =>
+              void saveExternalServicesPatch(
+                { market_quotes_enabled: (e.currentTarget as HTMLInputElement).checked },
+                (e.currentTarget as HTMLInputElement).checked
+                  ? 'Live market quotes enabled.'
+                  : 'Live market quotes disabled.'
+              )}
+            class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
+          />
+          <label for="ext-market-quotes" class="min-w-0 flex-1 text-xs leading-relaxed text-slate-300">
+            <span class="font-medium text-slate-100">Live Stock/ETF Quotes &amp; Benchmarks</span>
+            <span class="ml-1 text-[11px] text-slate-500">(query1.finance.yahoo.com)</span>
+            {#if !extServices.market_data_env_enabled}
+              <span class="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Blocked by MARKET_DATA_ENABLED=false</span>
+            {/if}
+            <div class="text-[11px] text-slate-500">Fetches daily ticker prices and benchmark history (S&amp;P 500, VTI, QQQ, VT, BND).</div>
+          </label>
+        </div>
+
+        <div class="flex items-start justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
+          <div class="flex min-w-0 flex-1 items-start gap-2.5">
+            <input
+              id="ext-expense-ratios"
+              type="checkbox"
+              disabled={extBusy}
+              checked={extServices.expense_ratios_enabled}
+              onchange={(e) =>
+                void saveExternalServicesPatch(
+                  { expense_ratios_enabled: (e.currentTarget as HTMLInputElement).checked },
+                  (e.currentTarget as HTMLInputElement).checked
+                    ? 'Auto-fetch fund expense ratios enabled.'
+                    : 'Auto-fetch fund expense ratios disabled (using built-in table + overrides).'
+                )}
+              class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
+            />
+            <label for="ext-expense-ratios" class="min-w-0 flex-1 text-xs leading-relaxed text-slate-300">
+              <span class="font-medium text-slate-100">Auto-Fetch Fund Expense Ratios</span>
+              <span class="ml-1 text-[11px] text-slate-500">(fc.yahoo.com / quoteSummary)</span>
+              <div class="text-[11px] text-slate-500">Opt-in 30-day cache for ETF &amp; mutual fund fee updates. When off, uses only the local built-in table and manual overrides.</div>
+            </label>
+          </div>
+          <button
+            type="button"
+            disabled={extBusy}
+            onclick={() => void handleClearExpenseRatioCache()}
+            class="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+          >
+            Clear Cache
+          </button>
+        </div>
+
+        <div class="flex items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
+          <input
+            id="ext-mortgage-rates"
+            type="checkbox"
+            disabled={extBusy}
+            checked={extServices.mortgage_rates_enabled}
+            onchange={(e) =>
+              void saveExternalServicesPatch(
+                { mortgage_rates_enabled: (e.currentTarget as HTMLInputElement).checked },
+                (e.currentTarget as HTMLInputElement).checked
+                  ? 'Live mortgage market rates enabled.'
+                  : 'Live mortgage market rates disabled.'
+              )}
+            class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
+          />
+          <label for="ext-mortgage-rates" class="min-w-0 flex-1 text-xs leading-relaxed text-slate-300">
+            <span class="font-medium text-slate-100">Live Mortgage Market Rates</span>
+            <span class="ml-1 text-[11px] text-slate-500">(fred.stlouisfed.org)</span>
+            <div class="text-[11px] text-slate-500">Fetches Freddie Mac PMMS 30Y/15Y and 10Y Treasury benchmarks for refinance analysis.</div>
+          </label>
+        </div>
+
+        <div class="flex items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
+          <input
+            id="ext-institution-icons"
+            type="checkbox"
+            disabled={extBusy}
+            checked={extServices.institution_icons_enabled}
+            onchange={(e) =>
+              void saveExternalServicesPatch(
+                { institution_icons_enabled: (e.currentTarget as HTMLInputElement).checked },
+                (e.currentTarget as HTMLInputElement).checked
+                  ? 'Institution logo & favicon fetching enabled.'
+                  : 'Institution logo & favicon fetching disabled.'
+              )}
+            class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
+          />
+          <label for="ext-institution-icons" class="min-w-0 flex-1 text-xs leading-relaxed text-slate-300">
+            <span class="font-medium text-slate-100">Institution Logos &amp; Favicons</span>
+            <span class="ml-1 text-[11px] text-slate-500">(institution domains + Google/DuckDuckGo fallback)</span>
+            <div class="text-[11px] text-slate-500">Already-cached logos, Plaid logos, and local monogram badges always work offline.</div>
+          </label>
+        </div>
+      </div>
+
+      {#if extMessage}
+        <p class="mt-2.5 text-xs text-emerald-300">{extMessage}</p>
+      {/if}
+      {#if extError}
+        <p class="mt-2.5 text-xs text-rose-300">{extError}</p>
+      {/if}
     </div>
 
     <!-- External Integrations (owner only) -->

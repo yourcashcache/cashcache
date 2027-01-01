@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"cashcache/internal/domain"
@@ -33,6 +34,9 @@ var (
 	hrefRe    = regexp.MustCompile(`(?is)href\s*=\s*["']([^"']+)["']`)
 )
 
+// ErrFetchDisabled indicates outbound institution logo/favicon lookups are disabled in Settings.
+var ErrFetchDisabled = errors.New("institution icon lookups are disabled in Settings")
+
 // Service downloads, validates, caches, and refreshes institution icons server-side.
 type Service struct {
 	store             store.Store
@@ -40,6 +44,25 @@ type Service struct {
 	logger            *slog.Logger
 	nowFn             func() time.Time
 	allowPrivateHosts bool
+	mu                sync.Mutex
+	enabledChecker    func(ctx context.Context) bool
+}
+
+// SetEnabledChecker installs a callback controlling whether outbound icon fetches are permitted.
+func (s *Service) SetEnabledChecker(fn func(ctx context.Context) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.enabledChecker = fn
+}
+
+func (s *Service) isFetchEnabled(ctx context.Context) bool {
+	s.mu.Lock()
+	fn := s.enabledChecker
+	s.mu.Unlock()
+	if fn == nil {
+		return true
+	}
+	return fn(ctx)
 }
 
 // NewService constructs an SSRF-protected icon Service.
@@ -142,6 +165,13 @@ func (s *Service) EnsureDomainIcon(ctx context.Context, rawDomain, displayName, 
 				return key, nil
 			}
 		}
+	}
+
+	if !s.isFetchEnabled(ctx) {
+		if existing, err := s.store.GetInstitutionIcon(ctx, key); err == nil && existing != nil {
+			return key, nil
+		}
+		return "", ErrFetchDisabled
 	}
 
 	imgBytes, contentType, err := s.fetchIconForDomain(ctx, norm)
@@ -314,6 +344,9 @@ func (s *Service) discoverIconURLs(ctx context.Context, pageURL string) []string
 
 // BackfillAndRefresh resolves missing icons on existing connections/accounts and refreshes stale cached domain icons (>30d).
 func (s *Service) BackfillAndRefresh(ctx context.Context, forceRefresh bool) int {
+	if !s.isFetchEnabled(ctx) {
+		return 0
+	}
 	updated := 0
 
 	// 1. Connections

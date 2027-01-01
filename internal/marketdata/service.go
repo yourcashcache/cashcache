@@ -43,6 +43,7 @@ type Service struct {
 	mu                sync.Mutex
 	refreshing        bool
 	lastManualRefresh time.Time
+	prefsLoader       func(ctx context.Context) (quotesEnabled bool, expenseRatiosEnabled bool)
 }
 
 // NewService constructs a market data service backed by store.Store.
@@ -57,9 +58,45 @@ func NewService(st store.Store, logger *slog.Logger, enabled bool) *Service {
 	}
 }
 
-// Enabled reports whether live outbound quote fetching is enabled.
+// Enabled reports whether live outbound quote fetching is enabled by host environment config.
 func (s *Service) Enabled() bool {
 	return s.enabled
+}
+
+// SetPrefsLoader installs a dynamic callback returning runtime owner toggles for
+// market quotes and fund expense-ratio lookups.
+func (s *Service) SetPrefsLoader(fn func(ctx context.Context) (quotesEnabled bool, expenseRatiosEnabled bool)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prefsLoader = fn
+}
+
+func (s *Service) quotesEnabled(ctx context.Context) bool {
+	if !s.enabled {
+		return false
+	}
+	s.mu.Lock()
+	loader := s.prefsLoader
+	s.mu.Unlock()
+	if loader == nil {
+		return true
+	}
+	q, _ := loader(ctx)
+	return q
+}
+
+func (s *Service) expenseRatiosEnabled(ctx context.Context) bool {
+	if !s.enabled {
+		return false
+	}
+	s.mu.Lock()
+	loader := s.prefsLoader
+	s.mu.Unlock()
+	if loader == nil {
+		return true
+	}
+	_, er := loader(ctx)
+	return er
 }
 
 // SetBaseURL overrides the Yahoo Finance endpoint (for deterministic tests).
@@ -81,10 +118,13 @@ func (s *Service) LookupQuote(ctx context.Context, rawSymbol string) (*domain.Qu
 		return nil, fmt.Errorf("invalid ticker symbol %q", rawSymbol)
 	}
 
-	if !s.enabled {
+	if !s.quotesEnabled(ctx) {
 		cached, err := s.store.GetLatestMarketPrice(ctx, sym)
 		if err != nil {
-			return nil, errors.New("market data lookups are disabled (set MARKET_DATA_ENABLED=true)")
+			if !s.enabled {
+				return nil, errors.New("market data lookups are disabled (set MARKET_DATA_ENABLED=true)")
+			}
+			return nil, errors.New("live market quote lookups are disabled in Settings")
 		}
 		return &domain.QuoteLookupResult{
 			Symbol:       sym,
@@ -177,8 +217,9 @@ func (s *Service) EnsureSymbolHistory(ctx context.Context, rawSymbol string, min
 		}
 	}
 
-	if !needFetch || !s.enabled {
-		return cached, !s.enabled && len(cached) > 0, nil
+	quotesOn := s.quotesEnabled(ctx)
+	if !needFetch || !quotesOn {
+		return cached, !quotesOn && len(cached) > 0, nil
 	}
 
 	rangeParam := "1mo"
@@ -221,7 +262,9 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 		Enabled:   s.enabled,
 		FetchedAt: now.Format(time.RFC3339),
 	}
-	if !s.enabled {
+	quotesOn := s.quotesEnabled(ctx)
+	erOn := s.expenseRatiosEnabled(ctx)
+	if !quotesOn && !erOn {
 		return res, nil
 	}
 
@@ -251,6 +294,25 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 	holdings, err := s.store.ListLatestHoldings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list holdings for quote refresh: %w", err)
+	}
+	if erOn {
+		fundSeen := make(map[string]bool)
+		fundTickers := make([]string, 0)
+		for _, h := range holdings {
+			if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.Ticker == nil {
+				continue
+			}
+			if sym, ok := NormalizeSymbol(*h.Ticker); ok && !fundSeen[sym] {
+				fundSeen[sym] = true
+				fundTickers = append(fundTickers, sym)
+			}
+		}
+		if len(fundTickers) > 0 {
+			_ = s.EnsureExpenseRatios(ctx, fundTickers, force)
+		}
+	}
+	if !quotesOn {
+		return res, nil
 	}
 	accounts, err := s.store.ListAccounts(ctx)
 	if err != nil {
@@ -344,23 +406,6 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 	}
 	if len(failed) > 0 {
 		res.FailedSymbols = failed
-	}
-
-	// Non-fatal: refresh cached fund expense ratios (30-day TTL, or immediate on manual force refresh)
-	// so fee cuts/changes are picked up automatically over time.
-	fundSeen := make(map[string]bool)
-	fundTickers := make([]string, 0)
-	for _, h := range holdings {
-		if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.Ticker == nil {
-			continue
-		}
-		if sym, ok := NormalizeSymbol(*h.Ticker); ok && !fundSeen[sym] {
-			fundSeen[sym] = true
-			fundTickers = append(fundTickers, sym)
-		}
-	}
-	if len(fundTickers) > 0 {
-		_ = s.EnsureExpenseRatios(ctx, fundTickers, force)
 	}
 
 	// Group latest holdings by account_id to enforce strict carry-forward on manual accounts.
@@ -468,6 +513,11 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 	return res, nil
 }
 
+// ClearExpenseRatioCache removes all cached Yahoo fund expense ratios from app_settings.
+func (s *Service) ClearExpenseRatioCache(ctx context.Context) error {
+	return store.SetSettingJSON(ctx, s.store, expenseRatioCacheKey, map[string]CachedExpenseRatio{})
+}
+
 // LoadExpenseRatioCache returns cached Yahoo expense ratio percentages keyed by uppercase ticker.
 func (s *Service) LoadExpenseRatioCache(ctx context.Context) map[string]float64 {
 	raw, ok, err := store.GetSettingJSON[map[string]CachedExpenseRatio](ctx, s.store, expenseRatioCacheKey)
@@ -501,7 +551,7 @@ func (s *Service) EnsureExpenseRatios(ctx context.Context, rawSymbols []string, 
 		return out
 	}
 
-	if !s.enabled || len(rawSymbols) == 0 {
+	if !s.expenseRatiosEnabled(ctx) || len(rawSymbols) == 0 {
 		return toMap(cache)
 	}
 

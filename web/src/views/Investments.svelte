@@ -598,9 +598,9 @@
     ariaLabel="Investments sections"
     tabs={[
       { id: 'overview', label: 'Overview' },
-      { id: 'analytics', label: 'Analytics & Tax' },
+      { id: 'analytics', label: 'Analytics & Tax', shortLabel: 'Analytics' },
       { id: 'holdings', label: 'Holdings' },
-      { id: 'income', label: 'Income & Activity' }
+      { id: 'income', label: 'Income & Activity', shortLabel: 'Income' }
     ]}
     value={subTab}
     onChange={(id) => (subTab = id)}

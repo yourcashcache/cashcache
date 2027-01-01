@@ -394,9 +394,9 @@
             <SegmentedControl
               bgClass="bg-slate-900"
               options={[
-                { value: 'value', label: 'Value vs. Basis' },
+                { value: 'value', label: 'Value vs. Basis', shortLabel: 'Value' },
                 { value: 'price', label: 'Price' },
-                { value: 'gain', label: 'Gain / Loss' }
+                { value: 'gain', label: 'Gain / Loss', shortLabel: 'Gain' }
               ]}
               value={chartMode}
               onChange={(m) => (chartMode = m)}

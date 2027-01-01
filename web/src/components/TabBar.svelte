@@ -8,12 +8,14 @@
     ariaLabel,
     stretch = false
   }: {
-    tabs: { id: T; label: string }[];
+    tabs: { id: T; label: string; shortLabel?: string }[];
     value: T;
     onChange: (id: T) => void;
     ariaLabel?: string;
     stretch?: boolean;
   } = $props();
+
+  let useEqualMobile = $derived(stretch || tabs.length <= 5);
 
   let scrollerEl = $state<HTMLDivElement | null>(null);
   let canScrollLeft = $state(false);
@@ -61,7 +63,7 @@
     role="tablist"
     aria-label={ariaLabel}
     onscroll={updateScrollEdges}
-    class="no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/75 p-1 {stretch
+    class="no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/75 p-1 {useEqualMobile
       ? 'w-full sm:w-fit'
       : 'w-fit'}"
   >
@@ -79,13 +81,18 @@
             block: 'nearest'
           });
         }}
-        class="shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs transition-colors sm:py-1.5 {stretch
-          ? 'flex-1 text-center sm:flex-none'
-          : ''} {value === tab.id
+        class="whitespace-nowrap rounded-lg py-2 text-center transition-colors sm:py-1.5 sm:text-xs {useEqualMobile
+          ? 'min-w-0 flex-1 px-1.5 text-[11px] sm:flex-none sm:shrink-0 sm:px-3.5'
+          : 'shrink-0 px-3.5 text-xs'} {value === tab.id
           ? 'bg-emerald-500 font-semibold text-slate-950 shadow-sm'
           : 'font-medium text-slate-400 hover:bg-slate-800/50 hover:text-white'}"
       >
-        {tab.label}
+        {#if tab.shortLabel}
+          <span class="sm:hidden">{tab.shortLabel}</span>
+          <span class="hidden sm:inline">{tab.label}</span>
+        {:else}
+          {tab.label}
+        {/if}
       </button>
     {/each}
   </div>

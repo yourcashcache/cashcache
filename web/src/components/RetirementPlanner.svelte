@@ -982,7 +982,7 @@
             variant="slate"
             options={[
               { value: 'montecarlo', label: 'Monte Carlo' },
-              { value: 'buckets', label: 'Tax Buckets' },
+              { value: 'buckets', label: 'Tax Buckets', shortLabel: 'Buckets' },
               { value: 'cashflow', label: 'Cash Flow' }
             ]}
             value={chartMode}
@@ -1034,12 +1034,13 @@
         <SegmentedControl
           size="sm"
           variant="slate"
+          stretchMobile={true}
           ariaLabel="Retirement editor sections"
           options={[
-            { value: 'core', label: 'Core Plan' },
-            { value: 'savings', label: `Savings (${formatCompactDollars(totalPlannedAnnualContribCents / 100)})` },
-            { value: 'family', label: familyItemCount > 0 ? `Family (${familyItemCount})` : 'Family & Loans' },
-            { value: 'advanced', label: 'Tax & Market' }
+            { value: 'core', label: 'Core Plan', shortLabel: 'Core' },
+            { value: 'savings', label: `Savings (${formatCompactDollars(totalPlannedAnnualContribCents / 100)})`, shortLabel: 'Savings' },
+            { value: 'family', label: familyItemCount > 0 ? `Family (${familyItemCount})` : 'Family & Loans', shortLabel: 'Family' },
+            { value: 'advanced', label: 'Tax & Market', shortLabel: 'Tax' }
           ]}
           value={editorTab}
           onChange={(t) => (editorTab = t)}

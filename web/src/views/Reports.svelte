@@ -420,10 +420,10 @@
     ariaLabel="Reports sections"
     tabs={[
       { id: 'overview', label: 'Overview' },
-      { id: 'sankey', label: 'Sankey & Trends' },
-      { id: 'budget', label: 'Budget & Fixed' },
-      { id: 'health', label: 'Health & Tags' },
-      ...(cardRewardsEnabled ? [{ id: 'rewards' as const, label: 'Card Rewards' }] : [])
+      { id: 'sankey', label: 'Sankey & Trends', shortLabel: 'Trends' },
+      { id: 'budget', label: 'Budget & Fixed', shortLabel: 'Budget' },
+      { id: 'health', label: 'Health & Tags', shortLabel: 'Health' },
+      ...(cardRewardsEnabled ? [{ id: 'rewards' as const, label: 'Card Rewards', shortLabel: 'Rewards' }] : [])
     ]}
     value={subTab}
     onChange={(id) => (subTab = id as typeof subTab)}

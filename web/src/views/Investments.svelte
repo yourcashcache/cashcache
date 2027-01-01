@@ -33,7 +33,8 @@
     formatPrice,
     formatShares,
     isCryptoAccount,
-    isHoldingsAccount
+    isHoldingsAccount,
+    isPreciousMetalsAccount
   } from '../lib/investments';
   import {
     dismissMissingItem as persistDismissMissing,
@@ -216,6 +217,8 @@
   let hLookupError = $state('');
   let selectedHAccount = $derived(accounts.find((a) => a.id === hAccID) ?? null);
   let isSelectedAccountCrypto = $derived(isCryptoAccount(selectedHAccount));
+  let isSelectedAccountMetals = $derived(isPreciousMetalsAccount(selectedHAccount));
+  let isSelectedAccountLockedType = $derived(isSelectedAccountCrypto || isSelectedAccountMetals);
 
   function applyAccountHoldingDefaults(accID: string) {
     const acc = accounts.find((a) => a.id === accID) ?? null;
@@ -243,12 +246,18 @@
     hLookupBusy = true;
     hLookupError = '';
     try {
-      const q = await api.lookupQuote(sym, isSelectedAccountCrypto ? 'crypto' : hSecType);
+      const q = await api.lookupQuote(
+        sym,
+        isSelectedAccountCrypto ? 'crypto' : isSelectedAccountMetals ? 'commodity' : hSecType
+      );
       hTicker = q.symbol;
       hName = q.name;
       if (isSelectedAccountCrypto) {
         hSecType = 'crypto';
         hAssetClass = 'crypto';
+      } else if (isSelectedAccountMetals) {
+        hSecType = 'commodity';
+        hAssetClass = 'alternatives';
       } else {
         if (q.security_type) hSecType = q.security_type;
         if (q.asset_class && q.asset_class !== 'unclassified') hAssetClass = q.asset_class;
@@ -474,8 +483,8 @@
         account_id: hAccID,
         ticker: hTicker.trim() || null,
         security_name: hName.trim(),
-        security_type: isSelectedAccountCrypto ? 'crypto' : hSecType,
-        asset_class: isSelectedAccountCrypto ? 'crypto' : hAssetClass,
+        security_type: isSelectedAccountCrypto ? 'crypto' : isSelectedAccountMetals ? 'commodity' : hSecType,
+        asset_class: isSelectedAccountCrypto ? 'crypto' : isSelectedAccountMetals ? 'alternatives' : hAssetClass,
         quantity_micros: qtyMicros,
         price_micros: hPriceMicros ?? 0,
         market_value_cents: dollarsToCents(hValue),
@@ -1025,6 +1034,8 @@
                   <div class="flex shrink-0 items-center gap-1.5">
                     {#if isCryptoAccount(accountByID.get(h.account_id))}
                       <span class="rounded border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-xs font-medium text-orange-300">Crypto</span>
+                    {:else if isPreciousMetalsAccount(accountByID.get(h.account_id))}
+                      <span class="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-300">Alternatives</span>
                     {:else}
                       <select
                         value={h.asset_class}
@@ -1092,6 +1103,8 @@
                     <td class="px-4 py-3 whitespace-nowrap">
                       {#if isCryptoAccount(accountByID.get(h.account_id))}
                         <span class="rounded border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-xs font-medium text-orange-300">Crypto</span>
+                      {:else if isPreciousMetalsAccount(accountByID.get(h.account_id))}
+                        <span class="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-300">Alternatives</span>
                       {:else}
                         <select
                           value={h.asset_class}
@@ -1331,7 +1344,7 @@
             {hLookupError}
           </div>
         {/if}
-        {#if !isSelectedAccountCrypto}
+        {#if !isSelectedAccountLockedType}
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="min-w-0">
             <label for="h-class" class="mb-1 block text-xs text-slate-300">Asset Class</label>

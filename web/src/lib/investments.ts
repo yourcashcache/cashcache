@@ -7,8 +7,12 @@ import {
   formatAccountSubtype,
   formatPrice as coreFormatPrice,
   formatShares,
+  GRAMS_PER_TROY_OZ,
   isCryptoAccount,
   isHoldingsAccount,
+  isPhysicalAssetAccount,
+  isPreciousMetalsAccount,
+  METAL_PRESETS,
   SECURITY_TYPE_OPTIONS
 } from '@cashcache/core';
 import { api } from './api';
@@ -23,8 +27,12 @@ export {
   defaultHoldingFieldsForAccount,
   formatAccountSubtype,
   formatShares,
+  GRAMS_PER_TROY_OZ,
   isCryptoAccount,
   isHoldingsAccount,
+  isPhysicalAssetAccount,
+  isPreciousMetalsAccount,
+  METAL_PRESETS,
   SECURITY_TYPE_OPTIONS
 };
 

@@ -51,9 +51,27 @@ export const PRECIOUS_METALS_ACCOUNT_SUBTYPES = new Set([
   'metals'
 ]);
 
+export const GRAMS_PER_TROY_OZ = 31.1034768;
+
+export const METAL_PRESETS = [
+  { id: 'gold', label: 'Gold', symbol: 'GC=F', defaultName: 'Gold Bullion' },
+  { id: 'silver', label: 'Silver', symbol: 'SI=F', defaultName: 'Silver Bullion' },
+  { id: 'platinum', label: 'Platinum', symbol: 'PL=F', defaultName: 'Platinum Bullion' },
+  { id: 'palladium', label: 'Palladium', symbol: 'PA=F', defaultName: 'Palladium Bullion' }
+] as const;
+
 export function isCryptoAccount(acc?: Pick<Account, 'type' | 'subtype'> | null): boolean {
   if (!acc) return false;
   return CRYPTO_ACCOUNT_SUBTYPES.has((acc.subtype || '').toLowerCase().trim());
+}
+
+export function isPreciousMetalsAccount(acc?: Pick<Account, 'type' | 'subtype'> | null): boolean {
+  if (!acc) return false;
+  return PRECIOUS_METALS_ACCOUNT_SUBTYPES.has((acc.subtype || '').toLowerCase().trim());
+}
+
+export function isPhysicalAssetAccount(acc?: Pick<Account, 'type' | 'subtype'> | null): boolean {
+  return Boolean(acc && acc.type === 'asset' && !isCryptoAccount(acc));
 }
 
 export function defaultHoldingFieldsForAccount(

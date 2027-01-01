@@ -1,15 +1,23 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { ChevronDown, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
+  import { ChevronDown, Gem, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
   import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Modal from '../components/Modal.svelte';
+  import PreciousMetalsCard from '../components/PreciousMetalsCard.svelte';
   import ReconciliationCard from '../components/ReconciliationCard.svelte';
+  import TabBar from '../components/TabBar.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatAccountType, formatMoney, trimInput } from '../lib/format';
-  import { ACCOUNT_SUBTYPE_OPTIONS, formatAccountSubtype } from '../lib/investments';
-  import type { Account, MortgageProfile } from '../lib/types';
+  import {
+    ACCOUNT_SUBTYPE_OPTIONS,
+    formatAccountSubtype,
+    isCryptoAccount,
+    isPhysicalAssetAccount,
+    isPreciousMetalsAccount
+  } from '../lib/investments';
+  import type { Account, HoldingView, MortgageProfile, PortfolioSummary } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let {
@@ -25,6 +33,7 @@
   let handledActionSeq = $state(-1);
 
   let accounts = $state<Account[]>([]);
+  let portfolioHoldings = $state<HoldingView[]>([]);
   let mortgageProfiles = $state<Record<string, MortgageProfile>>({});
   let rentcastConfigured = $state(false);
   let loading = $state(true);
@@ -32,13 +41,27 @@
   let notice = $state('');
   let refreshingID = $state<string | null>(null);
   let collapsedTypes = $state<Record<string, boolean>>({});
+  let activeTab = $state<'accounts' | 'assets'>('accounts');
+  let openMetalModalSeq = $state(0);
 
   function toggleType(type: string) {
     collapsedTypes = { ...collapsedTypes, [type]: !collapsedTypes[type] };
   }
 
+  function groupHeading(key: string): string {
+    if (key === 'crypto') return 'Crypto Wallets';
+    return formatAccountType(key);
+  }
+
   function groupTotalCents(items: Account[]): number {
     return items.reduce((sum, a) => sum + (a.effective_balance_cents ?? a.current_balance_cents), 0);
+  }
+
+  function openAddAccount(presetType: Account['type'] = 'depository', presetSubtype = 'checking') {
+    addType = presetType;
+    addSubtype = presetSubtype;
+    addIncBudget = presetType !== 'asset' && presetType !== 'investment' && presetType !== 'loan' && presetType !== 'liability';
+    showAdd = true;
   }
 
   let showAdd = $state(false);
@@ -102,34 +125,55 @@
     return v;
   });
 
+  let financialAccounts = $derived(accounts.filter((a) => !isPhysicalAssetAccount(a)));
+  let nonMetalPhysicalAssets = $derived(
+    accounts.filter((a) => isPhysicalAssetAccount(a) && !isPreciousMetalsAccount(a))
+  );
+  let metalHoldings = $derived(
+    portfolioHoldings.filter((h) => isPreciousMetalsAccount(accountByID.get(h.account_id)))
+  );
+  let metalsTotalCents = $derived(
+    accounts
+      .filter((a) => isPreciousMetalsAccount(a))
+      .reduce((sum, a) => sum + (a.effective_balance_cents ?? a.current_balance_cents), 0)
+  );
+  let otherAssetsTotalCents = $derived(groupTotalCents(nonMetalPhysicalAssets));
+  let totalPhysicalAssetsCents = $derived(metalsTotalCents + otherAssetsTotalCents);
+  let assetsCount = $derived(metalHoldings.length + nonMetalPhysicalAssets.length);
+
   let grouped = $derived.by(() => {
     const map = new Map<string, Account[]>();
-    for (const acc of accounts) {
-      const list = map.get(acc.type) ?? [];
+    for (const acc of financialAccounts) {
+      const key = isCryptoAccount(acc) ? 'crypto' : acc.type;
+      const list = map.get(key) ?? [];
       list.push(acc);
-      map.set(acc.type, list);
+      map.set(key, list);
     }
     return Array.from(map.entries());
   });
 
   async function load() {
     const cached = getCachedApi<{ accounts: Account[]; rentcast_configured?: boolean }>('/accounts');
+    const cachedPort = getCachedApi<PortfolioSummary>('/investments/portfolio?range=6M');
     if (cached) {
       accounts = cached.accounts;
       rentcastConfigured = Boolean(cached.rentcast_configured);
+      if (cachedPort?.holdings) portfolioHoldings = cachedPort.holdings;
       loading = false;
     } else {
       loading = true;
     }
     error = '';
     try {
-      const [res, mpRes] = await Promise.all([
+      const [res, mpRes, portRes] = await Promise.all([
         api.listAccounts(),
-        api.listMortgageProfiles().catch(() => ({ profiles: {} as Record<string, MortgageProfile> }))
+        api.listMortgageProfiles().catch(() => ({ profiles: {} as Record<string, MortgageProfile> })),
+        api.getPortfolio('6M').catch(() => null)
       ]);
       accounts = res.accounts;
       rentcastConfigured = Boolean(res.rentcast_configured);
       mortgageProfiles = mpRes.profiles ?? {};
+      if (portRes?.holdings) portfolioHoldings = portRes.holdings;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load accounts';
     } finally {
@@ -365,20 +409,240 @@
   onMount(load);
 </script>
 
+{#snippet accountRow(acc: Account)}
+  <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+    <div class="flex min-w-0 flex-1 basis-48 items-center gap-3">
+      <InstitutionIcon
+        iconUrl={acc.icon_url}
+        institutionName={acc.institution_name}
+        accountName={acc.name}
+        provider={acc.provider}
+        accountType={acc.type}
+        accountSubtype={acc.subtype}
+        brandColor={acc.brand_color}
+        size="md"
+      />
+      <div class="min-w-0 flex-1">
+      <button
+        onclick={() => onFilterAccount?.(acc.id, acc.custom_name || acc.name)}
+        class="block max-w-full truncate text-left font-medium text-white hover:text-emerald-300 hover:underline"
+        title={acc.name}
+      >
+        {acc.name}
+        {#if acc.mask}
+          <span class="ml-1 text-xs text-slate-500">••{acc.mask}</span>
+        {/if}
+      </button>
+      <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+        {#if acc.provider === 'plaid'}
+          <span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+            Plaid
+          </span>
+          {#if acc.institution_name}
+            <span class="text-slate-400">· {acc.institution_name}</span>
+          {/if}
+        {:else if acc.provider === 'simplefin'}
+          <span class="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+            SimpleFIN
+          </span>
+          {#if acc.institution_name}
+            <span class="text-slate-400">· {acc.institution_name}</span>
+          {/if}
+        {:else}
+          <span class="rounded-full border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+            Manual
+          </span>
+        {/if}
+        <span>· {formatAccountSubtype(acc.subtype)}</span>
+        {#if (acc.ownership_pct ?? 100) < 100}
+          <span class="rounded-full border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+            {acc.ownership_pct}% owned
+          </span>
+        {/if}
+        {#if acc.include_in_net_worth}<span>· Net worth</span>{/if}
+        {#if acc.include_in_budget}<span>· Budget</span>{/if}
+      </div>
+      {#if acc.property_address || acc.linked_liability_account_id || (acc.type === 'asset' && loanAccounts.length > 0) || linkedPropertyByLoanID.has(acc.id)}
+        <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+          {#if acc.property_address}
+            <Home class="h-3 w-3 shrink-0 text-slate-500" />
+            <span class="truncate">{acc.property_address}</span>
+            {#if acc.valuation_low_cents != null && acc.valuation_high_cents != null}
+              <span class="text-slate-500">
+                · Est. {formatMoney(acc.valuation_low_cents, acc.currency)}–{formatMoney(acc.valuation_high_cents, acc.currency)}
+              </span>
+            {/if}
+            {#if acc.valuation_provider === 'rentcast'}
+              <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">RentCast</span>
+            {/if}
+          {/if}
+          {#if acc.linked_liability_account_id && accountByID.has(acc.linked_liability_account_id)}
+            <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 tabular-nums">
+              Net Equity: {formatMoney(
+                (acc.effective_balance_cents ?? acc.current_balance_cents) -
+                  Math.abs(
+                    accountByID.get(acc.linked_liability_account_id)!.effective_balance_cents ??
+                      accountByID.get(acc.linked_liability_account_id)!.current_balance_cents
+                  ),
+                acc.currency
+              )}
+              {#if (acc.effective_balance_cents ?? acc.current_balance_cents) > 0}
+                ({Math.round(
+                  (((acc.effective_balance_cents ?? acc.current_balance_cents) -
+                    Math.abs(
+                      accountByID.get(acc.linked_liability_account_id)!.effective_balance_cents ??
+                        accountByID.get(acc.linked_liability_account_id)!.current_balance_cents
+                    )) /
+                    (acc.effective_balance_cents ?? acc.current_balance_cents)) *
+                    100
+                )}%)
+              {/if}
+            </span>
+            <span class="text-[10px] text-slate-500">
+              · Linked: {accountByID.get(acc.linked_liability_account_id)!.name}
+            </span>
+            {#if (acc.ownership_pct ?? 100) !== (accountByID.get(acc.linked_liability_account_id)!.ownership_pct ?? 100)}
+              <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                Ownership % differs ({acc.ownership_pct ?? 100}% vs {accountByID.get(acc.linked_liability_account_id)!.ownership_pct ?? 100}%)
+              </span>
+            {/if}
+          {:else if acc.type === 'asset' && (acc.subtype === 'real_estate' || acc.subtype === 'vehicle') && loanAccounts.length > 0}
+            <button
+              type="button"
+              onclick={() => openEdit(acc)}
+              class="rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-300 hover:bg-indigo-500/20"
+            >
+              Link mortgage
+            </button>
+          {/if}
+          {#if (acc.type === 'loan' || acc.type === 'liability') && linkedPropertyByLoanID.has(acc.id)}
+            <span class="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+              Linked property: {linkedPropertyByLoanID.get(acc.id)!.name}
+            </span>
+          {/if}
+          {#if (acc.type === 'loan' || acc.type === 'liability')}
+            {#if mortgageProfiles[acc.id]}
+              <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 tabular-nums">
+                {mortgageProfiles[acc.id].interest_rate_pct.toFixed(2)}% APR
+                {#if mortgageProfiles[acc.id].monthly_pi_cents > 0}
+                  · {formatMoney(mortgageProfiles[acc.id].monthly_pi_cents)}/mo P&amp;I
+                {/if}
+                {#if mortgageProfiles[acc.id].maturity_date}
+                  · Payoff {mortgageProfiles[acc.id].maturity_date?.slice(0, 4)}
+                {/if}
+              </span>
+            {:else}
+              <button
+                type="button"
+                onclick={() => openEdit(acc)}
+                class="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
+              >
+                Add APR &amp; terms
+              </button>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+      </div>
+    </div>
+
+    <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end sm:gap-2.5">
+      <div class="text-left sm:text-right">
+        <div class="text-base font-semibold text-white tabular-nums">
+          {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
+        </div>
+        {#if (acc.ownership_pct ?? 100) < 100}
+          <div class="text-[11px] text-slate-500 tabular-nums">
+            of {formatMoney(acc.current_balance_cents, acc.currency)}
+          </div>
+        {/if}
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+      {#if acc.property_address && rentcastConfigured}
+        <button
+          onclick={() => handleRefreshValuation(acc)}
+          disabled={refreshingID === acc.id}
+          class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs text-sky-200 hover:bg-sky-500/20 disabled:opacity-60"
+          title="Refresh property valuation via RentCast"
+        >
+          <RefreshCw class="h-3.5 w-3.5 {refreshingID === acc.id ? 'animate-spin' : ''}" />
+          Value
+        </button>
+      {/if}
+      <button
+        onclick={() => openBalance(acc)}
+        class="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
+        title="Update balance snapshot"
+      >
+        <RefreshCw class="h-3.5 w-3.5" />
+        Balance
+      </button>
+      <button
+        onclick={() => openEdit(acc)}
+        class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+        title="Edit account / ownership"
+      >
+        <Pencil class="h-4 w-4" />
+      </button>
+      <button
+        onclick={() => handleDelete(acc)}
+        class="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
+        title="Delete account"
+      >
+        <Trash2 class="h-4 w-4" />
+      </button>
+      </div>
+    </div>
+  </div>
+{/snippet}
+
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h2 class="text-2xl font-semibold text-white">Accounts</h2>
-      <p class="text-sm text-slate-400">Synced &amp; manual accounts with balance snapshots</p>
+      <p class="text-sm text-slate-400">Accounts, crypto wallets, real estate, precious metals &amp; other assets</p>
     </div>
-    <button
-      onclick={() => (showAdd = true)}
-      class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
-    >
-      <Plus class="h-4 w-4" />
-      Add Account
-    </button>
+    <div class="flex flex-wrap items-center gap-2">
+      {#if activeTab === 'assets'}
+        <button
+          type="button"
+          onclick={() => (openMetalModalSeq += 1)}
+          class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400"
+        >
+          <Gem class="h-4 w-4" />
+          Add Metal
+        </button>
+        <button
+          type="button"
+          onclick={() => openAddAccount('asset', 'real_estate')}
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800"
+        >
+          <Plus class="h-4 w-4" />
+          Add Asset
+        </button>
+      {:else}
+        <button
+          type="button"
+          onclick={() => openAddAccount('depository', 'checking')}
+          class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+        >
+          <Plus class="h-4 w-4" />
+          Add Account
+        </button>
+      {/if}
+    </div>
   </div>
+
+  <TabBar
+    ariaLabel="Accounts and assets sections"
+    stretch={true}
+    tabs={[
+      { id: 'accounts', label: `Accounts (${financialAccounts.length})`, shortLabel: `Accounts (${financialAccounts.length})` },
+      { id: 'assets', label: `Assets (${assetsCount})`, shortLabel: `Assets (${assetsCount})` }
+    ]}
+    value={activeTab}
+    onChange={(id) => (activeTab = id)}
+  />
 
   {#if error}
     <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
@@ -389,10 +653,66 @@
 
   {#if loading && accounts.length === 0}
     <div class="h-32 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"></div>
-  {:else if accounts.length === 0}
+  {:else if activeTab === 'assets'}
+    <div class="space-y-6">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <div class="text-xs text-slate-400">Total Physical Assets</div>
+          <div class="mt-1 truncate text-xl font-semibold text-white tabular-nums">{formatMoney(totalPhysicalAssetsCents)}</div>
+        </div>
+        <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <div class="text-xs text-slate-400">Precious Metals</div>
+          <div class="mt-1 truncate text-xl font-semibold text-amber-300 tabular-nums">{formatMoney(metalsTotalCents)}</div>
+        </div>
+        <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <div class="text-xs text-slate-400">Real Estate &amp; Other</div>
+          <div class="mt-1 truncate text-xl font-semibold text-white tabular-nums">{formatMoney(otherAssetsTotalCents)}</div>
+        </div>
+      </div>
+
+      <PreciousMetalsCard
+        {accounts}
+        holdings={metalHoldings}
+        openAddSeq={openMetalModalSeq}
+        onChanged={load}
+      />
+
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Real Estate, Vehicles &amp; Other Assets</h3>
+            <p class="text-xs text-slate-400">Homes, equity valuations, vehicles, private equity &amp; collectibles</p>
+          </div>
+          <button
+            type="button"
+            onclick={() => openAddAccount('asset', 'real_estate')}
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            Add Real Estate / Vehicle
+          </button>
+        </div>
+
+        {#if nonMetalPhysicalAssets.length === 0}
+          <div class="rounded-xl border border-dashed border-slate-700 bg-slate-950/40 px-4 py-7 text-center">
+            <p class="text-sm text-slate-300">No property, vehicles, or other assets yet.</p>
+            <p class="mt-1 text-xs text-slate-500">
+              Track home equity with linked mortgages, vehicles, RSUs, or collectibles.
+            </p>
+          </div>
+        {:else}
+          <div class="divide-y divide-slate-800/80">
+            {#each nonMetalPhysicalAssets as acc (acc.id)}
+              {@render accountRow(acc)}
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </div>
+  {:else if financialAccounts.length === 0}
     <div class="rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 p-10 text-center">
-      <p class="text-sm text-slate-300">No accounts yet.</p>
-      <p class="mt-1 text-xs text-slate-500">Add a checking, credit card, brokerage, or home equity account.</p>
+      <p class="text-sm text-slate-300">No financial accounts yet.</p>
+      <p class="mt-1 text-xs text-slate-500">Add a checking, credit card, brokerage, or crypto wallet account.</p>
     </div>
   {:else}
     <div class="space-y-6">
@@ -407,7 +727,7 @@
           >
             <h3 class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <ChevronDown class="h-4 w-4 text-slate-500 transition-transform duration-150 {collapsedTypes[type] ? '-rotate-90' : ''}" />
-              <span>{formatAccountType(type)}</span>
+              <span>{groupHeading(type)}</span>
               <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium normal-case text-slate-400 tabular-nums">
                 {items.length}
               </span>
@@ -418,191 +738,8 @@
           </button>
           {#if !collapsedTypes[type]}
           <div class="divide-y divide-slate-800/80">
-            {#each items as acc}
-              <div class="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div class="flex min-w-0 flex-1 basis-48 items-center gap-3">
-                  <InstitutionIcon
-                    iconUrl={acc.icon_url}
-                    institutionName={acc.institution_name}
-                    accountName={acc.name}
-                    provider={acc.provider}
-                    accountType={acc.type}
-                    accountSubtype={acc.subtype}
-                    brandColor={acc.brand_color}
-                    size="md"
-                  />
-                  <div class="min-w-0 flex-1">
-                  <button
-                    onclick={() => onFilterAccount?.(acc.id, acc.custom_name || acc.name)}
-                    class="block max-w-full truncate text-left font-medium text-white hover:text-emerald-300 hover:underline"
-                    title={acc.name}
-                  >
-                    {acc.name}
-                    {#if acc.mask}
-                      <span class="ml-1 text-xs text-slate-500">••{acc.mask}</span>
-                    {/if}
-                  </button>
-                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                    {#if acc.provider === 'plaid'}
-                      <span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                        Plaid
-                      </span>
-                      {#if acc.institution_name}
-                        <span class="text-slate-400">· {acc.institution_name}</span>
-                      {/if}
-                    {:else if acc.provider === 'simplefin'}
-                      <span class="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                        SimpleFIN
-                      </span>
-                      {#if acc.institution_name}
-                        <span class="text-slate-400">· {acc.institution_name}</span>
-                      {/if}
-                    {:else}
-                      <span class="rounded-full border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-                        Manual
-                      </span>
-                    {/if}
-                    <span>· {formatAccountSubtype(acc.subtype)}</span>
-                    {#if (acc.ownership_pct ?? 100) < 100}
-                      <span class="rounded-full border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
-                        {acc.ownership_pct}% owned
-                      </span>
-                    {/if}
-                    {#if acc.include_in_net_worth}<span>· Net worth</span>{/if}
-                    {#if acc.include_in_budget}<span>· Budget</span>{/if}
-                  </div>
-                  {#if acc.property_address || acc.linked_liability_account_id || (acc.type === 'asset' && loanAccounts.length > 0) || linkedPropertyByLoanID.has(acc.id)}
-                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                      {#if acc.property_address}
-                        <Home class="h-3 w-3 shrink-0 text-slate-500" />
-                        <span class="truncate">{acc.property_address}</span>
-                        {#if acc.valuation_low_cents != null && acc.valuation_high_cents != null}
-                          <span class="text-slate-500">
-                            · Est. {formatMoney(acc.valuation_low_cents, acc.currency)}–{formatMoney(acc.valuation_high_cents, acc.currency)}
-                          </span>
-                        {/if}
-                        {#if acc.valuation_provider === 'rentcast'}
-                          <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">RentCast</span>
-                        {/if}
-                      {/if}
-                      {#if acc.linked_liability_account_id && accountByID.has(acc.linked_liability_account_id)}
-                        <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 tabular-nums">
-                          Net Equity: {formatMoney(
-                            (acc.effective_balance_cents ?? acc.current_balance_cents) -
-                              Math.abs(
-                                accountByID.get(acc.linked_liability_account_id)!.effective_balance_cents ??
-                                  accountByID.get(acc.linked_liability_account_id)!.current_balance_cents
-                              ),
-                            acc.currency
-                          )}
-                          {#if (acc.effective_balance_cents ?? acc.current_balance_cents) > 0}
-                            ({Math.round(
-                              (((acc.effective_balance_cents ?? acc.current_balance_cents) -
-                                Math.abs(
-                                  accountByID.get(acc.linked_liability_account_id)!.effective_balance_cents ??
-                                    accountByID.get(acc.linked_liability_account_id)!.current_balance_cents
-                                )) /
-                                (acc.effective_balance_cents ?? acc.current_balance_cents)) *
-                                100
-                            )}%)
-                          {/if}
-                        </span>
-                        <span class="text-[10px] text-slate-500">
-                          · Linked: {accountByID.get(acc.linked_liability_account_id)!.name}
-                        </span>
-                        {#if (acc.ownership_pct ?? 100) !== (accountByID.get(acc.linked_liability_account_id)!.ownership_pct ?? 100)}
-                          <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                            Ownership % differs ({acc.ownership_pct ?? 100}% vs {accountByID.get(acc.linked_liability_account_id)!.ownership_pct ?? 100}%)
-                          </span>
-                        {/if}
-                      {:else if acc.type === 'asset' && (acc.subtype === 'real_estate' || acc.subtype === 'vehicle') && loanAccounts.length > 0}
-                        <button
-                          type="button"
-                          onclick={() => openEdit(acc)}
-                          class="rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-300 hover:bg-indigo-500/20"
-                        >
-                          Link mortgage
-                        </button>
-                      {/if}
-                      {#if (acc.type === 'loan' || acc.type === 'liability') && linkedPropertyByLoanID.has(acc.id)}
-                        <span class="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
-                          Linked property: {linkedPropertyByLoanID.get(acc.id)!.name}
-                        </span>
-                      {/if}
-                      {#if (acc.type === 'loan' || acc.type === 'liability')}
-                        {#if mortgageProfiles[acc.id]}
-                          <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 tabular-nums">
-                            {mortgageProfiles[acc.id].interest_rate_pct.toFixed(2)}% APR
-                            {#if mortgageProfiles[acc.id].monthly_pi_cents > 0}
-                              · {formatMoney(mortgageProfiles[acc.id].monthly_pi_cents)}/mo P&amp;I
-                            {/if}
-                            {#if mortgageProfiles[acc.id].maturity_date}
-                              · Payoff {mortgageProfiles[acc.id].maturity_date?.slice(0, 4)}
-                            {/if}
-                          </span>
-                        {:else}
-                          <button
-                            type="button"
-                            onclick={() => openEdit(acc)}
-                            class="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
-                          >
-                            Add APR &amp; terms
-                          </button>
-                        {/if}
-                      {/if}
-                    </div>
-                  {/if}
-                  </div>
-                </div>
-
-                <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end sm:gap-2.5">
-                  <div class="text-left sm:text-right">
-                    <div class="text-base font-semibold text-white tabular-nums">
-                      {formatMoney(acc.effective_balance_cents ?? acc.current_balance_cents, acc.currency)}
-                    </div>
-                    {#if (acc.ownership_pct ?? 100) < 100}
-                      <div class="text-[11px] text-slate-500 tabular-nums">
-                        of {formatMoney(acc.current_balance_cents, acc.currency)}
-                      </div>
-                    {/if}
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                  {#if acc.property_address && rentcastConfigured}
-                    <button
-                      onclick={() => handleRefreshValuation(acc)}
-                      disabled={refreshingID === acc.id}
-                      class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs text-sky-200 hover:bg-sky-500/20 disabled:opacity-60"
-                      title="Refresh property valuation via RentCast"
-                    >
-                      <RefreshCw class="h-3.5 w-3.5 {refreshingID === acc.id ? 'animate-spin' : ''}" />
-                      Value
-                    </button>
-                  {/if}
-                  <button
-                    onclick={() => openBalance(acc)}
-                    class="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
-                    title="Update balance snapshot"
-                  >
-                    <RefreshCw class="h-3.5 w-3.5" />
-                    Balance
-                  </button>
-                  <button
-                    onclick={() => openEdit(acc)}
-                    class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                    title="Edit account / ownership"
-                  >
-                    <Pencil class="h-4 w-4" />
-                  </button>
-                  <button
-                    onclick={() => handleDelete(acc)}
-                    class="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
-                    title="Delete account"
-                  >
-                    <Trash2 class="h-4 w-4" />
-                  </button>
-                  </div>
-                </div>
-              </div>
+            {#each items as acc (acc.id)}
+              {@render accountRow(acc)}
             {/each}
           </div>
           {/if}
@@ -774,9 +911,24 @@
               {/each}
             </select>
           </div>
-        {:else if addType === 'asset' && (addSubtype === 'crypto' || addSubtype === 'precious_metals')}
+        {:else if addType === 'asset' && addSubtype === 'precious_metals'}
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+            <span>Tip: Track Gold, Silver, Platinum &amp; Palladium directly in one step on the Assets tab.</span>
+            <button
+              type="button"
+              onclick={() => {
+                showAdd = false;
+                activeTab = 'assets';
+                openMetalModalSeq += 1;
+              }}
+              class="shrink-0 font-semibold text-amber-100 underline hover:text-white"
+            >
+              Use Add Metal →
+            </button>
+          </div>
+        {:else if addType === 'asset' && addSubtype === 'crypto'}
           <p class="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
-            After creating this account, add individual {addSubtype === 'crypto' ? 'coins (BTC, ETH, SOL…)' : 'bullion positions (troy oz of Gold, Silver, Platinum…)'} in <strong>Investments → Add Holding</strong> for live spot pricing that updates this account balance automatically.
+            After creating this account, add individual coins (BTC, ETH, SOL…) in <strong>Investments → Add Holding</strong> for live spot pricing that updates this account balance automatically.
           </p>
         {:else if addType !== 'asset'}
           <div>

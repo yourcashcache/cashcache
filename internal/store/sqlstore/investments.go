@@ -86,14 +86,16 @@ func (s *Store) BackfillBalanceSnapshots(ctx context.Context, days int) (int, er
 			continue
 		}
 		flowByDate := make(map[string]int64)
-		for rows.Next() {
-			var d string
-			var sum int64
-			if err := rows.Scan(&d, &sum); err == nil {
-				flowByDate[d] = sum
+		func() {
+			defer rows.Close()
+			for rows.Next() {
+				var d string
+				var sum int64
+				if err := rows.Scan(&d, &sum); err == nil {
+					flowByDate[d] = sum
+				}
 			}
-		}
-		rows.Close()
+		}()
 
 		running := acc.CurrentBalanceCents
 		for d := 0; d <= days; d++ {

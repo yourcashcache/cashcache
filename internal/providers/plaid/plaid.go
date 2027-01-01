@@ -205,9 +205,9 @@ type accountsResponse struct {
 }
 
 type txnSyncResponse struct {
-	Added      []plaidTxn `json:"added"`
-	Modified   []plaidTxn `json:"modified"`
-	Removed    []struct {
+	Added    []plaidTxn `json:"added"`
+	Modified []plaidTxn `json:"modified"`
+	Removed  []struct {
 		TransactionID string `json:"transaction_id"`
 	} `json:"removed"`
 	NextCursor string `json:"next_cursor"`
@@ -215,13 +215,13 @@ type txnSyncResponse struct {
 }
 
 type plaidTxn struct {
-	AccountID            string  `json:"account_id"`
-	TransactionID        string  `json:"transaction_id"`
-	PendingTransactionID *string `json:"pending_transaction_id"`
-	Amount               float64 `json:"amount"` // Positive = outflow in Plaid!
-	ISOCurrencyCode      *string `json:"iso_currency_code"`
-	Date                 string  `json:"date"`
-	AuthorizedDate       *string `json:"authorized_date"`
+	AccountID               string  `json:"account_id"`
+	TransactionID           string  `json:"transaction_id"`
+	PendingTransactionID    *string `json:"pending_transaction_id"`
+	Amount                  float64 `json:"amount"` // Positive = outflow in Plaid!
+	ISOCurrencyCode         *string `json:"iso_currency_code"`
+	Date                    string  `json:"date"`
+	AuthorizedDate          *string `json:"authorized_date"`
 	Name                    string  `json:"name"`
 	MerchantName            *string `json:"merchant_name"`
 	Pending                 bool    `json:"pending"`
@@ -255,18 +255,18 @@ type holdingsResponse struct {
 
 type investmentTxnsResponse struct {
 	InvestmentTransactions []struct {
-		InvestmentTransactionID string  `json:"investment_transaction_id"`
-		AccountID               string  `json:"account_id"`
-		SecurityID              *string `json:"security_id"`
-		Date                    string  `json:"date"`
-		Name                    string  `json:"name"`
-		Quantity                float64 `json:"quantity"`
-		Amount                  float64 `json:"amount"`
-		Price                   float64 `json:"price"`
+		InvestmentTransactionID string   `json:"investment_transaction_id"`
+		AccountID               string   `json:"account_id"`
+		SecurityID              *string  `json:"security_id"`
+		Date                    string   `json:"date"`
+		Name                    string   `json:"name"`
+		Quantity                float64  `json:"quantity"`
+		Amount                  float64  `json:"amount"`
+		Price                   float64  `json:"price"`
 		Fees                    *float64 `json:"fees"`
-		Type                    string  `json:"type"`
-		Subtype                 string  `json:"subtype"`
-		ISOCurrencyCode         *string `json:"iso_currency_code"`
+		Type                    string   `json:"type"`
+		Subtype                 string   `json:"subtype"`
+		ISOCurrencyCode         *string  `json:"iso_currency_code"`
 	} `json:"investment_transactions"`
 	TotalInvestmentTransactions int `json:"total_investment_transactions"`
 }

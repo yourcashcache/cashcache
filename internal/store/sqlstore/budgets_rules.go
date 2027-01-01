@@ -88,16 +88,20 @@ func (s *Store) MonthlyCategorySpendUpTo(ctx context.Context, minMonth, maxMonth
 	if err != nil {
 		return nil, 0, fmt.Errorf("query non-split monthly spend: %w", err)
 	}
-	for rows.Next() {
-		var m, catID string
-		var net int64
-		if err := rows.Scan(&m, &catID, &net); err != nil {
-			rows.Close()
-			return nil, 0, err
+	if err := func() error {
+		defer rows.Close()
+		for rows.Next() {
+			var m, catID string
+			var net int64
+			if err := rows.Scan(&m, &catID, &net); err != nil {
+				return err
+			}
+			add(m, catID, net)
 		}
-		add(m, catID, net)
+		return rows.Err()
+	}(); err != nil {
+		return nil, 0, err
 	}
-	rows.Close()
 
 	// 2. Split rows (use split category & split amount instead of parent)
 	sRows, err := s.queryRead(ctx, `
@@ -118,16 +122,20 @@ func (s *Store) MonthlyCategorySpendUpTo(ctx context.Context, minMonth, maxMonth
 	if err != nil {
 		return nil, 0, fmt.Errorf("query split monthly spend: %w", err)
 	}
-	for sRows.Next() {
-		var m, catID string
-		var net int64
-		if err := sRows.Scan(&m, &catID, &net); err != nil {
-			sRows.Close()
-			return nil, 0, err
+	if err := func() error {
+		defer sRows.Close()
+		for sRows.Next() {
+			var m, catID string
+			var net int64
+			if err := sRows.Scan(&m, &catID, &net); err != nil {
+				return err
+			}
+			add(m, catID, net)
 		}
-		add(m, catID, net)
+		return sRows.Err()
+	}(); err != nil {
+		return nil, 0, err
 	}
-	sRows.Close()
 
 	// 3. Uncategorized expense spending in targetMonth
 	var uncat int64
@@ -313,17 +321,21 @@ func (s *Store) hydrateTransactions(ctx context.Context, txns []domain.Transacti
 	if err != nil {
 		return fmt.Errorf("hydrate splits: %w", err)
 	}
-	for sRows.Next() {
-		var sp domain.TransactionSplit
-		if err := sRows.Scan(&sp.ID, &sp.TransactionID, &sp.CategoryID, &sp.CategoryName, &sp.AmountCents, &sp.Notes); err != nil {
-			sRows.Close()
-			return err
+	if err := func() error {
+		defer sRows.Close()
+		for sRows.Next() {
+			var sp domain.TransactionSplit
+			if err := sRows.Scan(&sp.ID, &sp.TransactionID, &sp.CategoryID, &sp.CategoryName, &sp.AmountCents, &sp.Notes); err != nil {
+				return err
+			}
+			if idx, ok := idxByID[sp.TransactionID]; ok {
+				txns[idx].Splits = append(txns[idx].Splits, sp)
+			}
 		}
-		if idx, ok := idxByID[sp.TransactionID]; ok {
-			txns[idx].Splits = append(txns[idx].Splits, sp)
-		}
+		return sRows.Err()
+	}(); err != nil {
+		return err
 	}
-	sRows.Close()
 
 	// Tags
 	tRows, err := s.queryRead(ctx, `
@@ -335,18 +347,22 @@ func (s *Store) hydrateTransactions(ctx context.Context, txns []domain.Transacti
 	if err != nil {
 		return fmt.Errorf("hydrate tags: %w", err)
 	}
-	for tRows.Next() {
-		var txnID string
-		var tg domain.Tag
-		if err := tRows.Scan(&txnID, &tg.ID, &tg.Name, &tg.Color); err != nil {
-			tRows.Close()
-			return err
+	if err := func() error {
+		defer tRows.Close()
+		for tRows.Next() {
+			var txnID string
+			var tg domain.Tag
+			if err := tRows.Scan(&txnID, &tg.ID, &tg.Name, &tg.Color); err != nil {
+				return err
+			}
+			if idx, ok := idxByID[txnID]; ok {
+				txns[idx].Tags = append(txns[idx].Tags, tg)
+			}
 		}
-		if idx, ok := idxByID[txnID]; ok {
-			txns[idx].Tags = append(txns[idx].Tags, tg)
-		}
+		return tRows.Err()
+	}(); err != nil {
+		return err
 	}
-	tRows.Close()
 	return nil
 }
 

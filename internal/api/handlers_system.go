@@ -395,13 +395,16 @@ func (s *Server) getPlaidJWK(ctx context.Context, kid string) (*ecdsa.PublicKey,
 	}
 	xb, errX := base64.RawURLEncoding.DecodeString(jwk.X)
 	yb, errY := base64.RawURLEncoding.DecodeString(jwk.Y)
-	if errX != nil || errY != nil || len(xb) == 0 || len(yb) == 0 {
+	if errX != nil || errY != nil || len(xb) == 0 || len(xb) > 32 || len(yb) == 0 || len(yb) > 32 {
 		return nil, errors.New("invalid Plaid JWK coordinates")
 	}
-	pub := &ecdsa.PublicKey{
-		Curve: elliptic.P256(),
-		X:     new(big.Int).SetBytes(xb),
-		Y:     new(big.Int).SetBytes(yb),
+	uncompressed := make([]byte, 65)
+	uncompressed[0] = 0x04
+	copy(uncompressed[33-len(xb):33], xb)
+	copy(uncompressed[65-len(yb):65], yb)
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressed)
+	if err != nil {
+		return nil, errors.New("invalid Plaid JWK public key point")
 	}
 
 	s.webhookMu.Lock()

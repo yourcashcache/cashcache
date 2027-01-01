@@ -22,10 +22,10 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		GroupID               string `json:"group_id"`
-		Name                  string `json:"name"`
-		Icon                  string `json:"icon"`
-		Color                 string `json:"color"`
+		GroupID               string  `json:"group_id"`
+		Name                  string  `json:"name"`
+		Icon                  string  `json:"icon"`
+		Color                 string  `json:"color"`
 		RolloverEnabled       bool    `json:"rollover_enabled"`
 		RolloverAllowNegative *bool   `json:"rollover_allow_negative"`
 		RolloverCapCents      *int64  `json:"rollover_cap_cents"`

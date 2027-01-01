@@ -366,12 +366,12 @@ type cmsCostShare struct {
 }
 
 type cmsPlan struct {
-	MetalLevel      string         `json:"metal_level"`
-	Premium         float64        `json:"premium"`
-	Deductible      float64        `json:"deductible"`
-	OutOfPocketMax  float64        `json:"out_of_pocket_max"`
-	Deductibles     []cmsCostShare `json:"deductibles"`
-	MOOPs           []cmsCostShare `json:"moops"`
+	MetalLevel     string         `json:"metal_level"`
+	Premium        float64        `json:"premium"`
+	Deductible     float64        `json:"deductible"`
+	OutOfPocketMax float64        `json:"out_of_pocket_max"`
+	Deductibles    []cmsCostShare `json:"deductibles"`
+	MOOPs          []cmsCostShare `json:"moops"`
 }
 
 type cmsPlansResp struct {

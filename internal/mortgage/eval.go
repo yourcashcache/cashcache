@@ -232,33 +232,33 @@ type PayoffVsInvest struct {
 
 // Evaluation is the full server-computed mortgage, refinance, LTV/PMI, and payoff evaluation.
 type Evaluation struct {
-	BalanceCents            int64          `json:"balance_cents"`
-	PropertyValueCents      int64          `json:"property_value_cents"`
-	EquityCents             int64          `json:"equity_cents"`
-	LTVPct                  float64        `json:"ltv_pct"`
-	PrincipalTo80LTVCents   int64          `json:"principal_to_80_ltv_cents"`
-	PMIRemovalEligible      bool           `json:"pmi_removal_eligible"`
-	CurrentRatePct          float64        `json:"current_rate_pct"`
-	CurrentMonthlyPICents   int64          `json:"current_monthly_pi_cents"`
-	CurrentMonthlyPMICents  int64          `json:"current_monthly_pmi_cents"`
-	CurrentRemainingMonths  int            `json:"current_remaining_months"`
-	CurrentTotalInterest    int64          `json:"current_total_interest_cents"`
-	CurrentEndingBalAtStay  int64          `json:"current_ending_balance_at_stay_cents"`
-	StayYears               int            `json:"stay_years"`
-	TargetRefi30RatePct     float64        `json:"target_refi_30_rate_pct"`
-	Verdict                 string         `json:"verdict"`
-	VerdictTitle            string         `json:"verdict_title"`
-	VerdictSummary          string         `json:"verdict_summary"`
-	RecommendedOption       string         `json:"recommended_option"`
-	Refi30Y                 *RefiScenario  `json:"refi_30y,omitempty"`
-	Refi15Y                 *RefiScenario  `json:"refi_15y,omitempty"`
-	PayoffVsInvest          PayoffVsInvest `json:"payoff_vs_invest"`
-	Market                  *MarketRates   `json:"market,omitempty"`
-	Error                   string         `json:"error,omitempty"`
-	LoanOwnershipPct        float64        `json:"loan_ownership_pct"`
-	PropertyOwnershipPct    float64        `json:"property_ownership_pct"`
-	LinkedPropertyName      string         `json:"linked_property_name,omitempty"`
-	LinkedMortgageName      string         `json:"linked_mortgage_name,omitempty"`
+	BalanceCents           int64          `json:"balance_cents"`
+	PropertyValueCents     int64          `json:"property_value_cents"`
+	EquityCents            int64          `json:"equity_cents"`
+	LTVPct                 float64        `json:"ltv_pct"`
+	PrincipalTo80LTVCents  int64          `json:"principal_to_80_ltv_cents"`
+	PMIRemovalEligible     bool           `json:"pmi_removal_eligible"`
+	CurrentRatePct         float64        `json:"current_rate_pct"`
+	CurrentMonthlyPICents  int64          `json:"current_monthly_pi_cents"`
+	CurrentMonthlyPMICents int64          `json:"current_monthly_pmi_cents"`
+	CurrentRemainingMonths int            `json:"current_remaining_months"`
+	CurrentTotalInterest   int64          `json:"current_total_interest_cents"`
+	CurrentEndingBalAtStay int64          `json:"current_ending_balance_at_stay_cents"`
+	StayYears              int            `json:"stay_years"`
+	TargetRefi30RatePct    float64        `json:"target_refi_30_rate_pct"`
+	Verdict                string         `json:"verdict"`
+	VerdictTitle           string         `json:"verdict_title"`
+	VerdictSummary         string         `json:"verdict_summary"`
+	RecommendedOption      string         `json:"recommended_option"`
+	Refi30Y                *RefiScenario  `json:"refi_30y,omitempty"`
+	Refi15Y                *RefiScenario  `json:"refi_15y,omitempty"`
+	PayoffVsInvest         PayoffVsInvest `json:"payoff_vs_invest"`
+	Market                 *MarketRates   `json:"market,omitempty"`
+	Error                  string         `json:"error,omitempty"`
+	LoanOwnershipPct       float64        `json:"loan_ownership_pct"`
+	PropertyOwnershipPct   float64        `json:"property_ownership_pct"`
+	LinkedPropertyName     string         `json:"linked_property_name,omitempty"`
+	LinkedMortgageName     string         `json:"linked_mortgage_name,omitempty"`
 }
 
 // MonthlyPayment computes the standard fixed-rate P&I monthly payment in cents.
@@ -714,7 +714,7 @@ func evaluatePayoffVsInvest(
 	netAdvInvest := investGainHorizon - savedHorizonAfterTax
 	diffPct := invReturn - effAPR
 
-	verdict := "balanced"
+	var verdict string
 	summary := ""
 	switch {
 	case extra <= 0:

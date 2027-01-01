@@ -21,11 +21,11 @@ type openAPIOp struct {
 }
 
 var pendingMobileAuthRoutes = map[openAPIOp]bool{
-	{Method: "GET", Path: "/api/v1/meta"}:                    true,
-	{Method: "POST", Path: "/api/v1/auth/device/login"}:      true,
-	{Method: "POST", Path: "/api/v1/auth/device/logout"}:     true,
-	{Method: "GET", Path: "/api/v1/auth/devices"}:            true,
-	{Method: "DELETE", Path: "/api/v1/auth/devices/{id}"}:    true,
+	{Method: "GET", Path: "/api/v1/meta"}:                 true,
+	{Method: "POST", Path: "/api/v1/auth/device/login"}:   true,
+	{Method: "POST", Path: "/api/v1/auth/device/logout"}:  true,
+	{Method: "GET", Path: "/api/v1/auth/devices"}:         true,
+	{Method: "DELETE", Path: "/api/v1/auth/devices/{id}"}: true,
 }
 
 func parseOpenAPIPaths(t *testing.T, specPath string) (version string, ops []openAPIOp, rawContent string) {

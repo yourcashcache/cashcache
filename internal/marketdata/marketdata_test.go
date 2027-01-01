@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -315,21 +317,25 @@ func TestLookupQuoteAndRefreshCarryForward(t *testing.T) {
 }
 
 func TestFetchAndCacheExpenseRatios(t *testing.T) {
-	var hits int
+	var hits atomic.Int64
+	var mu sync.Mutex
 	vftaxNet := 0.0011
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v10/finance/quoteSummary/VFTAX":
+			mu.Lock()
+			net := vftaxNet
+			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"quoteSummary": map[string]any{
 					"result": []map[string]any{
 						{
 							"fundProfile": map[string]any{
 								"feesExpensesInvestment": map[string]any{
-									"netExpRatio":              map[string]any{"raw": vftaxNet},
-									"annualReportExpenseRatio": map[string]any{"raw": vftaxNet},
+									"netExpRatio":              map[string]any{"raw": net},
+									"annualReportExpenseRatio": map[string]any{"raw": net},
 								},
 								// Category average MUST be ignored.
 								"feesExpensesInvestmentCat": map[string]any{
@@ -369,19 +375,21 @@ func TestFetchAndCacheExpenseRatios(t *testing.T) {
 	if _, ok := got["AAPL"]; ok {
 		t.Fatalf("expected AAPL negative-cached without ER, got %+v", got)
 	}
-	firstHits := hits
+	firstHits := hits.Load()
 	if firstHits != 2 {
 		t.Fatalf("expected 2 upstream hits, got %d", firstHits)
 	}
 
 	// Second call within TTL must hit cache without making upstream requests.
 	got2 := svc.EnsureExpenseRatios(ctx, []string{"VFTAX", "AAPL"}, false)
-	if got2["VFTAX"] != 0.11 || hits != firstHits {
-		t.Fatalf("expected cached VFTAX=0.11 with 0 new hits (hits %d -> %d), got %+v", firstHits, hits, got2)
+	if got2["VFTAX"] != 0.11 || hits.Load() != firstHits {
+		t.Fatalf("expected cached VFTAX=0.11 with 0 new hits (hits %d -> %d), got %+v", firstHits, hits.Load(), got2)
 	}
 
 	// Forced refresh picks up updated expense ratio (e.g. fee cut 0.11% -> 0.09%).
+	mu.Lock()
 	vftaxNet = 0.0009
+	mu.Unlock()
 	got3 := svc.EnsureExpenseRatios(ctx, []string{"VFTAX"}, true)
 	if got3["VFTAX"] != 0.09 {
 		t.Fatalf("expected updated VFTAX=0.09 on force refresh, got %+v", got3)

@@ -19,26 +19,26 @@ import (
 
 // Config holds runtime application configuration parsed from environment variables.
 type Config struct {
-	Port                   string
-	AppEnv                 string
-	DataDir                string
-	DatabaseURL            string
-	EncryptionKey          []byte
-	AuthTrustedHeader      string
-	TrustedProxyCIDRs      []netip.Prefix
-	TrustedProxyExplicit   bool
-	WebAuthnRPID           string
-	WebAuthnAllowedOrigins []string
-	CookieSecure           bool
-	PlaidClientID          string
-	PlaidSecret            crypto.RedactedString
-	PlaidEnv               string
-	PlaidRedirectURI       string
-	PlaidWebhookURL        string
-	PlaidWebhookSecret     crypto.RedactedString
-	RentCastAPIKey         crypto.RedactedString
-	CMSMarketplaceAPIKey   crypto.RedactedString
-	VAPIDSubject           string
+	Port                    string
+	AppEnv                  string
+	DataDir                 string
+	DatabaseURL             string
+	EncryptionKey           []byte
+	AuthTrustedHeader       string
+	TrustedProxyCIDRs       []netip.Prefix
+	TrustedProxyExplicit    bool
+	WebAuthnRPID            string
+	WebAuthnAllowedOrigins  []string
+	CookieSecure            bool
+	PlaidClientID           string
+	PlaidSecret             crypto.RedactedString
+	PlaidEnv                string
+	PlaidRedirectURI        string
+	PlaidWebhookURL         string
+	PlaidWebhookSecret      crypto.RedactedString
+	RentCastAPIKey          crypto.RedactedString
+	CMSMarketplaceAPIKey    crypto.RedactedString
+	VAPIDSubject            string
 	SyncIntervalHours       int
 	BackupRetentionDays     int
 	MarketDataEnabled       bool
@@ -161,26 +161,26 @@ func Load(logger *slog.Logger) (Config, error) {
 	}
 
 	return Config{
-		Port:                   port,
-		AppEnv:                 appEnv,
-		DataDir:                dataDir,
-		DatabaseURL:            databaseURL,
-		EncryptionKey:          key,
-		AuthTrustedHeader:      authTrustedHeader,
-		TrustedProxyCIDRs:      trustedCIDRs,
-		TrustedProxyExplicit:   trustedExplicit,
-		WebAuthnRPID:           webAuthnRPID,
-		WebAuthnAllowedOrigins: webAuthnAllowedOrigins,
-		CookieSecure:           cookieSecure,
-		PlaidClientID:          strings.TrimSpace(os.Getenv("PLAID_CLIENT_ID")),
-		PlaidSecret:            plaidSecret,
-		PlaidEnv:               strings.ToLower(envOr("PLAID_ENV", "sandbox")),
-		PlaidRedirectURI:       plaidRedirectURI,
-		PlaidWebhookURL:        strings.TrimSpace(os.Getenv("PLAID_WEBHOOK_URL")),
-		PlaidWebhookSecret:     plaidWebhookSecret,
-		RentCastAPIKey:         rentcastAPIKey,
-		CMSMarketplaceAPIKey:   cmsAPIKey,
-		VAPIDSubject:           vapidSubject,
+		Port:                    port,
+		AppEnv:                  appEnv,
+		DataDir:                 dataDir,
+		DatabaseURL:             databaseURL,
+		EncryptionKey:           key,
+		AuthTrustedHeader:       authTrustedHeader,
+		TrustedProxyCIDRs:       trustedCIDRs,
+		TrustedProxyExplicit:    trustedExplicit,
+		WebAuthnRPID:            webAuthnRPID,
+		WebAuthnAllowedOrigins:  webAuthnAllowedOrigins,
+		CookieSecure:            cookieSecure,
+		PlaidClientID:           strings.TrimSpace(os.Getenv("PLAID_CLIENT_ID")),
+		PlaidSecret:             plaidSecret,
+		PlaidEnv:                strings.ToLower(envOr("PLAID_ENV", "sandbox")),
+		PlaidRedirectURI:        plaidRedirectURI,
+		PlaidWebhookURL:         strings.TrimSpace(os.Getenv("PLAID_WEBHOOK_URL")),
+		PlaidWebhookSecret:      plaidWebhookSecret,
+		RentCastAPIKey:          rentcastAPIKey,
+		CMSMarketplaceAPIKey:    cmsAPIKey,
+		VAPIDSubject:            vapidSubject,
 		SyncIntervalHours:       syncInterval,
 		BackupRetentionDays:     backupRetention,
 		MarketDataEnabled:       marketDataEnabled,

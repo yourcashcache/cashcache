@@ -98,7 +98,6 @@ func ComputeXIRR(flows []CashFlowPoint) (float64, bool) {
 		}
 		if fLo*fMid <= 0 {
 			hi = mid
-			fHi = fMid
 		} else {
 			lo = mid
 			fLo = fMid

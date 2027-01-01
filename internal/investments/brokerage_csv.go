@@ -12,7 +12,7 @@ import (
 
 // ParsedTrade represents a normalized brokerage trade imported from Fidelity, Vanguard, Schwab, or IBKR CSV.
 type ParsedTrade struct {
-	Date           string `json:"date"` // YYYY-MM-DD
+	Date           string `json:"date"`   // YYYY-MM-DD
 	Action         string `json:"action"` // buy | sell | dividend
 	Ticker         string `json:"ticker"`
 	Description    string `json:"description"`

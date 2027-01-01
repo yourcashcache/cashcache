@@ -23,7 +23,7 @@ import (
 
 const (
 	recordSize      uint32 = 4096
-	maxPlaintextLen        = 3900
+	maxPlaintextLen int    = 3900
 )
 
 // DecodeBase64Flexible decodes URL or standard base64 with or without padding.

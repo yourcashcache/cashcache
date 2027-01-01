@@ -98,11 +98,11 @@ func (s *Server) handleDeleteTaxLot(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePreviewLotSale(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		AccountID      string `json:"account_id"`
-		SecurityID     string `json:"security_id"`
-		SellQtyMicros  int64  `json:"sell_qty_micros"`
-		PriceMicros    int64  `json:"price_micros"`
-		SaleDate       string `json:"sale_date"`
+		AccountID     string `json:"account_id"`
+		SecurityID    string `json:"security_id"`
+		SellQtyMicros int64  `json:"sell_qty_micros"`
+		PriceMicros   int64  `json:"price_micros"`
+		SaleDate      string `json:"sale_date"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -127,12 +127,12 @@ func (s *Server) handlePreviewLotSale(w http.ResponseWriter, r *http.Request) {
 	allocs, stGain, ltGain := investments.PreviewFIFO(lots, req.SellQtyMicros, req.PriceMicros, saleDate)
 	washRisk, washDate, washAcc := investments.DetectWashSaleWindow(allLots, ticker, saleDate)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"allocations":        allocs,
-		"short_term_cents":   stGain,
-		"long_term_cents":    ltGain,
-		"wash_sale_risk":     washRisk,
-		"wash_sale_date":     washDate,
-		"wash_sale_account":  washAcc,
+		"allocations":       allocs,
+		"short_term_cents":  stGain,
+		"long_term_cents":   ltGain,
+		"wash_sale_risk":    washRisk,
+		"wash_sale_date":    washDate,
+		"wash_sale_account": washAcc,
 	})
 }
 

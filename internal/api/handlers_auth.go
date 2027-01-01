@@ -21,7 +21,7 @@ type pendingTOTPEntry struct {
 }
 
 const (
-	pendingTOTPTLL       = 10 * time.Minute
+	pendingTOTPTLL        = 10 * time.Minute
 	maxPendingTOTPEntries = 256
 )
 

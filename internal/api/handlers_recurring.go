@@ -345,18 +345,18 @@ func (s *Server) handleUpdateRecurring(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		AccountID         *string `json:"account_id"`
-		TransferAccountID *string `json:"transfer_account_id"`
-		CategoryID        *string `json:"category_id"`
-		Name              *string `json:"name"`
-		AmountCents       *int64  `json:"amount_cents"`
-		Type              *string `json:"type"`
-		Frequency         *string `json:"frequency"`
-		IntervalCount     *int    `json:"interval_count"`
-		DayOfMonth        *int    `json:"day_of_month"`
-		SecondDayOfMonth  *int    `json:"second_day_of_month"`
-		EndDate           *string `json:"end_date"`
-		NextDueDate       *string `json:"next_due_date"`
+		AccountID                 *string `json:"account_id"`
+		TransferAccountID         *string `json:"transfer_account_id"`
+		CategoryID                *string `json:"category_id"`
+		Name                      *string `json:"name"`
+		AmountCents               *int64  `json:"amount_cents"`
+		Type                      *string `json:"type"`
+		Frequency                 *string `json:"frequency"`
+		IntervalCount             *int    `json:"interval_count"`
+		DayOfMonth                *int    `json:"day_of_month"`
+		SecondDayOfMonth          *int    `json:"second_day_of_month"`
+		EndDate                   *string `json:"end_date"`
+		NextDueDate               *string `json:"next_due_date"`
 		AutoPost                  *bool   `json:"auto_post"`
 		MatchMerchantPattern      *string `json:"match_merchant_pattern"`
 		MatchAmountToleranceCents *int64  `json:"match_amount_tolerance_cents"`

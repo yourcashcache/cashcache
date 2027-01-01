@@ -166,10 +166,9 @@ func TestVAPIDPersistenceAndSignature(t *testing.T) {
 	r := new(big.Int).SetBytes(sig[0:32])
 	s := new(big.Int).SetBytes(sig[32:64])
 	pubBytes, _ := base64.RawURLEncoding.DecodeString(k1.PublicKeyB64)
-	pub := &ecdsa.PublicKey{
-		Curve: elliptic.P256(),
-		X:     new(big.Int).SetBytes(pubBytes[1:33]),
-		Y:     new(big.Int).SetBytes(pubBytes[33:65]),
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), pubBytes)
+	if err != nil {
+		t.Fatalf("parse VAPID public key: %v", err)
 	}
 	if !ecdsa.Verify(pub, digest[:], r, s) {
 		t.Fatalf("VAPID ES256 JWT signature failed verification")

@@ -72,19 +72,19 @@ type Server struct {
 	pendingTOTPMu sync.Mutex
 	pendingTOTP   map[string]pendingTOTPEntry
 
-	loginIPLimiter      *rateLimiter
-	loginUserLimiter    *rateLimiter
-	setupLimiter        *rateLimiter
-	totpLimiter         *rateLimiter
-	authActionLimiter   *rateLimiter
+	loginIPLimiter          *rateLimiter
+	loginUserLimiter        *rateLimiter
+	setupLimiter            *rateLimiter
+	totpLimiter             *rateLimiter
+	authActionLimiter       *rateLimiter
 	passkeyBeginLimiter     *rateLimiter
 	quoteLookupLimiter      *rateLimiter
 	healthcareLookupLimiter *rateLimiter
 
-	backupMu      sync.Mutex
-	lastBackupAt  time.Time
-	iconRefreshMu sync.Mutex
-	lastIconRefAt time.Time
+	backupMu       sync.Mutex
+	lastBackupAt   time.Time
+	iconRefreshMu  sync.Mutex
+	lastIconRefAt  time.Time
 	valRefreshMu   sync.Mutex
 	valRefreshAt   map[string]time.Time
 	costBasisMu    sync.Mutex
@@ -101,19 +101,19 @@ type Server struct {
 // NewServer constructs the API + SPA router.
 func NewServer(st store.Store, authSvc *auth.Service, syncSvc *syncsvc.Service, logger *slog.Logger, spaFS fs.FS, opts ...ServerOptions) *Server {
 	s := &Server{
-		store:               st,
-		auth:                authSvc,
-		sync:                syncSvc,
-		logger:              logger,
-		spaFS:               spaFS,
-		pendingTOTP:         make(map[string]pendingTOTPEntry),
-		valRefreshAt:        make(map[string]time.Time),
-		plaidJWKs:           make(map[string]cachedPlaidJWK),
-		loginIPLimiter:      newRateLimiter(20, 5*time.Minute, 4096),
-		loginUserLimiter:    newRateLimiter(10, 5*time.Minute, 4096),
-		setupLimiter:        newRateLimiter(10, 10*time.Minute, 1024),
-		totpLimiter:         newRateLimiter(10, 5*time.Minute, 2048),
-		authActionLimiter:   newRateLimiter(15, 5*time.Minute, 2048),
+		store:                   st,
+		auth:                    authSvc,
+		sync:                    syncSvc,
+		logger:                  logger,
+		spaFS:                   spaFS,
+		pendingTOTP:             make(map[string]pendingTOTPEntry),
+		valRefreshAt:            make(map[string]time.Time),
+		plaidJWKs:               make(map[string]cachedPlaidJWK),
+		loginIPLimiter:          newRateLimiter(20, 5*time.Minute, 4096),
+		loginUserLimiter:        newRateLimiter(10, 5*time.Minute, 4096),
+		setupLimiter:            newRateLimiter(10, 10*time.Minute, 1024),
+		totpLimiter:             newRateLimiter(10, 5*time.Minute, 2048),
+		authActionLimiter:       newRateLimiter(15, 5*time.Minute, 2048),
 		passkeyBeginLimiter:     newRateLimiter(30, time.Minute, 4096),
 		quoteLookupLimiter:      newRateLimiter(30, time.Minute, 4096),
 		healthcareLookupLimiter: newRateLimiter(15, time.Minute, 2048),

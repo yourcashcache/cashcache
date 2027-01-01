@@ -7,31 +7,31 @@ import (
 // HistoricalYear holds annual nominal total returns (%) for US stocks (S&P 500),
 // 10-year US Treasuries, and US CPI inflation.
 type HistoricalYear struct {
-	Year      int
-	StockPct  float64
-	BondPct   float64
-	InflPct   float64
+	Year     int
+	StockPct float64
+	BondPct  float64
+	InflPct  float64
 }
 
 // HistoricalCohortResult summarizes one historical retirement start year's survival.
 type HistoricalCohortResult struct {
-	StartYear            int     `json:"start_year"`
-	Label                string  `json:"label"`
-	Survived             bool    `json:"survived"`
-	EndingRealCents      int64   `json:"ending_real_cents"`
-	MinBalanceRealCents  int64   `json:"min_balance_real_cents"`
-	DepletionAge         int     `json:"depletion_age"`
+	StartYear           int    `json:"start_year"`
+	Label               string `json:"label"`
+	Survived            bool   `json:"survived"`
+	EndingRealCents     int64  `json:"ending_real_cents"`
+	MinBalanceRealCents int64  `json:"min_balance_real_cents"`
+	DepletionAge        int    `json:"depletion_age"`
 }
 
 // HistoricalBacktestSummary summarizes rolling historical sequence-of-returns stress tests.
 type HistoricalBacktestSummary struct {
-	CohortsTested        int                      `json:"cohorts_tested"`
-	SuccessRatePct       float64                  `json:"success_rate_pct"`
-	WorstStartYear       int                      `json:"worst_start_year"`
-	WorstEndingRealCents int64                    `json:"worst_ending_real_cents"`
-	MedianEndingRealCents int64                   `json:"median_ending_real_cents"`
-	StockWeightUsedPct   float64                  `json:"stock_weight_used_pct"`
-	NamedCohorts         []HistoricalCohortResult `json:"named_cohorts"`
+	CohortsTested         int                      `json:"cohorts_tested"`
+	SuccessRatePct        float64                  `json:"success_rate_pct"`
+	WorstStartYear        int                      `json:"worst_start_year"`
+	WorstEndingRealCents  int64                    `json:"worst_ending_real_cents"`
+	MedianEndingRealCents int64                    `json:"median_ending_real_cents"`
+	StockWeightUsedPct    float64                  `json:"stock_weight_used_pct"`
+	NamedCohorts          []HistoricalCohortResult `json:"named_cohorts"`
 }
 
 // Representative historical annual nominal return series (1928–2025, Damodaran/Shiller rounded series).
@@ -66,7 +66,7 @@ var historicalReturns = []HistoricalYear{
 	{2009, 25.9, -11.1, 2.7}, {2010, 14.8, 8.5, 1.5}, {2011, 2.1, 16.0, 3.0},
 	{2012, 15.9, 3.0, 1.7}, {2013, 32.2, -9.1, 1.5}, {2014, 13.5, 10.8, 0.8},
 	{2015, 1.4, 1.3, 0.7}, {2016, 11.8, 0.7, 2.1}, {2017, 21.6, 2.8, 2.1},
-	{2018, -4.2, -0.0, 1.9}, {2019, 31.2, 9.6, 2.3}, {2020, 18.0, 11.3, 1.4},
+	{2018, -4.2, 0.0, 1.9}, {2019, 31.2, 9.6, 2.3}, {2020, 18.0, 11.3, 1.4},
 	{2021, 28.5, -4.4, 7.0}, {2022, -18.0, -17.8, 6.5}, {2023, 26.1, 3.9, 3.4},
 	{2024, 24.9, 1.4, 2.9}, {2025, 16.4, 4.2, 2.7},
 }

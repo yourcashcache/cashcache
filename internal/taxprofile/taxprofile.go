@@ -18,9 +18,9 @@ type StateInfo struct {
 
 // Profile stores a user's tax & state settings for planning estimates.
 type Profile struct {
-	StateCode                 string   `json:"state_code"` // "" or 2-letter US state/DC
-	FilingStatus              string   `json:"filing_status"` // single | mfj | hoh | mfs
-	FederalMarginalPct        float64  `json:"federal_marginal_pct"` // default 24.0
+	StateCode                 string   `json:"state_code"`              // "" or 2-letter US state/DC
+	FilingStatus              string   `json:"filing_status"`           // single | mfj | hoh | mfs
+	FederalMarginalPct        float64  `json:"federal_marginal_pct"`    // default 24.0
 	LongTermCapGainsPct       float64  `json:"long_term_cap_gains_pct"` // default 15.0
 	StateTaxRateOverridePct   *float64 `json:"state_tax_rate_override_pct,omitempty"`
 	TreasuryYieldBenchmarkPct float64  `json:"treasury_yield_benchmark_pct"` // default 4.2

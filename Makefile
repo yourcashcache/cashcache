@@ -1,4 +1,4 @@
-.PHONY: dev-api dev-web check-core check-web build-web gen-api build test docker-build clean
+.PHONY: dev-api dev-web check-core check-web build-web gen-api build test lint vuln docker-build clean
 
 BINARY := bin/cashcache
 
@@ -25,6 +25,12 @@ build: build-web
 
 test:
 	go test -v -race ./...
+
+lint:
+	golangci-lint run ./...
+
+vuln:
+	govulncheck ./...
 
 docker-build:
 	docker build -t cashcache:local .

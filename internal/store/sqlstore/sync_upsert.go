@@ -347,7 +347,7 @@ func (s *Store) UpsertSecurity(ctx context.Context, ps providers.ProviderSecurit
 	}
 
 	var existingID string
-	var err error = sql.ErrNoRows
+	err := sql.ErrNoRows
 	if ps.CUSIP != nil && *ps.CUSIP != "" {
 		err = s.queryRowRead(ctx, `SELECT id FROM securities WHERE cusip = ? LIMIT 1`, *ps.CUSIP).Scan(&existingID)
 	}

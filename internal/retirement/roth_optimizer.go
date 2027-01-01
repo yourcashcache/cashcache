@@ -8,30 +8,30 @@ import (
 
 // RothConversionStrategy evaluates one Roth conversion policy across the pre-RMD window.
 type RothConversionStrategy struct {
-	Key                           string  `json:"key"`
-	Label                         string  `json:"label"`
-	Description                   string  `json:"description"`
-	WindowYears                   int     `json:"window_years"`
-	AnnualConversionRealCents     int64   `json:"annual_conversion_real_cents"`
-	TotalConvertedRealCents       int64   `json:"total_converted_real_cents"`
-	EstConversionTaxRealCents     int64   `json:"est_conversion_tax_real_cents"`
-	ProjectedFirstRMDRealCents    int64   `json:"projected_first_rmd_real_cents"`
-	EstLifetimeTaxPlusRMDCents    int64   `json:"est_lifetime_tax_real_cents"`
-	EstTaxSavingsVsBaselineCents  int64   `json:"est_tax_savings_vs_baseline_cents"`
-	CrossesACA400FPL              bool    `json:"crosses_aca_400_fpl"`
-	CrossesIRMAA                  bool    `json:"crosses_irmaa"`
-	Recommended                   bool    `json:"recommended"`
+	Key                          string `json:"key"`
+	Label                        string `json:"label"`
+	Description                  string `json:"description"`
+	WindowYears                  int    `json:"window_years"`
+	AnnualConversionRealCents    int64  `json:"annual_conversion_real_cents"`
+	TotalConvertedRealCents      int64  `json:"total_converted_real_cents"`
+	EstConversionTaxRealCents    int64  `json:"est_conversion_tax_real_cents"`
+	ProjectedFirstRMDRealCents   int64  `json:"projected_first_rmd_real_cents"`
+	EstLifetimeTaxPlusRMDCents   int64  `json:"est_lifetime_tax_real_cents"`
+	EstTaxSavingsVsBaselineCents int64  `json:"est_tax_savings_vs_baseline_cents"`
+	CrossesACA400FPL             bool   `json:"crosses_aca_400_fpl"`
+	CrossesIRMAA                 bool   `json:"crosses_irmaa"`
+	Recommended                  bool   `json:"recommended"`
 }
 
 // RothOptimizerSummary compares Roth conversion schedules against the 2026 ACA 400% FPL cliff and IRMAA.
 type RothOptimizerSummary struct {
-	Applicable         bool                     `json:"applicable"`
-	WindowYears        int                      `json:"window_years"`
-	ACA400LimitCents   int64                    `json:"aca_400_limit_cents"`
-	IRMAAThresholdCents int64                   `json:"irmaa_threshold_cents"`
-	RecommendedKey     string                   `json:"recommended_key"`
-	RecommendedReason  string                   `json:"recommended_reason"`
-	Strategies         []RothConversionStrategy `json:"strategies"`
+	Applicable          bool                     `json:"applicable"`
+	WindowYears         int                      `json:"window_years"`
+	ACA400LimitCents    int64                    `json:"aca_400_limit_cents"`
+	IRMAAThresholdCents int64                    `json:"irmaa_threshold_cents"`
+	RecommendedKey      string                   `json:"recommended_key"`
+	RecommendedReason   string                   `json:"recommended_reason"`
+	Strategies          []RothConversionStrategy `json:"strategies"`
 }
 
 // buildRothOptimizer evaluates baseline (no conversion), ACA 400% FPL-safe fill, 12% bracket fill,

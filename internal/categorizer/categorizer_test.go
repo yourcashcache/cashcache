@@ -117,10 +117,10 @@ func TestBuildMerchantHistoryAndResolvePrecedence(t *testing.T) {
 	userMod := "2026-12-01T00:00:00Z"
 
 	catIDByName := map[string]string{
-		"groceries": catGroceries,
+		"groceries":  catGroceries,
 		"dining out": catDining,
-		"shopping":  catShopping,
-		"travel":    catTravel,
+		"shopping":   catShopping,
+		"travel":     catTravel,
 	}
 
 	// 2 auto-categorized votes for dining (weight 2) vs 1 user-modified vote for groceries (weight 3) -> groceries wins!

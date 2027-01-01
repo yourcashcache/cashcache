@@ -1826,8 +1826,8 @@ func TestWebPushNotificationsAPI(t *testing.T) {
 	// 1. Fetch initial notification status
 	resp = doReq(t, client, http.MethodGet, ts.URL+"/api/v1/notifications/status", nil)
 	var status struct {
-		VAPIDPublicKey string                   `json:"vapid_public_key"`
-		Prefs          domain.NotificationPrefs `json:"prefs"`
+		VAPIDPublicKey string                    `json:"vapid_public_key"`
+		Prefs          domain.NotificationPrefs  `json:"prefs"`
 		Subscriptions  []domain.PushSubscription `json:"subscriptions"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&status)
@@ -3038,10 +3038,10 @@ func TestRetirementPlannerEndpoints(t *testing.T) {
 		t.Fatalf("GET /retirement/plan status=%d", resp.StatusCode)
 	}
 	var planResp struct {
-		Saved    bool                   `json:"saved"`
-		Profile  map[string]any         `json:"profile"`
-		Snapshot map[string]any         `json:"snapshot"`
-		Plan     map[string]any         `json:"plan"`
+		Saved    bool           `json:"saved"`
+		Profile  map[string]any `json:"profile"`
+		Snapshot map[string]any `json:"snapshot"`
+		Plan     map[string]any `json:"plan"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&planResp); err != nil {
 		t.Fatalf("decode plan response: %v", err)
@@ -4158,21 +4158,21 @@ func TestCMSMarketplaceIntegrationAndHealthcareQuote(t *testing.T) {
 
 	// 5. Evaluate picks up the cached CMS live quote cleanly
 	resp = doReq(t, memberClient, http.MethodPost, ts.URL+"/api/v1/retirement/evaluate", map[string]any{
-		"current_age":                        50,
-		"retirement_age":                     55,
-		"life_expectancy_age":                85,
-		"filing_status":                      "single",
-		"annual_gross_income_cents":          12000000,
-		"annual_retirement_spend_cents":      8000000,
-		"safe_withdrawal_rate_pct":           4,
-		"social_security_start_age":          67,
-		"inflation_pct":                      2.5,
-		"custom_return_pct":                  8,
-		"custom_volatility_pct":              13.5,
-		"pre_medicare_healthcare_mode":       "auto",
-		"pre_medicare_metal_tier":            "silver",
-		"pre_medicare_excess_inflation_pct":  1.5,
-		"pre_medicare_zip_code":              "27360",
+		"current_age":                       50,
+		"retirement_age":                    55,
+		"life_expectancy_age":               85,
+		"filing_status":                     "single",
+		"annual_gross_income_cents":         12000000,
+		"annual_retirement_spend_cents":     8000000,
+		"safe_withdrawal_rate_pct":          4,
+		"social_security_start_age":         67,
+		"inflation_pct":                     2.5,
+		"custom_return_pct":                 8,
+		"custom_volatility_pct":             13.5,
+		"pre_medicare_healthcare_mode":      "auto",
+		"pre_medicare_metal_tier":           "silver",
+		"pre_medicare_excess_inflation_pct": 1.5,
+		"pre_medicare_zip_code":             "27360",
 	})
 	var evalRes struct {
 		Snapshot struct {

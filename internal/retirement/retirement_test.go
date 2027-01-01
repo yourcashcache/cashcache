@@ -137,13 +137,13 @@ func TestAlreadyRetiredEdgeCase(t *testing.T) {
 
 func TestTaxGuidance2026LimitsAndProRata(t *testing.T) {
 	snap := Snapshot{
-		TraditionalIRACents:          120_000_00,
-		TaxableFixedIncomeCents:      50_000_00,
-		TaxableCashSweepCents:        40_000_00,
-		TaxableIntlEquityCents:       30_000_00,
-		TaxableUnrealizedLossCents:   5_000_00,
-		TaxLossCandidateCount:        2,
-		RothEquityCents:              80_000_00,
+		TraditionalIRACents:        120_000_00,
+		TaxableFixedIncomeCents:    50_000_00,
+		TaxableCashSweepCents:      40_000_00,
+		TaxableIntlEquityCents:     30_000_00,
+		TaxableUnrealizedLossCents: 5_000_00,
+		TaxLossCandidateCount:      2,
+		RothEquityCents:            80_000_00,
 	}
 
 	// Age 61 super catch-up + high income triggering Backdoor Roth & Pro-Rata warning

@@ -20,8 +20,8 @@ func TestMatchesAndPriorityMerge(t *testing.T) {
 	}
 
 	r1 := domain.Rule{
-		ID:       "r1",
-		Priority: 10,
+		ID:        "r1",
+		Priority:  10,
 		IsEnabled: true,
 		Conditions: domain.RuleConditions{
 			MatchMode: "all",
@@ -38,8 +38,8 @@ func TestMatchesAndPriorityMerge(t *testing.T) {
 	}
 
 	r2 := domain.Rule{
-		ID:       "r2",
-		Priority: 20,
+		ID:        "r2",
+		Priority:  20,
 		IsEnabled: true,
 		Conditions: domain.RuleConditions{
 			MatchMode: "any",

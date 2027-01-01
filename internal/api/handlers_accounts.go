@@ -41,22 +41,22 @@ func (s *Server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name                string   `json:"name"`
-		CustomName          *string  `json:"custom_name"`
-		Mask                *string  `json:"mask"`
-		Type                string   `json:"type"`
-		Subtype             string   `json:"subtype"`
-		Currency            string   `json:"currency"`
-		InstitutionName     *string  `json:"institution_name"`
-		InstitutionDomain   *string  `json:"institution_domain"`
-		CurrentBalanceCents int64    `json:"current_balance_cents"`
-		OwnershipPct        *float64 `json:"ownership_pct"`
+		Name                     string   `json:"name"`
+		CustomName               *string  `json:"custom_name"`
+		Mask                     *string  `json:"mask"`
+		Type                     string   `json:"type"`
+		Subtype                  string   `json:"subtype"`
+		Currency                 string   `json:"currency"`
+		InstitutionName          *string  `json:"institution_name"`
+		InstitutionDomain        *string  `json:"institution_domain"`
+		CurrentBalanceCents      int64    `json:"current_balance_cents"`
+		OwnershipPct             *float64 `json:"ownership_pct"`
 		PropertyAddress          *string  `json:"property_address"`
 		ValuationProvider        *string  `json:"valuation_provider"`
 		LinkedLiabilityAccountID *string  `json:"linked_liability_account_id"`
 		AutoFetchValuation       bool     `json:"auto_fetch_valuation"`
-		IncludeInNetWorth   *bool    `json:"include_in_net_worth"`
-		IncludeInBudget     *bool    `json:"include_in_budget"`
+		IncludeInNetWorth        *bool    `json:"include_in_net_worth"`
+		IncludeInBudget          *bool    `json:"include_in_budget"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -180,21 +180,21 @@ func (s *Server) handleUpdateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Name              *string  `json:"name"`
-		CustomName        *string  `json:"custom_name"`
-		Mask              *string  `json:"mask"`
-		Type              *string  `json:"type"`
-		Subtype           *string  `json:"subtype"`
-		Currency          *string  `json:"currency"`
-		InstitutionName   *string  `json:"institution_name"`
-		InstitutionDomain *string  `json:"institution_domain"`
-		OwnershipPct      *float64 `json:"ownership_pct"`
+		Name                     *string  `json:"name"`
+		CustomName               *string  `json:"custom_name"`
+		Mask                     *string  `json:"mask"`
+		Type                     *string  `json:"type"`
+		Subtype                  *string  `json:"subtype"`
+		Currency                 *string  `json:"currency"`
+		InstitutionName          *string  `json:"institution_name"`
+		InstitutionDomain        *string  `json:"institution_domain"`
+		OwnershipPct             *float64 `json:"ownership_pct"`
 		PropertyAddress          *string  `json:"property_address"`
 		ValuationProvider        *string  `json:"valuation_provider"`
 		LinkedLiabilityAccountID *string  `json:"linked_liability_account_id"`
 		IncludeInNetWorth        *bool    `json:"include_in_net_worth"`
-		IncludeInBudget   *bool    `json:"include_in_budget"`
-		IsHidden          *bool    `json:"is_hidden"`
+		IncludeInBudget          *bool    `json:"include_in_budget"`
+		IsHidden                 *bool    `json:"is_hidden"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")

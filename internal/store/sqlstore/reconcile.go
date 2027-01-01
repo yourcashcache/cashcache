@@ -333,26 +333,28 @@ func (s *Store) ReconcileRecurringMatches(ctx context.Context, today string, nex
 			continue
 		}
 		var matchTxnID string
-		for rows.Next() {
-			var tid, origDesc, merch, disp string
-			var amt int64
-			if err := rows.Scan(&tid, &amt, &origDesc, &merch, &disp); err != nil {
-				continue
+		func() {
+			defer rows.Close()
+			for rows.Next() {
+				var tid, origDesc, merch, disp string
+				var amt int64
+				if err := rows.Scan(&tid, &amt, &origDesc, &merch, &disp); err != nil {
+					continue
+				}
+				diff := amt - rule.AmountCents
+				if diff < 0 {
+					diff = -diff
+				}
+				if diff > tol {
+					continue
+				}
+				hay := strings.ToLower(origDesc + " " + merch + " " + disp)
+				if pattern == "" || strings.Contains(hay, pattern) {
+					matchTxnID = tid
+					break
+				}
 			}
-			diff := amt - rule.AmountCents
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff > tol {
-				continue
-			}
-			hay := strings.ToLower(origDesc + " " + merch + " " + disp)
-			if pattern == "" || strings.Contains(hay, pattern) {
-				matchTxnID = tid
-				break
-			}
-		}
-		rows.Close()
+		}()
 
 		if matchTxnID == "" {
 			continue

@@ -94,21 +94,21 @@ func (s *Server) handleCFOBriefing(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"month":                   curMonth,
-		"prior_month":             prevMonth,
-		"net_worth_cents":         netWorth,
-		"income_cents":            curInc,
-		"expense_cents":           curExp,
-		"prior_income_cents":      prevInc,
-		"prior_expense_cents":     prevExp,
-		"savings_rate_pct":        savingsRate,
-		"uncategorized_count":     uncat,
-		"unhealthy_connections":   unhealthy,
-		"tlh_candidate_count":     tlhCount,
-		"tlh_loss_cents":          tlhLossCents,
-		"taxable_cash_cents":      cashSweepCents,
-		"retirement_success_pct":  retSuccessPct,
-		"highlights":              highlights,
+		"month":                  curMonth,
+		"prior_month":            prevMonth,
+		"net_worth_cents":        netWorth,
+		"income_cents":           curInc,
+		"expense_cents":          curExp,
+		"prior_income_cents":     prevInc,
+		"prior_expense_cents":    prevExp,
+		"savings_rate_pct":       savingsRate,
+		"uncategorized_count":    uncat,
+		"unhealthy_connections":  unhealthy,
+		"tlh_candidate_count":    tlhCount,
+		"tlh_loss_cents":         tlhLossCents,
+		"taxable_cash_cents":     cashSweepCents,
+		"retirement_success_pct": retSuccessPct,
+		"highlights":             highlights,
 	})
 }
 

@@ -236,7 +236,7 @@ func DetectPatternsWithAccounts(txns []domain.Transaction, existingRules []domai
 		}
 
 		accType := accountTypes[g.accountID]
-		txnType := "expense"
+		var txnType string
 		if hasPairedTransfer {
 			txnType = "transfer"
 		} else if latest.Type == "expense" || latest.Type == "income" {

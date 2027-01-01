@@ -436,11 +436,11 @@ func parseCOSEPublicKey(m map[any]any) (crypto.PublicKey, int, error) {
 		if _, err := ecdh.P256().NewPublicKey(uncompressed); err != nil {
 			return nil, 0, fmt.Errorf("invalid P-256 public key point: %w", err)
 		}
-		return &ecdsa.PublicKey{
-			Curve: elliptic.P256(),
-			X:     new(big.Int).SetBytes(x),
-			Y:     new(big.Int).SetBytes(y),
-		}, WebAuthnCOSEAlgES256, nil
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressed)
+		if err != nil {
+			return nil, 0, fmt.Errorf("invalid P-256 public key point: %w", err)
+		}
+		return pub, WebAuthnCOSEAlgES256, nil
 
 	case kty == 1 && algVal == WebAuthnCOSEAlgEdDSA:
 		crv, ok := coseInt(m, -1)

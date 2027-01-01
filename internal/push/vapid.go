@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/url"
 	"strings"
 	"time"
@@ -157,13 +156,9 @@ func parseStoredVAPID(cipher *crypto.Cipher, raw, subj string) (*VAPIDKeys, erro
 	if len(pubBytes) != 65 || pubBytes[0] != 0x04 {
 		return nil, errors.New("invalid reconstructed VAPID public key")
 	}
-	priv := &ecdsa.PrivateKey{
-		PublicKey: ecdsa.PublicKey{
-			Curve: elliptic.P256(),
-			X:     new(big.Int).SetBytes(pubBytes[1:33]),
-			Y:     new(big.Int).SetBytes(pubBytes[33:65]),
-		},
-		D: new(big.Int).SetBytes(privBytes),
+	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), privBytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse stored VAPID private key: %w", err)
 	}
 	return &VAPIDKeys{
 		PrivateKey:   priv,

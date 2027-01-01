@@ -26,18 +26,34 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Install web workspace dependencies
-        run: npm ci --workspace=@cashcache/core --workspace=cashcache-web
+      - name: Install workspace dependencies
+        run: npm ci --workspace=@cashcache/core --workspace=cashcache-web --workspace=cashcache-mobile
       - name: Check @cashcache/core types
         run: npm run check:core
       - name: Check web app & form labels
         run: npm run check:web
+      - name: Typecheck mobile app
+        run: npx tsc --noEmit -p mobile/tsconfig.json
       - name: Build embedded web assets
         run: npm run build:web
       - name: Check OpenAPI generated types freshness
         run: |
           npx openapi-typescript api/openapi.yaml -o /tmp/openapi.generated.ts
           diff -u packages/core/src/openapi.generated.ts /tmp/openapi.generated.ts
+      - name: Check formatting
+        run: |
+          UNFORMATTED=$(gofmt -l cmd/ internal/)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "Unformatted Go files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.16
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Vet Go packages
         run: go vet ./...
       - name: Test Go packages

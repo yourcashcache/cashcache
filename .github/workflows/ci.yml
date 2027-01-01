@@ -58,6 +58,20 @@ jobs:
           cache: true
       - name: Build embedded frontend assets
         run: npm ci --workspace=@cashcache/core --workspace=cashcache-web && npm run build:web
+      - name: Check formatting
+        run: |
+          UNFORMATTED=$(gofmt -l cmd/ internal/)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "Unformatted Go files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.16
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Vet
         run: go vet ./...
       - name: Test

@@ -43,23 +43,23 @@ type MortgageSummary struct {
 
 // EarlyRetirementBridge evaluates whether taxable assets cover net withdrawals before age 59.5.
 type EarlyRetirementBridge struct {
-	Applicable                      bool     `json:"applicable"`
-	BridgeYears                     float64  `json:"bridge_years"`
-	BridgeNeedRealCents             int64    `json:"bridge_need_real_cents"`
-	ProjectedTaxableAtRetireRealCents int64  `json:"projected_taxable_at_retire_real_cents"`
-	CoveredByTaxable                bool     `json:"covered_by_taxable"`
-	GapRealCents                    int64    `json:"gap_real_cents"`
-	Guidance                        []string `json:"guidance"`
+	Applicable                        bool     `json:"applicable"`
+	BridgeYears                       float64  `json:"bridge_years"`
+	BridgeNeedRealCents               int64    `json:"bridge_need_real_cents"`
+	ProjectedTaxableAtRetireRealCents int64    `json:"projected_taxable_at_retire_real_cents"`
+	CoveredByTaxable                  bool     `json:"covered_by_taxable"`
+	GapRealCents                      int64    `json:"gap_real_cents"`
+	Guidance                          []string `json:"guidance"`
 }
 
 // ChildrenExpenseSummary summarizes modeled child living and college costs in today's dollars.
 type ChildrenExpenseSummary struct {
-	ChildCount                   int   `json:"child_count"`
-	CurrentAnnualCostRealCents   int64 `json:"current_annual_cost_real_cents"`
-	PeakAnnualCostRealCents      int64 `json:"peak_annual_cost_real_cents"`
-	TotalRemainingLivingRealCents int64 `json:"total_remaining_living_real_cents"`
+	ChildCount                     int   `json:"child_count"`
+	CurrentAnnualCostRealCents     int64 `json:"current_annual_cost_real_cents"`
+	PeakAnnualCostRealCents        int64 `json:"peak_annual_cost_real_cents"`
+	TotalRemainingLivingRealCents  int64 `json:"total_remaining_living_real_cents"`
 	TotalRemainingCollegeRealCents int64 `json:"total_remaining_college_real_cents"`
-	EmptyNestAge                 int   `json:"empty_nest_age"`
+	EmptyNestAge                   int   `json:"empty_nest_age"`
 }
 
 // Profile stores user-configured retirement planning, household, market return, and tax assumptions.
@@ -109,13 +109,13 @@ type Profile struct {
 	PreMedicareZipCode                             string  `json:"pre_medicare_zip_code,omitempty"`
 	PreMedicareEmployerCoverageUntilPartnerRetires bool    `json:"pre_medicare_employer_coverage_until_partner_retires"`
 	DropMortgageAtPayoff                           bool    `json:"drop_mortgage_at_payoff"`
-	RedirectPaidOffMortgageToSavings   bool    `json:"redirect_paid_off_mortgage_to_savings"`
-	SafeWithdrawalRatePct              float64 `json:"safe_withdrawal_rate_pct"`
-	SocialSecurityMonthlyCents         int64   `json:"social_security_monthly_cents"`
-	SocialSecurityStartAge             int     `json:"social_security_start_age"`
-	SocialSecurityHaircutPct           float64 `json:"social_security_haircut_pct"`
-	OtherRetirementIncomeMonthlyCents  int64   `json:"other_retirement_income_monthly_cents"`
-	IncludeCashInPortfolio             bool    `json:"include_cash_in_portfolio"`
+	RedirectPaidOffMortgageToSavings               bool    `json:"redirect_paid_off_mortgage_to_savings"`
+	SafeWithdrawalRatePct                          float64 `json:"safe_withdrawal_rate_pct"`
+	SocialSecurityMonthlyCents                     int64   `json:"social_security_monthly_cents"`
+	SocialSecurityStartAge                         int     `json:"social_security_start_age"`
+	SocialSecurityHaircutPct                       float64 `json:"social_security_haircut_pct"`
+	OtherRetirementIncomeMonthlyCents              int64   `json:"other_retirement_income_monthly_cents"`
+	IncludeCashInPortfolio                         bool    `json:"include_cash_in_portfolio"`
 
 	// Market return assumptions & optional retirement glide path (nominal %)
 	UseHoldingsBlendedReturn  bool    `json:"use_holdings_blended_return"`
@@ -399,10 +399,10 @@ type PlanResult struct {
 	RetireAnnualGapRealCents      int64   `json:"retire_annual_gap_real_cents"`
 
 	// Detailed outputs
-	Years                 []ProjectionYear        `json:"years"`
-	MonteCarlo            MonteCarloSummary       `json:"monte_carlo"`
-	Sensitivities         []SensitivityScenario   `json:"sensitivities"`
-	TaxGuidance           TaxGuidance             `json:"tax_guidance"`
+	Years                 []ProjectionYear              `json:"years"`
+	MonteCarlo            MonteCarloSummary             `json:"monte_carlo"`
+	Sensitivities         []SensitivityScenario         `json:"sensitivities"`
+	TaxGuidance           TaxGuidance                   `json:"tax_guidance"`
 	EarlyRetirementBridge *EarlyRetirementBridge        `json:"early_retirement_bridge,omitempty"`
 	ChildrenSummary       *ChildrenExpenseSummary       `json:"children_summary,omitempty"`
 	PreMedicareHealthcare *PreMedicareHealthcareSummary `json:"pre_medicare_healthcare,omitempty"`

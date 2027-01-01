@@ -71,7 +71,7 @@ func TestCipherWrongKeyAndTamper(t *testing.T) {
 func TestRedactedString(t *testing.T) {
 	secret := RedactedString("super-secret-token")
 
-	if got := fmt.Sprintf("%s", secret); got != "[REDACTED]" {
+	if got := fmt.Sprintf("%s", secret); got != "[REDACTED]" { //nolint:staticcheck // intentionally verifies fmt.Stringer redaction
 		t.Fatalf("fmt %%s got %q", got)
 	}
 	if got := fmt.Sprintf("%#v", secret); got != "[REDACTED]" {

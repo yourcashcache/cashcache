@@ -24,7 +24,7 @@ export const SECURITY_TYPE_OPTIONS: { value: string; label: string }[] = [
 
 export const ACCOUNT_SUBTYPE_OPTIONS: Record<Account['type'], string[]> = {
   depository: ['checking', 'savings', 'money_market', 'cd', 'other'],
-  investment: ['brokerage', '401k', 'ira', 'roth_ira', 'hsa', '529', 'crypto_exchange', 'other'],
+  investment: ['brokerage', '401k', 'ira', 'roth_ira', 'hsa', '529', 'other'],
   asset: ['real_estate', 'crypto', 'precious_metals', 'vehicle', 'private_equity', 'collectible', 'other'],
   credit: ['credit_card', 'line_of_credit', 'other'],
   loan: ['mortgage', 'auto', 'student', 'personal', 'other'],
@@ -72,6 +72,10 @@ export function isPreciousMetalsAccount(acc?: Pick<Account, 'type' | 'subtype'> 
 
 export function isPhysicalAssetAccount(acc?: Pick<Account, 'type' | 'subtype'> | null): boolean {
   return Boolean(acc && acc.type === 'asset' && !isCryptoAccount(acc));
+}
+
+export function isAssetPageAccount(acc?: Pick<Account, 'type' | 'subtype'> | null): boolean {
+  return Boolean(acc && (acc.type === 'asset' || isCryptoAccount(acc)));
 }
 
 export function defaultHoldingFieldsForAccount(

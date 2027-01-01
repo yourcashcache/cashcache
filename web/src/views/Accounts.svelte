@@ -1,30 +1,32 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { ChevronDown, Gem, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
+  import { ChevronDown, Coins, Gem, Home, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/svelte';
   import BalanceSnapshotModal from '../components/BalanceSnapshotModal.svelte';
+  import CryptoAssetsCard from '../components/CryptoAssetsCard.svelte';
   import MoneyInput from '../components/MoneyInput.svelte';
   import InstitutionIcon from '../components/InstitutionIcon.svelte';
   import Modal from '../components/Modal.svelte';
   import PreciousMetalsCard from '../components/PreciousMetalsCard.svelte';
   import ReconciliationCard from '../components/ReconciliationCard.svelte';
-  import TabBar from '../components/TabBar.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatAccountType, formatMoney, trimInput } from '../lib/format';
   import {
     ACCOUNT_SUBTYPE_OPTIONS,
     formatAccountSubtype,
+    isAssetPageAccount,
     isCryptoAccount,
-    isPhysicalAssetAccount,
     isPreciousMetalsAccount
   } from '../lib/investments';
   import type { Account, HoldingView, MortgageProfile, PortfolioSummary } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
   let {
+    mode = 'accounts',
     onFilterAccount,
     initialAction = '',
     actionSeq = 0
   }: {
+    mode?: 'accounts' | 'assets';
     onFilterAccount?: (accountID: string, accountName?: string) => void;
     initialAction?: string;
     actionSeq?: number;
@@ -41,16 +43,11 @@
   let notice = $state('');
   let refreshingID = $state<string | null>(null);
   let collapsedTypes = $state<Record<string, boolean>>({});
-  let activeTab = $state<'accounts' | 'assets'>('accounts');
+  let openCoinModalSeq = $state(0);
   let openMetalModalSeq = $state(0);
 
   function toggleType(type: string) {
     collapsedTypes = { ...collapsedTypes, [type]: !collapsedTypes[type] };
-  }
-
-  function groupHeading(key: string): string {
-    if (key === 'crypto') return 'Crypto Wallets';
-    return formatAccountType(key);
   }
 
   function groupTotalCents(items: Account[]): number {
@@ -125,29 +122,42 @@
     return v;
   });
 
-  let financialAccounts = $derived(accounts.filter((a) => !isPhysicalAssetAccount(a)));
-  let nonMetalPhysicalAssets = $derived(
-    accounts.filter((a) => isPhysicalAssetAccount(a) && !isPreciousMetalsAccount(a))
+  let financialAccounts = $derived(accounts.filter((a) => !isAssetPageAccount(a)));
+  let nonCryptoNonMetalAssets = $derived(
+    accounts.filter((a) => isAssetPageAccount(a) && !isCryptoAccount(a) && !isPreciousMetalsAccount(a))
+  );
+  let cryptoHoldings = $derived(
+    portfolioHoldings.filter((h) => isCryptoAccount(accountByID.get(h.account_id)))
+  );
+  let brokerageCryptoHoldings = $derived(
+    portfolioHoldings.filter(
+      (h) =>
+        !isCryptoAccount(accountByID.get(h.account_id)) &&
+        (h.security_type === 'crypto' || h.asset_class === 'crypto')
+    )
   );
   let metalHoldings = $derived(
     portfolioHoldings.filter((h) => isPreciousMetalsAccount(accountByID.get(h.account_id)))
+  );
+  let cryptoTotalCents = $derived(
+    accounts
+      .filter((a) => isCryptoAccount(a))
+      .reduce((sum, a) => sum + (a.effective_balance_cents ?? a.current_balance_cents), 0)
   );
   let metalsTotalCents = $derived(
     accounts
       .filter((a) => isPreciousMetalsAccount(a))
       .reduce((sum, a) => sum + (a.effective_balance_cents ?? a.current_balance_cents), 0)
   );
-  let otherAssetsTotalCents = $derived(groupTotalCents(nonMetalPhysicalAssets));
-  let totalPhysicalAssetsCents = $derived(metalsTotalCents + otherAssetsTotalCents);
-  let assetsCount = $derived(metalHoldings.length + nonMetalPhysicalAssets.length);
+  let otherAssetsTotalCents = $derived(groupTotalCents(nonCryptoNonMetalAssets));
+  let totalAssetsCents = $derived(cryptoTotalCents + metalsTotalCents + otherAssetsTotalCents);
 
   let grouped = $derived.by(() => {
     const map = new Map<string, Account[]>();
     for (const acc of financialAccounts) {
-      const key = isCryptoAccount(acc) ? 'crypto' : acc.type;
-      const list = map.get(key) ?? [];
+      const list = map.get(acc.type) ?? [];
       list.push(acc);
-      map.set(key, list);
+      map.set(acc.type, list);
     }
     return Array.from(map.entries());
   });
@@ -599,15 +609,27 @@
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h2 class="text-2xl font-semibold text-white">Accounts</h2>
-      <p class="text-sm text-slate-400">Accounts, crypto wallets, real estate, precious metals &amp; other assets</p>
+      <h2 class="text-2xl font-semibold text-white">{mode === 'assets' ? 'Assets' : 'Accounts'}</h2>
+      <p class="text-sm text-slate-400">
+        {mode === 'assets'
+          ? 'Crypto, precious metals, real estate, vehicles & other tracked assets'
+          : 'Synced & manual financial accounts with balance snapshots'}
+      </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {#if activeTab === 'assets'}
+      {#if mode === 'assets'}
+        <button
+          type="button"
+          onclick={() => (openCoinModalSeq += 1)}
+          class="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-orange-400 sm:px-3.5 sm:text-sm"
+        >
+          <Coins class="h-4 w-4" />
+          Add Coin
+        </button>
         <button
           type="button"
           onclick={() => (openMetalModalSeq += 1)}
-          class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 sm:px-3.5 sm:text-sm"
         >
           <Gem class="h-4 w-4" />
           Add Metal
@@ -615,7 +637,7 @@
         <button
           type="button"
           onclick={() => openAddAccount('asset', 'real_estate')}
-          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 sm:px-3.5 sm:text-sm"
         >
           <Plus class="h-4 w-4" />
           Add Asset
@@ -633,17 +655,6 @@
     </div>
   </div>
 
-  <TabBar
-    ariaLabel="Accounts and assets sections"
-    stretch={true}
-    tabs={[
-      { id: 'accounts', label: `Accounts (${financialAccounts.length})`, shortLabel: `Accounts (${financialAccounts.length})` },
-      { id: 'assets', label: `Assets (${assetsCount})`, shortLabel: `Assets (${assetsCount})` }
-    ]}
-    value={activeTab}
-    onChange={(id) => (activeTab = id)}
-  />
-
   {#if error}
     <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>
   {/if}
@@ -653,12 +664,16 @@
 
   {#if loading && accounts.length === 0}
     <div class="h-32 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"></div>
-  {:else if activeTab === 'assets'}
+  {:else if mode === 'assets'}
     <div class="space-y-6">
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-          <div class="text-xs text-slate-400">Total Physical Assets</div>
-          <div class="mt-1 truncate text-xl font-semibold text-white tabular-nums">{formatMoney(totalPhysicalAssetsCents)}</div>
+          <div class="text-xs text-slate-400">Total Assets</div>
+          <div class="mt-1 truncate text-xl font-semibold text-white tabular-nums">{formatMoney(totalAssetsCents)}</div>
+        </div>
+        <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <div class="text-xs text-slate-400">Crypto</div>
+          <div class="mt-1 truncate text-xl font-semibold text-orange-300 tabular-nums">{formatMoney(cryptoTotalCents)}</div>
         </div>
         <div class="min-w-0 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
           <div class="text-xs text-slate-400">Precious Metals</div>
@@ -669,6 +684,16 @@
           <div class="mt-1 truncate text-xl font-semibold text-white tabular-nums">{formatMoney(otherAssetsTotalCents)}</div>
         </div>
       </div>
+
+      <CryptoAssetsCard
+        {accounts}
+        {cryptoHoldings}
+        {brokerageCryptoHoldings}
+        openAddSeq={openCoinModalSeq}
+        onEditWallet={openEdit}
+        onDeleteWallet={handleDelete}
+        onChanged={load}
+      />
 
       <PreciousMetalsCard
         {accounts}
@@ -693,7 +718,7 @@
           </button>
         </div>
 
-        {#if nonMetalPhysicalAssets.length === 0}
+        {#if nonCryptoNonMetalAssets.length === 0}
           <div class="rounded-xl border border-dashed border-slate-700 bg-slate-950/40 px-4 py-7 text-center">
             <p class="text-sm text-slate-300">No property, vehicles, or other assets yet.</p>
             <p class="mt-1 text-xs text-slate-500">
@@ -702,7 +727,7 @@
           </div>
         {:else}
           <div class="divide-y divide-slate-800/80">
-            {#each nonMetalPhysicalAssets as acc (acc.id)}
+            {#each nonCryptoNonMetalAssets as acc (acc.id)}
               {@render accountRow(acc)}
             {/each}
           </div>
@@ -712,7 +737,7 @@
   {:else if financialAccounts.length === 0}
     <div class="rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 p-10 text-center">
       <p class="text-sm text-slate-300">No financial accounts yet.</p>
-      <p class="mt-1 text-xs text-slate-500">Add a checking, credit card, brokerage, or crypto wallet account.</p>
+      <p class="mt-1 text-xs text-slate-500">Add a checking, savings, credit card, loan, or brokerage account.</p>
     </div>
   {:else}
     <div class="space-y-6">
@@ -727,7 +752,7 @@
           >
             <h3 class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <ChevronDown class="h-4 w-4 text-slate-500 transition-transform duration-150 {collapsedTypes[type] ? '-rotate-90' : ''}" />
-              <span>{groupHeading(type)}</span>
+              <span>{formatAccountType(type)}</span>
               <span class="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium normal-case text-slate-400 tabular-nums">
                 {items.length}
               </span>
@@ -913,23 +938,36 @@
           </div>
         {:else if addType === 'asset' && addSubtype === 'precious_metals'}
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-            <span>Tip: Track Gold, Silver, Platinum &amp; Palladium directly in one step on the Assets tab.</span>
-            <button
-              type="button"
-              onclick={() => {
-                showAdd = false;
-                activeTab = 'assets';
-                openMetalModalSeq += 1;
-              }}
-              class="shrink-0 font-semibold text-amber-100 underline hover:text-white"
-            >
-              Use Add Metal →
-            </button>
+            <span>Tip: Track Gold, Silver, Platinum &amp; Palladium directly in one step on the Assets page.</span>
+            {#if mode === 'assets'}
+              <button
+                type="button"
+                onclick={() => {
+                  showAdd = false;
+                  openMetalModalSeq += 1;
+                }}
+                class="shrink-0 font-semibold text-amber-100 underline hover:text-white"
+              >
+                Use Add Metal →
+              </button>
+            {/if}
           </div>
         {:else if addType === 'asset' && addSubtype === 'crypto'}
-          <p class="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
-            After creating this account, add individual coins (BTC, ETH, SOL…) in <strong>Investments → Add Holding</strong> for live spot pricing that updates this account balance automatically.
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] text-orange-200">
+            <span>Tip: Add crypto wallets and coins in one step on the Assets page.</span>
+            {#if mode === 'assets'}
+              <button
+                type="button"
+                onclick={() => {
+                  showAdd = false;
+                  openCoinModalSeq += 1;
+                }}
+                class="shrink-0 font-semibold text-orange-100 underline hover:text-white"
+              >
+                Use Add Coin →
+              </button>
+            {/if}
+          </div>
         {:else if addType !== 'asset'}
           <div>
             <label for="acc-mask" class="mb-1 block text-xs text-slate-300">Last 4 (optional)</label>

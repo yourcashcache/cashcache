@@ -56,9 +56,10 @@
 
   function preloadView(tab: string) {
     if (tab === 'dashboard') return;
-    if (loadedViews[tab as keyof LoadedViews] || pendingViewLoads.has(tab)) return;
+    const key = tab === 'assets' ? 'accounts' : tab;
+    if (loadedViews[key as keyof LoadedViews] || pendingViewLoads.has(key)) return;
     const loader = (async () => {
-      switch (tab) {
+      switch (key) {
         case 'accounts':
           loadedViews.accounts = (await import('./views/Accounts.svelte')).default;
           break;
@@ -94,8 +95,8 @@
           break;
       }
     })();
-    pendingViewLoads.set(tab, loader);
-    void loader.finally(() => pendingViewLoads.delete(tab));
+    pendingViewLoads.set(key, loader);
+    void loader.finally(() => pendingViewLoads.delete(key));
   }
 
   $effect(() => {
@@ -1033,15 +1034,16 @@
           {:else}
             <div class="h-48 animate-pulse rounded-2xl bg-slate-900/60"></div>
           {/if}
-        {:else if activeTab === 'accounts'}
+        {:else if activeTab === 'accounts' || activeTab === 'assets'}
           {#if loadedViews.accounts}
             <loadedViews.accounts
-              initialAction={accInitAction}
+              mode={activeTab === 'assets' ? 'assets' : 'accounts'}
+              initialAction={activeTab === 'accounts' ? accInitAction : ''}
               actionSeq={accRouteKey}
               onFilterAccount={(accID, accName) => {
                 navigate('transactions', {
                   query: { account: accID },
-                  drill: { parentTab: 'accounts', filterLabel: accName || 'Account', clearable: true }
+                  drill: { parentTab: activeTab, filterLabel: accName || 'Account', clearable: true }
                 });
               }}
             />

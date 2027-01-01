@@ -67,7 +67,7 @@ jobs:
             exit 1
           fi
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v10
         with:
           version: v2.16
       - name: Run govulncheck

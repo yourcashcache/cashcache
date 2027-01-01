@@ -30,15 +30,22 @@
 </script>
 
 <div
-  class="inline-flex flex-wrap rounded-lg border border-slate-700 {bgClass} p-0.5 {containerTextClass}"
+  class="no-scrollbar inline-flex max-w-full flex-nowrap overflow-x-auto rounded-lg border border-slate-700 {bgClass} p-0.5 {containerTextClass}"
   role={ariaLabel ? 'group' : undefined}
   aria-label={ariaLabel}
 >
   {#each options as opt (opt.value)}
     <button
       type="button"
-      onclick={() => onChange(opt.value)}
-      class="rounded-md {buttonPaddingClass} font-medium transition {value === opt.value
+      onclick={(e) => {
+        onChange(opt.value);
+        (e.currentTarget as HTMLElement).scrollIntoView({
+          behavior: 'smooth',
+          inline: 'nearest',
+          block: 'nearest'
+        });
+      }}
+      class="shrink-0 whitespace-nowrap rounded-md {buttonPaddingClass} font-medium transition {value === opt.value
         ? resolvedActiveClass
         : inactiveClass}"
     >

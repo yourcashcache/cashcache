@@ -13,6 +13,7 @@
   import PortfolioBenchmarkCard from '../components/PortfolioBenchmarkCard.svelte';
   import TaxLotsModal from '../components/TaxLotsModal.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
+  import TabBar from '../components/TabBar.svelte';
   import TaxProfileModal from '../components/TaxProfileModal.svelte';
   import { api, getCachedApi } from '../lib/api';
   import {
@@ -593,24 +594,17 @@
   </div>
 
   <!-- Instant Sub-tabs -->
-  <div class="flex flex-wrap gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-1">
-    {#each [
+  <TabBar
+    ariaLabel="Investments sections"
+    tabs={[
       { id: 'overview', label: 'Overview' },
       { id: 'analytics', label: 'Analytics & Tax' },
       { id: 'holdings', label: 'Holdings' },
       { id: 'income', label: 'Income & Activity' }
-    ] as tab}
-      <button
-        type="button"
-        onclick={() => (subTab = tab.id as typeof subTab)}
-        class="rounded-lg px-3.5 py-1.5 text-xs font-medium {subTab === tab.id
-          ? 'bg-emerald-500 text-slate-950 font-semibold'
-          : 'text-slate-400 hover:text-white'}"
-      >
-        {tab.label}
-      </button>
-    {/each}
-  </div>
+    ]}
+    value={subTab}
+    onChange={(id) => (subTab = id)}
+  />
 
   {#if error}
     <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>

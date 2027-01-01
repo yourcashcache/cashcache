@@ -645,12 +645,12 @@
       <p class="text-sm text-slate-400">Cash flow runway, upcoming bills, and low-balance alerts</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <div class="inline-flex rounded-lg border border-slate-800 bg-slate-900/90 p-0.5" role="tablist" aria-label="Projection horizon">
+      <div class="no-scrollbar inline-flex max-w-full flex-nowrap overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/90 p-0.5" role="tablist" aria-label="Projection horizon">
         {#each HORIZONS as h}
           <button
             type="button"
             onclick={() => void selectHorizon(h.days)}
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition {horizonDays === h.days
+            class="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition {horizonDays === h.days
               ? 'bg-emerald-500 text-slate-950'
               : 'text-slate-400 hover:text-white'}"
           >

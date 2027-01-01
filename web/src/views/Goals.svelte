@@ -11,6 +11,7 @@
   import MoneyInput from '../components/MoneyInput.svelte';
   import MortgageEvaluator, { type HomeEquityPair } from '../components/MortgageEvaluator.svelte';
   import RetirementPlanner from '../components/RetirementPlanner.svelte';
+  import TabBar from '../components/TabBar.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatMoney } from '../lib/format';
   import type { Account, Goal } from '../lib/types';
@@ -200,26 +201,16 @@
   </div>
 
   <!-- Sub-tab Navigation -->
-  <div class="inline-flex w-full overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/90 p-1 sm:w-auto">
-    <button
-      type="button"
-      onclick={() => setSubTab('goals')}
-      class="flex-1 whitespace-nowrap rounded-lg px-4 py-1.5 text-xs font-semibold transition sm:flex-none {activeSubTab === 'goals'
-        ? 'bg-emerald-500 text-slate-950 shadow-sm'
-        : 'text-slate-400 hover:text-white'}"
-    >
-      Goals &amp; Equity
-    </button>
-    <button
-      type="button"
-      onclick={() => setSubTab('retirement')}
-      class="flex-1 whitespace-nowrap rounded-lg px-4 py-1.5 text-xs font-semibold transition sm:flex-none {activeSubTab === 'retirement'
-        ? 'bg-emerald-500 text-slate-950 shadow-sm'
-        : 'text-slate-400 hover:text-white'}"
-    >
-      Retirement &amp; Tax
-    </button>
-  </div>
+  <TabBar
+    ariaLabel="Goals sections"
+    stretch={true}
+    tabs={[
+      { id: 'goals', label: 'Goals & Equity' },
+      { id: 'retirement', label: 'Retirement & Tax' }
+    ]}
+    value={activeSubTab}
+    onChange={setSubTab}
+  />
 
   {#if activeSubTab === 'retirement'}
     <RetirementPlanner

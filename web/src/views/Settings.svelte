@@ -1005,7 +1005,7 @@
         <Monitor class="h-4 w-4 text-sky-400" />
         Appearance &amp; Display
       </div>
-      <div class="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+      <div class="no-scrollbar inline-flex max-w-full flex-nowrap overflow-x-auto rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
         {#each [
           { id: 'dark', label: 'Dark', icon: Moon },
           { id: 'light', label: 'Light', icon: Sun },
@@ -1017,7 +1017,7 @@
               ui.setTheme(opt.id as ThemeMode);
               ui.toast.info(`Theme: ${opt.label}`);
             }}
-            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition {ui.themeMode === opt.id
+            class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium transition {ui.themeMode === opt.id
               ? 'bg-emerald-500 text-slate-950'
               : 'text-slate-400 hover:text-white'}"
           >

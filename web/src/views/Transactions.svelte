@@ -1013,7 +1013,7 @@
       </select>
     </div>
 
-    <div class="flex flex-wrap items-center gap-1.5">
+    <div class="no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
       {#each [
         { id: 'all', label: 'All' },
         { id: 'review', label: `Needs Review${reviewQueue?.counts.unreviewed ? ` (${reviewQueue.counts.unreviewed})` : ''}` },
@@ -1024,7 +1024,7 @@
       ] as chip}
         <button
           onclick={() => applyQuickChip(chip.id as 'all' | 'review' | 'uncategorized' | 'pending' | 'month' | '30d')}
-          class="rounded-full border px-3 py-1 text-xs font-medium transition {activeChip === chip.id
+          class="shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition {activeChip === chip.id
             ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
             : chip.id === 'review' && (reviewQueue?.counts.unreviewed ?? 0) > 0
               ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
@@ -1038,7 +1038,7 @@
           type="button"
           disabled={reviewBusy}
           onclick={() => handleMarkReviewed(transactions.map((t) => t.id), true)}
-          class="ml-auto inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          class="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
         >
           <Check class="h-3 w-3" /> Mark Visible Reviewed
         </button>

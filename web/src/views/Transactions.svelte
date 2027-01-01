@@ -184,6 +184,9 @@
 
   let recurringRules = $state<RecurringRule[]>([]);
   let recurringRuleByID = $derived(new Map(recurringRules.map((r) => [r.id, r])));
+  let editLinkedRule = $derived(
+    editTxn?.recurring_rule_id ? (recurringRuleByID.get(editTxn.recurring_rule_id) ?? null) : null
+  );
   let recurringModalOpen = $state(false);
   let recurringSourceTxn = $state<Transaction | null>(null);
   let recurringEditRule = $state<RecurringRule | null>(null);
@@ -210,6 +213,18 @@
 
   function closeDesktopMenu() {
     desktopMenu = null;
+  }
+
+  function runDesktopAction(fn: (t: Transaction) => void) {
+    const t = desktopMenu?.txn;
+    desktopMenu = null;
+    if (t) fn(t);
+  }
+
+  function runSheetAction(fn: (t: Transaction) => void) {
+    const t = actionSheetTxn;
+    actionSheetTxn = null;
+    if (t) fn(t);
   }
 
   let showAdd = $state(false);
@@ -2047,7 +2062,6 @@
               Recurring Schedule
             </div>
             {#if editTxn.recurring_rule_id}
-              {@const linkedRule = recurringRuleByID.get(editTxn.recurring_rule_id)}
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -2069,8 +2083,8 @@
                 </button>
               </div>
               <div class="w-full text-[11px] text-slate-400">
-                {#if linkedRule}
-                  Linked to <strong class="text-slate-200">{linkedRule.name}</strong> · <span class="capitalize">{linkedRule.frequency}</span> · Next due {linkedRule.next_due_date}
+                {#if editLinkedRule}
+                  Linked to <strong class="text-slate-200">{editLinkedRule.name}</strong> · <span class="capitalize">{editLinkedRule.frequency}</span> · Next due {editLinkedRule.next_due_date}
                 {:else}
                   Linked to recurring rule
                 {/if}
@@ -2140,7 +2154,6 @@
 />
 
 {#if desktopMenu}
-  {@const mTxn = desktopMenu.txn}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="fixed inset-0 z-40" onclick={closeDesktopMenu}></div>
   <div
@@ -2151,35 +2164,26 @@
     <button
       type="button"
       role="menuitem"
-      onclick={() => {
-        closeDesktopMenu();
-        openSplit(mTxn);
-      }}
+      onclick={() => runDesktopAction((t) => openSplit(t))}
       class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800"
     >
       <Split class="h-3.5 w-3.5 text-indigo-400" />
-      Split Transaction{mTxn.splits && mTxn.splits.length > 0 ? ` (${mTxn.splits.length})` : ''}
+      Split Transaction{desktopMenu.txn.splits && desktopMenu.txn.splits.length > 0 ? ` (${desktopMenu.txn.splits.length})` : ''}
     </button>
     <button
       type="button"
       role="menuitem"
-      onclick={() => {
-        closeDesktopMenu();
-        openTags(mTxn);
-      }}
+      onclick={() => runDesktopAction((t) => openTags(t))}
       class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800"
     >
       <TagIcon class="h-3.5 w-3.5 text-sky-400" />
-      Assign Tags{mTxn.tags && mTxn.tags.length > 0 ? ` (${mTxn.tags.length})` : ''}
+      Assign Tags{desktopMenu.txn.tags && desktopMenu.txn.tags.length > 0 ? ` (${desktopMenu.txn.tags.length})` : ''}
     </button>
     {#if onCreateRuleFromTxn}
       <button
         type="button"
         role="menuitem"
-        onclick={() => {
-          closeDesktopMenu();
-          onCreateRuleFromTxn?.(mTxn.merchant_name || mTxn.display_name);
-        }}
+        onclick={() => runDesktopAction((t) => onCreateRuleFromTxn?.(t.merchant_name || t.display_name))}
         class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800"
       >
         <Sparkles class="h-3.5 w-3.5 text-emerald-400" />
@@ -2189,10 +2193,7 @@
     <button
       type="button"
       role="menuitem"
-      onclick={() => {
-        closeDesktopMenu();
-        merchantModalName = mTxn.merchant_name || mTxn.display_name;
-      }}
+      onclick={() => runDesktopAction((t) => (merchantModalName = t.merchant_name || t.display_name))}
       class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800"
     >
       <Search class="h-3.5 w-3.5 text-slate-400" />
@@ -2202,10 +2203,7 @@
     <button
       type="button"
       role="menuitem"
-      onclick={() => {
-        closeDesktopMenu();
-        void handleDelete(mTxn);
-      }}
+      onclick={() => runDesktopAction((t) => void handleDelete(t))}
       class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-400 hover:bg-rose-500/10"
     >
       <Trash2 class="h-3.5 w-3.5" />
@@ -2215,24 +2213,20 @@
 {/if}
 
 {#if actionSheetTxn}
-  {@const sTxn = actionSheetTxn}
   <Modal
     open={true}
     onClose={() => (actionSheetTxn = null)}
-    title={sTxn.display_name}
-    subtitle="{sTxn.date} · {sTxn.account_name} · {formatMoney(sTxn.amount_cents, sTxn.currency)}"
+    title={actionSheetTxn.display_name}
+    subtitle="{actionSheetTxn.date} · {actionSheetTxn.account_name} · {formatMoney(actionSheetTxn.amount_cents, actionSheetTxn.currency)}"
     maxWidth="sm"
     headerClass="mb-3"
     closeLabel="Close transaction actions"
   >
     <div class="space-y-1">
-      {#if !sTxn.reviewed_at}
+      {#if !actionSheetTxn.reviewed_at}
         <button
           type="button"
-          onclick={() => {
-            actionSheetTxn = null;
-            void handleMarkReviewed([sTxn.id], true);
-          }}
+          onclick={() => runSheetAction((t) => void handleMarkReviewed([t.id], true))}
           class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
         >
           <Check class="h-4 w-4 text-emerald-400" />
@@ -2241,10 +2235,7 @@
       {/if}
       <button
         type="button"
-        onclick={() => {
-          actionSheetTxn = null;
-          openEdit(sTxn);
-        }}
+        onclick={() => runSheetAction((t) => openEdit(t))}
         class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
       >
         <Pencil class="h-4 w-4 text-slate-300" />
@@ -2252,44 +2243,32 @@
       </button>
       <button
         type="button"
-        onclick={() => {
-          actionSheetTxn = null;
-          void openRecurringForTxn(sTxn);
-        }}
+        onclick={() => runSheetAction((t) => void openRecurringForTxn(t))}
         class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
       >
         <Repeat class="h-4 w-4 text-sky-400" />
-        {sTxn.recurring_rule_id ? 'Manage Recurring Rule' : 'Make Recurring'}
+        {actionSheetTxn.recurring_rule_id ? 'Manage Recurring Rule' : 'Make Recurring'}
       </button>
       <button
         type="button"
-        onclick={() => {
-          actionSheetTxn = null;
-          openSplit(sTxn);
-        }}
+        onclick={() => runSheetAction((t) => openSplit(t))}
         class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
       >
         <Split class="h-4 w-4 text-indigo-400" />
-        Split Transaction{sTxn.splits && sTxn.splits.length > 0 ? ` (${sTxn.splits.length})` : ''}
+        Split Transaction{actionSheetTxn.splits && actionSheetTxn.splits.length > 0 ? ` (${actionSheetTxn.splits.length})` : ''}
       </button>
       <button
         type="button"
-        onclick={() => {
-          actionSheetTxn = null;
-          openTags(sTxn);
-        }}
+        onclick={() => runSheetAction((t) => openTags(t))}
         class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
       >
         <TagIcon class="h-4 w-4 text-sky-400" />
-        Assign Tags{sTxn.tags && sTxn.tags.length > 0 ? ` (${sTxn.tags.length})` : ''}
+        Assign Tags{actionSheetTxn.tags && actionSheetTxn.tags.length > 0 ? ` (${actionSheetTxn.tags.length})` : ''}
       </button>
       {#if onCreateRuleFromTxn}
         <button
           type="button"
-          onclick={() => {
-            actionSheetTxn = null;
-            onCreateRuleFromTxn?.(sTxn.merchant_name || sTxn.display_name);
-          }}
+          onclick={() => runSheetAction((t) => onCreateRuleFromTxn?.(t.merchant_name || t.display_name))}
           class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
         >
           <Sparkles class="h-4 w-4 text-emerald-400" />
@@ -2298,10 +2277,7 @@
       {/if}
       <button
         type="button"
-        onclick={() => {
-          actionSheetTxn = null;
-          merchantModalName = sTxn.merchant_name || sTxn.display_name;
-        }}
+        onclick={() => runSheetAction((t) => (merchantModalName = t.merchant_name || t.display_name))}
         class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 active:bg-slate-800"
       >
         <Search class="h-4 w-4 text-slate-400" />
@@ -2310,10 +2286,7 @@
       <div class="my-1.5 border-t border-slate-800"></div>
       <button
         type="button"
-        onclick={() => {
-          actionSheetTxn = null;
-          void handleDelete(sTxn);
-        }}
+        onclick={() => runSheetAction((t) => void handleDelete(t))}
         class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-rose-400 hover:bg-rose-500/10 active:bg-rose-500/15"
       >
         <Trash2 class="h-4 w-4" />

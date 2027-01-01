@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Repeat, Sparkles, Tag } from 'lucide-svelte';
+  import { Repeat, Sparkles, Tag, X } from 'lucide-svelte';
   import Modal from './Modal.svelte';
   import { api } from '../lib/api';
   import { formatMoney } from '../lib/format';
@@ -84,13 +84,30 @@
   }
 </script>
 
-<Modal open={true} onClose={onClose} title={insights?.canonical_name || merchantName} maxWidth="lg" closeLabel="Close merchant insights">
+<Modal open={true} onClose={onClose} maxWidth="lg" scrollableBody={true} closeLabel="Close merchant insights">
+  {#snippet header()}
+    <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+      <h3 class="truncate text-lg font-semibold text-white" title={insights?.canonical_name || merchantName}>
+        {insights?.canonical_name || merchantName}
+      </h3>
+      <button type="button" onclick={onClose} aria-label="Close merchant insights" class="shrink-0 rounded p-1 text-slate-400 hover:text-white">
+        <X class="h-5 w-5" />
+      </button>
+    </div>
+  {/snippet}
+
+  <div class="flex-1 overflow-y-auto p-5">
   {#if loading}
     <p class="py-8 text-center text-xs text-slate-400">Loading merchant insights…</p>
   {:else if error && !insights}
     <div class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">{error}</div>
   {:else if insights}
     <div class="space-y-4 text-xs">
+      {#if insights.visit_count === 0}
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-[11px] text-slate-400">
+          No posted transactions matched this merchant in the last 2 years. Pending transactions appear once posted.
+        </div>
+      {/if}
       <div class="flex flex-wrap items-center gap-2">
         {#if insights.is_recurring}
           <span class="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
@@ -230,4 +247,5 @@
       {/if}
     </div>
   {/if}
+  </div>
 </Modal>

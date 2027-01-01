@@ -206,6 +206,20 @@
       ? (projections?.accounts ?? [])
       : activeRunwayAccounts
   );
+  let visibleRunwayRows = $derived(
+    visibleRunwayAccounts.map((acc) => {
+      const endCents = acc.points[acc.points.length - 1]?.balance_cents ?? acc.current_balance_cents;
+      return {
+        acc,
+        meta: accountByID.get(acc.account_id),
+        endCents,
+        netDelta: endCents - acc.current_balance_cents,
+        isLowCashAlert: acc.account_type === 'depository' && acc.lowest_balance_cents < 0,
+        isSelected: chartScope === acc.account_id,
+        spark: sparklinePath(acc.points)
+      };
+    })
+  );
   let hiddenAccountsCount = $derived(
     Math.max(0, (projections?.accounts ?? []).length - activeRunwayAccounts.length)
   );
@@ -827,13 +841,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/60">
-            {#each visibleRunwayAccounts as acc (acc.account_id)}
-              {@const meta = accountByID.get(acc.account_id)}
-              {@const endCents = acc.points[acc.points.length - 1]?.balance_cents ?? acc.current_balance_cents}
-              {@const netDelta = endCents - acc.current_balance_cents}
-              {@const isLowCashAlert = acc.account_type === 'depository' && acc.lowest_balance_cents < 0}
-              {@const isSelected = chartScope === acc.account_id}
-              {@const spark = sparklinePath(acc.points)}
+            {#each visibleRunwayRows as { acc, meta, endCents, netDelta, isLowCashAlert, isSelected, spark } (acc.account_id)}
               <tr
                 onclick={() => (chartScope = acc.account_id)}
                 class="cursor-pointer transition {isSelected

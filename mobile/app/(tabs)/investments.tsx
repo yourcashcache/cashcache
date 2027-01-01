@@ -33,6 +33,7 @@ import {
   formatMoney,
   formatPrice,
   formatShares,
+  isHoldingsAccount,
   parseOptionalNonNegativeCents,
   todayISO,
 } from '@cashcache/core';
@@ -106,12 +107,13 @@ const TARGET_KEYS = [
   { key: 'intl_equity', label: 'Intl Equity' },
   { key: 'fixed_income', label: 'Fixed Income' },
   { key: 'cash', label: 'Cash' },
+  { key: 'crypto', label: 'Crypto' },
   { key: 'alternatives', label: 'Alternatives' },
 ] as const;
 
-const SEC_TYPES = ['etf', 'equity', 'mutual fund', 'bond', 'cash', 'crypto', 'other'] as const;
+const SEC_TYPES = ['etf', 'equity', 'mutual_fund', 'bond', 'cash', 'crypto', 'commodity', 'other'] as const;
 
-const ALLOC_PALETTE = ['#10B981', '#38BDF8', '#818CF8', '#F59E0B', '#EC4899', '#64748B'];
+const ALLOC_PALETTE = ['#10B981', '#38BDF8', '#818CF8', '#F59E0B', '#F97316', '#EC4899', '#64748B'];
 
 function assetClassLabel(value: string): string {
   return ASSET_CLASS_OPTIONS.find((o) => o.value === value)?.label ?? value;
@@ -162,6 +164,7 @@ export default function InvestmentsScreen() {
     intl_equity: '0',
     fixed_income: '0',
     cash: '0',
+    crypto: '0',
     alternatives: '0',
   });
   const [targetSaving, setTargetSaving] = useState(false);
@@ -286,7 +289,7 @@ export default function InvestmentsScreen() {
   }, [subTab, actRange, actSubtype, actAccountId, loadActivity]);
 
   const invAccounts = useMemo(
-    () => accounts.filter((a) => a.type === 'investment'),
+    () => accounts.filter((a) => isHoldingsAccount(a)),
     [accounts]
   );
 
@@ -448,7 +451,7 @@ export default function InvestmentsScreen() {
     setHLookupBusy(true);
     setHLookupMsg(null);
     try {
-      const q = await api.lookupQuote(sym);
+      const q = await api.lookupQuote(sym, hSecType);
       setHTicker(q.symbol || sym);
       if (q.name) setHName(q.name);
       if (q.security_type) setHSecType(q.security_type);
@@ -2070,7 +2073,8 @@ export default function InvestmentsScreen() {
                           {h.ticker || h.security_name}
                         </Text>
                         <Text style={[styles.caption, { color: colors.textSubtle }]} numberOfLines={1}>
-                          {formatShares(h.quantity_micros)} sh ·{' '}
+                          {formatShares(h.quantity_micros, h.security_type)}{' '}
+                          {h.security_type === 'crypto' ? 'units' : h.security_type === 'commodity' ? 'oz' : 'sh'} ·{' '}
                           {formatPrice(h.price_micros, { masked: privacyMask })} ·{' '}
                           {assetClassLabel(h.asset_class)}
                         </Text>
@@ -2279,7 +2283,7 @@ export default function InvestmentsScreen() {
                               },
                             ]}
                           >
-                            {st}
+                            {st.replace('_', ' ')}
                           </Text>
                         </Pressable>
                       );
@@ -2766,7 +2770,13 @@ export default function InvestmentsScreen() {
                   return (
                     <Pressable
                       key={st}
-                      onPress={() => setHSecType(st)}
+                      onPress={() => {
+                        setHSecType(st);
+                        if (st === 'crypto') setHAssetClass('crypto');
+                        else if (st === 'commodity') setHAssetClass('alternatives');
+                        else if (st === 'cash') setHAssetClass('cash');
+                        else if (st === 'bond') setHAssetClass('fixed_income');
+                      }}
                       style={[
                         styles.pill,
                         {
@@ -2784,7 +2794,7 @@ export default function InvestmentsScreen() {
                           },
                         ]}
                       >
-                        {st}
+                        {st.replace('_', ' ')}
                       </Text>
                     </Pressable>
                   );
@@ -2827,7 +2837,9 @@ export default function InvestmentsScreen() {
 
               <View style={styles.twoCol}>
                 <View style={styles.flex1}>
-                  <Text style={[styles.label, { color: colors.textMuted }]}>Shares</Text>
+                  <Text style={[styles.label, { color: colors.textMuted }]}>
+                    {hSecType === 'crypto' ? 'Coins / Units' : hSecType === 'commodity' ? 'Troy Oz' : 'Shares'}
+                  </Text>
                   <TextInput
                     style={[
                       styles.input,
@@ -3025,7 +3037,7 @@ export default function InvestmentsScreen() {
                           },
                         ]}
                       >
-                        {st}
+                        {st.replace('_', ' ')}
                       </Text>
                     </Pressable>
                   );

@@ -395,3 +395,140 @@ func TestFetchAndCacheExpenseRatios(t *testing.T) {
 		t.Fatalf("expected updated VFTAX=0.09 on force refresh, got %+v", got3)
 	}
 }
+
+func TestNormalizeMarketSymbolAndCryptoAssetRefresh(t *testing.T) {
+	// Collision-safe normalization
+	cases := []struct {
+		raw  string
+		hint string
+		want string
+		ok   bool
+	}{
+		{"BTC", "", "BTC-USD", true},
+		{"eth", "", "ETH-USD", true},
+		{"SOL", "", "SOL", true},
+		{"SOL", "crypto", "SOL-USD", true},
+		{"SOL-USD", "", "SOL-USD", true},
+		{"GOLD", "", "GC=F", true},
+		{"xau", "", "GC=F", true},
+		{"SILVER", "", "SI=F", true},
+		{"PLATINUM", "", "PL=F", true},
+		{"CASH", "crypto", "", false},
+	}
+	for _, tc := range cases {
+		got, ok := NormalizeMarketSymbol(tc.raw, tc.hint)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("NormalizeMarketSymbol(%q, %q) = (%q, %v), want (%q, %v)", tc.raw, tc.hint, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	// Stub Yahoo chart server for BTC-USD, GC=F, and ^GSPC
+	nowTs := time.Now().UTC().Unix()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sym := strings.TrimPrefix(r.URL.Path, "/v8/finance/chart/")
+		var price float64
+		var instType, name string
+		switch sym {
+		case "BTC-USD":
+			price, instType, name = 95000, "CRYPTOCURRENCY", "Bitcoin USD"
+		case "GC=F":
+			price, instType, name = 2700, "FUTURE", "Gold Futures"
+		case "^GSPC":
+			price, instType, name = 6000, "INDEX", "S&P 500"
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"chart": map[string]any{
+				"result": []map[string]any{
+					{
+						"meta": map[string]any{
+							"symbol":               sym,
+							"shortName":            name,
+							"instrumentType":       instType,
+							"currency":             "USD",
+							"exchangeTimezoneName": "UTC",
+							"regularMarketPrice":   price,
+							"previousClose":        price * 0.98,
+							"regularMarketTime":    nowTs,
+						},
+						"timestamp": []int64{nowTs},
+						"indicators": map[string]any{
+							"quote": []map[string]any{
+								{"close": []float64{price}},
+							},
+						},
+					},
+				},
+			},
+		})
+	}))
+	defer ts.Close()
+
+	st := openMarketTestStore(t)
+	ctx := context.Background()
+	svc := NewService(st, nil, true)
+	svc.SetBaseURL(ts.URL)
+	svc.SetManualCooldown(0)
+
+	qBTC, err := svc.LookupQuoteWithType(ctx, "BTC", "crypto")
+	if err != nil {
+		t.Fatalf("LookupQuoteWithType(BTC): %v", err)
+	}
+	if qBTC.Symbol != "BTC-USD" || qBTC.SecurityType != "crypto" || qBTC.AssetClass != "crypto" {
+		t.Fatalf("unexpected BTC quote: %+v", qBTC)
+	}
+	qGold, err := svc.LookupQuoteWithType(ctx, "GOLD", "commodity")
+	if err != nil {
+		t.Fatalf("LookupQuoteWithType(GOLD): %v", err)
+	}
+	if qGold.Symbol != "GC=F" || qGold.SecurityType != "commodity" || qGold.AssetClass != "alternatives" {
+		t.Fatalf("unexpected Gold quote: %+v", qGold)
+	}
+
+	// Create a manual crypto asset account with 0.5 BTC and verify RefreshPortfolioAndBenchmarks updates its balance snapshot.
+	wallet := &domain.Account{
+		ID:                  domain.NewID(),
+		Name:                "Cold Storage",
+		Type:                "asset",
+		Subtype:             "crypto",
+		Currency:            "USD",
+		CurrentBalanceCents: 4000000,
+		IncludeInNetWorth:   true,
+	}
+	if err := st.CreateAccount(ctx, wallet); err != nil {
+		t.Fatalf("CreateAccount(wallet): %v", err)
+	}
+	btc := "BTC"
+	if _, err := st.CreateManualHolding(ctx, domain.HoldingView{
+		AccountID:        wallet.ID,
+		Ticker:           &btc,
+		SecurityName:     "Bitcoin",
+		SecurityType:     "crypto",
+		AssetClass:       "crypto",
+		SnapshotDate:     "2026-12-01",
+		QuantityMicros:   500_000, // 0.5 BTC
+		PriceMicros:      80_000_000_000,
+		MarketValueCents: 4000000,
+	}); err != nil {
+		t.Fatalf("CreateManualHolding: %v", err)
+	}
+
+	res, err := svc.RefreshPortfolioAndBenchmarks(ctx, true)
+	if err != nil {
+		t.Fatalf("RefreshPortfolioAndBenchmarks: %v", err)
+	}
+	if res.UpdatedHoldings != 1 || res.UpdatedAccounts != 1 {
+		t.Fatalf("expected 1 updated holding & 1 updated crypto asset account, got %+v", res)
+	}
+	updated, err := st.GetAccount(ctx, wallet.ID)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	// 0.5 BTC * $95,000 = $47,500 = 4,750,000 cents
+	if updated.CurrentBalanceCents != 4750000 {
+		t.Fatalf("expected wallet balance updated to 4750000 cents, got %d", updated.CurrentBalanceCents)
+	}
+}

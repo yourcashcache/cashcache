@@ -30,7 +30,48 @@ const (
 	userAgentHeader = "Mozilla/5.0 (compatible; CashCache/1.0)"
 )
 
-var validSymbolRe = regexp.MustCompile(`^[A-Z0-9^.=-]{1,20}$`)
+var (
+	validSymbolRe = regexp.MustCompile(`^[A-Z0-9^.=-]{1,20}$`)
+	bareAlphaNum  = regexp.MustCompile(`^[A-Z0-9]{2,10}$`)
+
+	metalSymbolAliases = map[string]string{
+		"GOLD":      "GC=F",
+		"XAU":       "GC=F",
+		"XAUUSD":    "GC=F",
+		"SILVER":    "SI=F",
+		"XAG":       "SI=F",
+		"XAGUSD":    "SI=F",
+		"PLATINUM":  "PL=F",
+		"XPT":       "PL=F",
+		"PALLADIUM": "PA=F",
+		"XPD":       "PA=F",
+	}
+
+	unambiguousCryptoAliases = map[string]string{
+		"BTC":   "BTC-USD",
+		"ETH":   "ETH-USD",
+		"XRP":   "XRP-USD",
+		"DOGE":  "DOGE-USD",
+		"USDC":  "USDC-USD",
+		"USDT":  "USDT-USD",
+		"AVAX":  "AVAX-USD",
+		"SHIB":  "SHIB-USD",
+		"LTC":   "LTC-USD",
+		"BCH":   "BCH-USD",
+		"XLM":   "XLM-USD",
+		"HBAR":  "HBAR-USD",
+		"XMR":   "XMR-USD",
+		"WBTC":  "WBTC-USD",
+		"STETH": "STETH-USD",
+		"ALGO":  "ALGO-USD",
+		"AAVE":  "AAVE-USD",
+		"ADA":   "ADA-USD",
+		"SUI":   "SUI-USD",
+		"TON":   "TON-USD",
+		"MATIC": "MATIC-USD",
+		"POL":   "POL-USD",
+	}
+)
 
 // SupportedBenchmarks defines the curated benchmark indices/ETFs exposed in the UI and API.
 var SupportedBenchmarks = []domain.BenchmarkOption{
@@ -52,8 +93,10 @@ func IsSupportedBenchmark(raw string) (domain.BenchmarkOption, bool) {
 	return domain.BenchmarkOption{}, false
 }
 
-// NormalizeSymbol uppercases and validates a market ticker symbol, rejecting cash sentinels.
-func NormalizeSymbol(raw string) (string, bool) {
+// NormalizeMarketSymbol uppercases and normalizes a market ticker, applying safe crypto and
+// precious-metal aliases (e.g. BTC -> BTC-USD, GOLD -> GC=F). When securityTypeHint is "crypto",
+// any bare alphanumeric symbol without a dash (e.g. SOL, LINK) maps to <SYM>-USD to avoid stock collisions.
+func NormalizeMarketSymbol(raw, securityTypeHint string) (string, bool) {
 	sym := strings.ToUpper(strings.TrimSpace(raw))
 	if sym == "" || strings.Contains(sym, "..") || !validSymbolRe.MatchString(sym) {
 		return "", false
@@ -65,7 +108,21 @@ func NormalizeSymbol(raw string) (string, bool) {
 	if strings.HasPrefix(sym, "CUR:") {
 		return "", false
 	}
+	if mapped, ok := metalSymbolAliases[sym]; ok {
+		return mapped, true
+	}
+	if mapped, ok := unambiguousCryptoAliases[sym]; ok {
+		return mapped, true
+	}
+	if strings.EqualFold(strings.TrimSpace(securityTypeHint), "crypto") && !strings.Contains(sym, "-") && !strings.Contains(sym, ".") && !strings.Contains(sym, "=") && bareAlphaNum.MatchString(sym) {
+		return sym + "-USD", true
+	}
 	return sym, true
+}
+
+// NormalizeSymbol uppercases and validates a market ticker symbol, rejecting cash sentinels.
+func NormalizeSymbol(raw string) (string, bool) {
+	return NormalizeMarketSymbol(raw, "")
 }
 
 // ChartMeta captures normalized metadata from a Yahoo Finance v8 chart response.
@@ -358,6 +415,8 @@ func mapInstrumentType(raw string) string {
 		return "mutual_fund"
 	case "CRYPTOCURRENCY":
 		return "crypto"
+	case "FUTURE", "COMMODITY":
+		return "commodity"
 	case "BOND":
 		return "bond"
 	case "INDEX":

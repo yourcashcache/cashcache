@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -113,9 +114,26 @@ func (s *Service) SetManualCooldown(d time.Duration) {
 
 // LookupQuote fetches a fresh quote for a ticker symbol (or falls back to cache when disabled).
 func (s *Service) LookupQuote(ctx context.Context, rawSymbol string) (*domain.QuoteLookupResult, error) {
-	sym, ok := NormalizeSymbol(rawSymbol)
+	return s.LookupQuoteWithType(ctx, rawSymbol, "")
+}
+
+// LookupQuoteWithType fetches a fresh quote using an optional security-type hint
+// ("crypto" or "commodity") so bare symbols like SOL normalize to SOL-USD without stock collisions.
+func (s *Service) LookupQuoteWithType(ctx context.Context, rawSymbol, securityTypeHint string) (*domain.QuoteLookupResult, error) {
+	hint := strings.ToLower(strings.TrimSpace(securityTypeHint))
+	sym, ok := NormalizeMarketSymbol(rawSymbol, hint)
 	if !ok {
 		return nil, fmt.Errorf("invalid ticker symbol %q", rawSymbol)
+	}
+
+	defaultSecType := "other"
+	defaultAssetClass := "unclassified"
+	if hint == "crypto" {
+		defaultSecType = "crypto"
+		defaultAssetClass = "crypto"
+	} else if hint == "commodity" {
+		defaultSecType = "commodity"
+		defaultAssetClass = "alternatives"
 	}
 
 	if !s.quotesEnabled(ctx) {
@@ -129,8 +147,8 @@ func (s *Service) LookupQuote(ctx context.Context, rawSymbol string) (*domain.Qu
 		return &domain.QuoteLookupResult{
 			Symbol:       sym,
 			Name:         sym,
-			SecurityType: "other",
-			AssetClass:   "unclassified",
+			SecurityType: defaultSecType,
+			AssetClass:   defaultAssetClass,
 			Currency:     cached.Currency,
 			PriceMicros:  cached.CloseMicros,
 			PriceDate:    cached.Date,
@@ -145,6 +163,13 @@ func (s *Service) LookupQuote(ctx context.Context, rawSymbol string) (*domain.Qu
 	if len(pts) > 0 {
 		if uErr := s.store.UpsertMarketPrices(ctx, pts); uErr != nil && s.logger != nil {
 			s.logger.Warn("failed caching looked-up quote", "symbol", sym, "error", uErr)
+		}
+	}
+
+	if meta.SecurityType == "other" && hint != "" {
+		meta.SecurityType = defaultSecType
+		if meta.AssetClass == "unclassified" {
+			meta.AssetClass = defaultAssetClass
 		}
 	}
 
@@ -299,7 +324,7 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 		fundSeen := make(map[string]bool)
 		fundTickers := make([]string, 0)
 		for _, h := range holdings {
-			if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.Ticker == nil {
+			if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.SecurityType == "crypto" || h.SecurityType == "commodity" || h.Ticker == nil {
 				continue
 			}
 			if sym, ok := NormalizeSymbol(*h.Ticker); ok && !fundSeen[sym] {
@@ -325,22 +350,22 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 
 	seen := make(map[string]bool)
 	symbols := make([]string, 0, len(holdings)+1)
-	addSym := func(raw string) {
+	addSym := func(raw, secType string) {
 		if len(symbols) >= maxSymbolsPerRefresh {
 			return
 		}
-		if sym, ok := NormalizeSymbol(raw); ok && !seen[sym] {
+		if sym, ok := NormalizeMarketSymbol(raw, secType); ok && !seen[sym] {
 			seen[sym] = true
 			symbols = append(symbols, sym)
 		}
 	}
 
-	addSym("^GSPC")
+	addSym("^GSPC", "")
 	for _, h := range holdings {
 		if h.SecurityType == "cash" || h.AssetClass == "cash" || h.Ticker == nil {
 			continue
 		}
-		addSym(*h.Ticker)
+		addSym(*h.Ticker, h.SecurityType)
 	}
 
 	type fetchOutcome struct {
@@ -432,7 +457,7 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 				allManual = false
 			}
 			if h.Source == "manual" && h.Ticker != nil && h.QuantityMicros > 0 && h.SecurityType != "cash" && h.AssetClass != "cash" {
-				if sym, ok := NormalizeSymbol(*h.Ticker); ok {
+				if sym, ok := NormalizeMarketSymbol(*h.Ticker, h.SecurityType); ok {
 					if _, hasQ := latestBySym[sym]; hasQ {
 						anyQuotedManual = true
 					}
@@ -458,7 +483,7 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 				priceMicros := h.PriceMicros
 				mvCents := h.MarketValueCents
 				if h.Ticker != nil && h.QuantityMicros > 0 && h.SecurityType != "cash" && h.AssetClass != "cash" {
-					if sym, ok := NormalizeSymbol(*h.Ticker); ok {
+					if sym, ok := NormalizeMarketSymbol(*h.Ticker, h.SecurityType); ok {
 						if q, hasQ := latestBySym[sym]; hasQ && q.CloseMicros > 0 {
 							priceMicros = q.CloseMicros
 							mvCents = int64(math.Round((float64(h.QuantityMicros) * float64(priceMicros)) / 1e10))
@@ -479,7 +504,7 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 			}
 			if accUpdated > 0 {
 				res.UpdatedHoldings += accUpdated
-				if acc.Type == "investment" {
+				if domain.IsHoldingsAccount(acc) {
 					if _, bErr := s.store.RecordBalanceSnapshot(ctx, accID, targetDate, totalMV, "manual"); bErr == nil {
 						res.UpdatedAccounts++
 					}
@@ -491,7 +516,7 @@ func (s *Service) RefreshPortfolioAndBenchmarks(ctx context.Context, force bool)
 				if h.Source != "manual" || h.Ticker == nil || h.QuantityMicros <= 0 || h.SecurityType == "cash" || h.AssetClass == "cash" {
 					continue
 				}
-				sym, ok := NormalizeSymbol(*h.Ticker)
+				sym, ok := NormalizeMarketSymbol(*h.Ticker, h.SecurityType)
 				if !ok {
 					continue
 				}

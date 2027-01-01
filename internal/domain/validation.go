@@ -34,6 +34,7 @@ var ValidAssetClasses = []string{
 	"intl_equity",
 	"fixed_income",
 	"cash",
+	"crypto",
 	"alternatives",
 	"unclassified",
 }
@@ -46,6 +47,7 @@ var ValidSecurityTypes = []string{
 	"bond",
 	"cash",
 	"crypto",
+	"commodity",
 	"other",
 }
 
@@ -113,6 +115,21 @@ func IsValidTransactionType(t string) bool {
 // IsLiabilityAccountType reports whether the account type represents a liability.
 func IsLiabilityAccountType(t string) bool {
 	return t == "credit" || t == "loan" || t == "liability"
+}
+
+// IsHoldingsAssetSubtype reports whether an asset account subtype can hold tracked positions.
+func IsHoldingsAssetSubtype(subtype string) bool {
+	switch strings.ToLower(strings.TrimSpace(subtype)) {
+	case "crypto", "crypto_wallet", "crypto_exchange", "precious_metals", "metals", "private_equity":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsHoldingsAccount reports whether an account can hold investment, crypto, metal, or private-equity positions.
+func IsHoldingsAccount(a Account) bool {
+	return a.Type == "investment" || (a.Type == "asset" && IsHoldingsAssetSubtype(a.Subtype))
 }
 
 // ValidateDateISO validates a YYYY-MM-DD date string within a safe year range [1900, 2100].

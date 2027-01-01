@@ -2,13 +2,17 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/pressly/goose/v3"
+
 	"cashcache/internal/domain"
 	"cashcache/internal/store"
+	"cashcache/migrations"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -325,5 +329,61 @@ func TestMarketPricesCRUD(t *testing.T) {
 	}
 	if holdings[0].SnapshotDate != "2026-12-29" || holdings[0].MarketValueCents != 286000 || holdings[0].CostBasisCents == nil || *holdings[0].CostBasisCents != 250000 {
 		t.Fatalf("unexpected updated holding: %+v", holdings[0])
+	}
+}
+
+func TestMigration00016PreservesSecuritiesAndChildRows(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "mig16.db")
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=foreign_keys(ON)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	goose.SetBaseFS(migrations.FS)
+	if err := goose.SetDialect("sqlite3"); err != nil {
+		t.Fatalf("goose.SetDialect: %v", err)
+	}
+	if err := goose.UpTo(db, "sqlite", 15); err != nil {
+		t.Fatalf("goose.UpTo(15): %v", err)
+	}
+
+	// Seed an account, IBIT security (initially alternatives), holding snapshot, investment txn, and tax lot.
+	now := "2026-12-01T00:00:00Z"
+	stmts := []string{
+		`INSERT INTO accounts (id, name, type, subtype, currency, current_balance_cents, include_in_net_worth, include_in_budget, created_at, updated_at) VALUES ('acc-1', 'Brokerage', 'investment', 'brokerage', 'USD', 500000, 1, 0, '` + now + `', '` + now + `')`,
+		`INSERT INTO securities (id, ticker, name, security_type, asset_class, currency) VALUES ('sec-ibit', 'IBIT', 'iShares Bitcoin Trust', 'etf', 'alternatives', 'USD')`,
+		`INSERT INTO holdings_snapshots (id, account_id, security_id, snapshot_date, quantity_micros, price_micros, market_value_cents, source) VALUES ('hs-1', 'acc-1', 'sec-ibit', '2026-12-01', 10000000, 50000000, 500000, 'manual')`,
+		`INSERT INTO investment_transactions (id, account_id, security_id, date, subtype, quantity_micros, price_micros, fees_cents, amount_cents, currency, description, created_at) VALUES ('it-1', 'acc-1', 'sec-ibit', '2026-12-01', 'buy', 10000000, 50000000, 0, -500000, 'USD', 'Buy IBIT', '` + now + `')`,
+		`INSERT INTO investment_lots (id, account_id, security_id, acquired_date, quantity_micros, remaining_micros, cost_basis_cents, source, created_at, updated_at) VALUES ('lot-1', 'acc-1', 'sec-ibit', '2026-12-01', 10000000, 10000000, 500000, 'manual', '` + now + `', '` + now + `')`,
+	}
+	for _, q := range stmts {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed stmt failed: %v (%s)", err, q)
+		}
+	}
+
+	if err := goose.Up(db, "sqlite"); err != nil {
+		t.Fatalf("goose.Up(16): %v", err)
+	}
+
+	var cls string
+	if err := db.QueryRow(`SELECT asset_class FROM securities WHERE id = 'sec-ibit'`).Scan(&cls); err != nil {
+		t.Fatalf("query IBIT: %v", err)
+	}
+	if cls != "crypto" {
+		t.Fatalf("expected IBIT reclassified to crypto, got %q", cls)
+	}
+	for _, tbl := range []string{"holdings_snapshots", "investment_transactions", "investment_lots"} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + tbl).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", tbl, err)
+		}
+		if count != 1 {
+			t.Fatalf("expected 1 preserved row in %s after migration 00016, got %d", tbl, count)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO securities (id, ticker, name, security_type, asset_class, currency) VALUES ('sec-gold', 'GC=F', 'Gold Futures', 'commodity', 'alternatives', 'USD')`); err != nil {
+		t.Fatalf("expected commodity security_type allowed after migration 00016: %v", err)
 	}
 }

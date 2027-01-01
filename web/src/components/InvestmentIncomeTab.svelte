@@ -12,7 +12,7 @@
     formatAxisDate
   } from '../lib/charts';
   import { formatMoney, todayISO } from '../lib/format';
-  import { formatPrice, formatShares } from '../lib/investments';
+  import { formatPrice, formatShares, isHoldingsAccount } from '../lib/investments';
   import type {
     Account,
     DividendForecast,
@@ -119,7 +119,7 @@
   let loading = $state(false);
   let error = $state('');
 
-  let invAccounts = $derived(accounts.filter((a) => a.type === 'investment'));
+  let invAccounts = $derived(accounts.filter((a) => isHoldingsAccount(a)));
 
   let forecastOption = $derived.by((): EChartsCoreOption => {
     const months = dividendForecast?.months ?? [];

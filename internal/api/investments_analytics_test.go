@@ -317,4 +317,13 @@ func TestResolveExpenseRatioPrecedence(t *testing.T) {
 	if pct, src, ok := resolveExpenseRatio("sec-5", "AAPL", "equity", "us_equity", nil, live); !ok || src != "equity_zero" || pct != 0 {
 		t.Fatalf("expected equity_zero, got %v %q %v", pct, src, ok)
 	}
+	if pct, src, ok := resolveExpenseRatio("sec-6", "BTC-USD", "crypto", "crypto", nil, live); !ok || src != "spot_zero" || pct != 0 {
+		t.Fatalf("expected spot_zero for crypto, got %v %q %v", pct, src, ok)
+	}
+	if pct, src, ok := resolveExpenseRatio("sec-7", "GC=F", "commodity", "alternatives", nil, live); !ok || src != "spot_zero" || pct != 0 {
+		t.Fatalf("expected spot_zero for commodity, got %v %q %v", pct, src, ok)
+	}
+	if pct, src, ok := resolveExpenseRatio("sec-8", "IBIT", "etf", "crypto", nil, live); !ok || src != "builtin" || pct != 0.25 {
+		t.Fatalf("expected builtin 0.25 for IBIT ETF, got %v %q %v", pct, src, ok)
+	}
 }

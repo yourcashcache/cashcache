@@ -1,15 +1,28 @@
 import {
+  ACCOUNT_SUBTYPE_OPTIONS,
   ASSET_CLASS_OPTIONS,
   cbSourceBadgeClass,
   cbSourceLabel,
+  formatAccountSubtype,
   formatPrice as coreFormatPrice,
-  formatShares
+  formatShares,
+  isHoldingsAccount,
+  SECURITY_TYPE_OPTIONS
 } from '@cashcache/core';
 import { api } from './api';
 import { trimInput } from './format';
 import { ui } from './ui.svelte';
 
-export { ASSET_CLASS_OPTIONS, cbSourceBadgeClass, cbSourceLabel, formatShares };
+export {
+  ACCOUNT_SUBTYPE_OPTIONS,
+  ASSET_CLASS_OPTIONS,
+  cbSourceBadgeClass,
+  cbSourceLabel,
+  formatAccountSubtype,
+  formatShares,
+  isHoldingsAccount,
+  SECURITY_TYPE_OPTIONS
+};
 
 export function formatPrice(micros: number): string {
   return coreFormatPrice(micros, { masked: ui.privacyMask });

@@ -671,8 +671,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     getPortfolio: (range = '6M') =>
       request<PortfolioSummary>(`/investments/portfolio?range=${encodeURIComponent(range)}`),
-    lookupQuote: (symbol: string) =>
-      request<QuoteLookupResult>(`/investments/quotes/lookup?symbol=${encodeURIComponent(symbol)}`),
+    lookupQuote: (symbol: string, securityType?: string) => {
+      const qs = new URLSearchParams({ symbol });
+      if (securityType) qs.set('type', securityType);
+      return request<QuoteLookupResult>(`/investments/quotes/lookup?${qs.toString()}`);
+    },
     refreshMarketQuotes: () =>
       request<QuoteRefreshResult>('/investments/quotes/refresh', {
         method: 'POST'

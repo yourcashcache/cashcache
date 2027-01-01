@@ -7,6 +7,7 @@ CashCache aims to stay lightweight and self-hosted—a single static Go binary w
 - **CashCache Rebrand & Visual Identity:** Renamed project to CashCache with backwards-compatible upgrades (`money.db` auto-fallback and legacy session cookie dual-read) and a Swiss minimal nested-C logo across web, PWA, and mobile.
 - **Monorepo, OpenAPI 3.1 & Native Mobile App:** Shared `@cashcache/core` TypeScript package, full OpenAPI 3.1 contract verified against the live `chi` router, SHA-256 Bearer device-token auth, Connected Mobile Devices UI, and native iOS/Android Expo SDK 52 app (no WebViews).
 - **Daily Stock/ETF Market Quotes & Benchmark Comparison:** Keyless Yahoo Finance v8 chart API integration cached in SQLite/PostgreSQL (`market_prices`), background quote refreshes for manual holdings, ticker auto-lookup when adding holdings, portfolio vs. benchmark comparison charts (S&P 500, VTI, QQQ, VT, BND) with max drawdown and annualized volatility, and daily market price history in holding drill-downs.
+- **Crypto & Alternative Assets (Tier 1):** Dedicated asset account subtypes (`real_estate`, `crypto`, `precious_metals`, `vehicle`, `private_equity`, `collectible`) with tailored forms and icons, smart crypto & metal symbol normalization (`BTC`/`ETH`/`SOL` → `*-USD`, `GOLD`/`XAU` → `GC=F`, `SILVER`/`XAG` → `SI=F`, `PLATINUM` → `PL=F`), live 24/7 spot quote refreshes updating manual crypto/metal account balances in Net Worth, and a dedicated **`Crypto`** asset class across Allocation, Target Drift, Rebalancing, and Retirement Planning.
 
 ---
 
@@ -34,10 +35,7 @@ CashCache aims to stay lightweight and self-hosted—a single static Go binary w
 
 ### 4. Crypto & Alternative Assets
 *Goal: Track cryptocurrency, precious metals, vehicles, private equity, and collectibles as first-class holdings with live pricing and optional read-only sync.*
-- **Tier 1 — First-Class Crypto & Alternative Assets (Live Spot Pricing, Zero API Keys):**
-  - Dedicated asset account subtypes with tailored forms: **Crypto Wallet / Exchange**, **Precious Metals** (troy oz priced via `GC=F`, `SI=F`, `PL=F`), **Vehicle** (optional depreciation/valuation), **Private Equity / RSUs / Business**, **Collectibles**, and **Real Estate** (keeping property address, RentCast valuation, and linked mortgage fields Real-Estate-only).
-  - Smart crypto ticker normalization (e.g., `BTC`, `ETH`, `SOL`, `USDC` → `BTC-USD`, `ETH-USD`, `SOL-USD`) so spot crypto never collides with stock/ETF tickers on Yahoo Finance, with 24/7 spot quote refreshes.
-  - Dedicated **`Crypto`** asset class (separate from `Alternatives`) across Allocation Breakdown, Target Drift, Rebalancing, and Net Worth.
+- **Tier 1 *(Shipped)* — First-Class Crypto & Alternative Assets (Live Spot Pricing, Zero API Keys):** Tailored asset subtypes (`crypto`, `precious_metals`, `vehicle`, `private_equity`, `collectible`, `real_estate`), crypto/metal ticker normalization, live spot refreshes updating Net Worth, and a dedicated `Crypto` asset class.
 - **Tier 2 — Read-Only On-Chain Wallet Sync (Self-Custody):**
   - Optional read-only public address tracking for **Bitcoin** (Mempool.space / Blockstream), **Ethereum** (public JSON-RPC for ETH + major ERC-20 tokens), and **Solana** (public JSON-RPC) to keep wallet balances and Net Worth updated on schedule with zero keys or custody risk.
 - **Tier 3 — Optional Exchange Read-Only API Sync:**

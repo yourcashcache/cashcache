@@ -708,6 +708,7 @@
       case 'cash':
         fCashRet = val;
         break;
+      case 'crypto':
       case 'alternatives':
         fAltRet = val;
         break;
@@ -725,6 +726,7 @@
         return fFIRet;
       case 'cash':
         return fCashRet;
+      case 'crypto':
       case 'alternatives':
         return fAltRet;
       default:

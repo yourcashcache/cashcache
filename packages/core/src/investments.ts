@@ -1,16 +1,102 @@
 import { formatMoney, type FormatMoneyOptions } from './format';
+import type { Account } from './types';
 
 export const ASSET_CLASS_OPTIONS: { value: string; label: string }[] = [
   { value: 'us_equity', label: 'US Equity' },
   { value: 'intl_equity', label: 'Intl Equity' },
   { value: 'fixed_income', label: 'Fixed Income' },
   { value: 'cash', label: 'Cash' },
+  { value: 'crypto', label: 'Crypto' },
   { value: 'alternatives', label: 'Alternatives' },
   { value: 'unclassified', label: 'Unclassified' }
 ];
 
-export function formatShares(micros: number): string {
-  return (micros / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 4 });
+export const SECURITY_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'etf', label: 'ETF' },
+  { value: 'mutual_fund', label: 'Mutual Fund' },
+  { value: 'equity', label: 'Stock / Equity' },
+  { value: 'bond', label: 'Bond' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'crypto', label: 'Crypto' },
+  { value: 'commodity', label: 'Precious Metal / Commodity' },
+  { value: 'other', label: 'Other' }
+];
+
+export const ACCOUNT_SUBTYPE_OPTIONS: Record<Account['type'], string[]> = {
+  depository: ['checking', 'savings', 'money_market', 'cd', 'other'],
+  investment: ['brokerage', '401k', 'ira', 'roth_ira', 'hsa', '529', 'crypto_exchange', 'other'],
+  asset: ['real_estate', 'crypto', 'precious_metals', 'vehicle', 'private_equity', 'collectible', 'other'],
+  credit: ['credit_card', 'line_of_credit', 'other'],
+  loan: ['mortgage', 'auto', 'student', 'personal', 'other'],
+  liability: ['other', 'private_loan']
+};
+
+export const HOLDINGS_ASSET_SUBTYPES = new Set([
+  'crypto',
+  'crypto_wallet',
+  'crypto_exchange',
+  'precious_metals',
+  'metals',
+  'private_equity'
+]);
+
+export function isHoldingsAccount(acc: Pick<Account, 'type' | 'subtype'>): boolean {
+  if (acc.type === 'investment') return true;
+  if (acc.type === 'asset') {
+    return HOLDINGS_ASSET_SUBTYPES.has((acc.subtype || '').toLowerCase().trim());
+  }
+  return false;
+}
+
+export function formatAccountSubtype(subtype?: string): string {
+  const s = (subtype || 'other').toLowerCase().trim();
+  switch (s) {
+    case 'real_estate':
+      return 'Real Estate';
+    case 'crypto':
+      return 'Crypto Wallet';
+    case 'crypto_wallet':
+      return 'Crypto Wallet';
+    case 'crypto_exchange':
+      return 'Crypto Exchange';
+    case 'precious_metals':
+    case 'metals':
+      return 'Precious Metals';
+    case 'private_equity':
+      return 'Private Equity / RSUs';
+    case 'collectible':
+      return 'Collectible';
+    case 'vehicle':
+      return 'Vehicle';
+    case 'money_market':
+      return 'Money Market';
+    case 'credit_card':
+    case 'credit card':
+      return 'Credit Card';
+    case 'line_of_credit':
+      return 'Line of Credit';
+    case 'roth_ira':
+      return 'Roth IRA';
+    case '401k':
+      return '401(k)';
+    case 'ira':
+      return 'IRA';
+    case 'hsa':
+      return 'HSA';
+    case 'cd':
+      return 'CD';
+    case 'private_loan':
+      return 'Private Loan';
+    default:
+      return s
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+}
+
+export function formatShares(micros: number, securityType?: string): string {
+  const maxFrac = securityType === 'crypto' || (micros !== 0 && Math.abs(micros) < 1_000_000) ? 6 : 4;
+  return (micros / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: maxFrac });
 }
 
 export function formatPrice(micros: number, opts?: FormatMoneyOptions): string {

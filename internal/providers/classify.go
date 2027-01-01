@@ -2,6 +2,21 @@ package providers
 
 import "strings"
 
+var knownCryptoTickers = map[string]bool{
+	"BTC": true, "ETH": true, "SOL": true, "USDC": true, "USDT": true,
+	"ADA": true, "XRP": true, "DOGE": true, "AVAX": true, "LINK": true,
+	"DOT": true, "POL": true, "MATIC": true, "LTC": true, "BCH": true,
+	"UNI": true, "ATOM": true, "XLM": true, "SUI": true, "NEAR": true,
+	"APT": true, "HBAR": true, "ARB": true, "OP": true, "SHIB": true,
+	"TON": true, "WBTC": true, "STETH": true, "XMR": true, "ALGO": true,
+	"AAVE": true, "MKR": true,
+}
+
+var knownCryptoETFs = map[string]bool{
+	"IBIT": true, "FBTC": true, "BITB": true, "ARKB": true,
+	"GBTC": true, "ETHA": true, "FETH": true, "ETHE": true,
+}
+
 // ClassifyAssetClass infers an asset class from ticker symbol, security name, and normalized security type.
 func ClassifyAssetClass(ticker *string, name, secType string) string {
 	t := ""
@@ -13,6 +28,23 @@ func ClassifyAssetClass(ticker *string, name, secType string) string {
 	if secType == "cash" {
 		return "cash"
 	}
+	if secType == "crypto" {
+		return "crypto"
+	}
+	if secType == "commodity" {
+		return "alternatives"
+	}
+
+	if knownCryptoETFs[t] {
+		return "crypto"
+	}
+	if base, ok := strings.CutSuffix(t, "-USD"); ok && knownCryptoTickers[base] {
+		return "crypto"
+	}
+	if knownCryptoTickers[t] && (secType == "" || secType == "other" || secType == "crypto") {
+		return "crypto"
+	}
+
 	switch t {
 	case "SPAXX", "VMFXX", "SWVXX", "SGOV", "BIL", "SHV", "FDRXX", "SPRXX", "SNVXX", "TTTXX":
 		return "cash"
@@ -20,7 +52,8 @@ func ClassifyAssetClass(ticker *string, name, secType string) string {
 		return "fixed_income"
 	case "VXUS", "IXUS", "VEA", "VWO", "VTIAX", "FTIHX", "EFA", "EEM", "SCHF", "SCHE", "IEFA", "IEMG", "FSPSX":
 		return "intl_equity"
-	case "VNQ", "SCHH", "GLD", "IAU", "IBIT", "FBTC", "SLV", "DBC":
+	case "GC=F", "SI=F", "PL=F", "PA=F",
+		"VNQ", "SCHH", "GLD", "IAU", "GLDM", "SLV", "PPLT", "PALL", "SGOL", "PHYS", "PSLV", "DBC":
 		return "alternatives"
 	case "VTI", "VOO", "SPY", "IVV", "QQQ", "QQQM", "VTSAX", "VFIAX", "FXAIX", "FSKAX", "SCHB", "SCHD", "SCHX", "IWM", "DIA", "VT", "VUG", "VTV", "VO", "VB",
 		"VGT", "VFTAX", "VIG", "VYM", "VXF", "VBK", "VBR", "SCHG", "MGK", "VONG", "VONV", "SPLG", "ITOT", "SWTSX", "SWPPX",
@@ -37,7 +70,13 @@ func ClassifyAssetClass(ticker *string, name, secType string) string {
 	if strings.Contains(n, "international") || strings.Contains(n, "emerging market") || strings.Contains(n, "non-us") || strings.Contains(n, "ex-us") || strings.Contains(n, "developed markets") {
 		return "intl_equity"
 	}
-	if secType == "crypto" || strings.Contains(n, "real estate") || strings.Contains(n, "reit") || strings.Contains(n, "bitcoin") || strings.Contains(n, "gold trust") {
+	if strings.Contains(n, "bitcoin") || strings.Contains(n, "ethereum") || strings.Contains(n, "solana") || strings.Contains(n, "crypto") {
+		return "crypto"
+	}
+	if strings.Contains(n, "real estate") || strings.Contains(n, "reit") ||
+		strings.Contains(n, "gold") || strings.Contains(n, "silver") ||
+		strings.Contains(n, "platinum") || strings.Contains(n, "palladium") ||
+		strings.Contains(n, "bullion") {
 		return "alternatives"
 	}
 	if secType == "equity" ||

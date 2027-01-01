@@ -8,6 +8,7 @@
   import ReconciliationCard from '../components/ReconciliationCard.svelte';
   import { api, getCachedApi } from '../lib/api';
   import { dollarsToCents, formatAccountType, formatMoney, trimInput } from '../lib/format';
+  import { ACCOUNT_SUBTYPE_OPTIONS, formatAccountSubtype } from '../lib/investments';
   import type { Account, MortgageProfile } from '../lib/types';
   import { ui } from '../lib/ui.svelte';
 
@@ -171,7 +172,8 @@
       error = 'Ownership percentage must be between 0.01 and 100.';
       return;
     }
-    const useAddress = addType === 'asset' && addAddress.trim() !== '';
+    const isRealEstate = addType === 'asset' && addSubtype === 'real_estate';
+    const useAddress = isRealEstate && addAddress.trim() !== '';
     try {
       await api.createAccount({
         name: addName,
@@ -183,8 +185,11 @@
         mask: addMask || undefined,
         ownership_pct: ownershipNum,
         property_address: useAddress ? addAddress.trim() : undefined,
-        valuation_provider: addType === 'asset' ? addValProvider : undefined,
-        linked_liability_account_id: addType === 'asset' && addLinkedLoanID ? addLinkedLoanID : undefined,
+        valuation_provider: isRealEstate ? addValProvider : undefined,
+        linked_liability_account_id:
+          addType === 'asset' && (addSubtype === 'real_estate' || addSubtype === 'vehicle') && addLinkedLoanID
+            ? addLinkedLoanID
+            : undefined,
         auto_fetch_valuation: useAddress && addValProvider === 'rentcast' && rentcastConfigured,
         include_in_net_worth: addIncNW,
         include_in_budget: addIncBudget
@@ -457,7 +462,7 @@
                         Manual
                       </span>
                     {/if}
-                    <span class="capitalize">· {acc.subtype}</span>
+                    <span>· {formatAccountSubtype(acc.subtype)}</span>
                     {#if (acc.ownership_pct ?? 100) < 100}
                       <span class="rounded-full border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
                         {acc.ownership_pct}% owned
@@ -510,7 +515,7 @@
                             Ownership % differs ({acc.ownership_pct ?? 100}% vs {accountByID.get(acc.linked_liability_account_id)!.ownership_pct ?? 100}%)
                           </span>
                         {/if}
-                      {:else if acc.type === 'asset' && loanAccounts.length > 0}
+                      {:else if acc.type === 'asset' && (acc.subtype === 'real_estate' || acc.subtype === 'vehicle') && loanAccounts.length > 0}
                         <button
                           type="button"
                           onclick={() => openEdit(acc)}
@@ -626,24 +631,36 @@
             <select
               id="acc-type"
               bind:value={addType}
+              onchange={() => {
+                const opts = ACCOUNT_SUBTYPE_OPTIONS[addType] ?? ['other'];
+                if (!opts.includes(addSubtype)) addSubtype = opts[0];
+                if (addType === 'asset' || addType === 'investment' || addType === 'loan' || addType === 'liability') {
+                  addIncBudget = false;
+                } else {
+                  addIncBudget = true;
+                }
+              }}
               class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               <option value="depository">Cash / Banking</option>
               <option value="credit">Credit Card</option>
               <option value="investment">Investment / Brokerage</option>
               <option value="loan">Loan / Mortgage</option>
-              <option value="asset">Real Estate / Other Asset</option>
+              <option value="asset">Real Estate / Crypto / Other Asset</option>
               <option value="liability">Other Liability</option>
             </select>
           </div>
           <div class="min-w-0">
             <label for="acc-subtype" class="mb-1 block text-xs text-slate-300">Subtype</label>
-            <input
+            <select
               id="acc-subtype"
               bind:value={addSubtype}
-              placeholder="checking, real_estate, 401k..."
               class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            />
+            >
+              {#each (ACCOUNT_SUBTYPE_OPTIONS[addType] ?? ['other']) as st}
+                <option value={st}>{formatAccountSubtype(st)}</option>
+              {/each}
+            </select>
           </div>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -700,7 +717,7 @@
             Your {addOwnershipNum}% share: {formatMoney(Math.round(dollarsToCents(addBalance) * (addOwnershipNum / 100)))}
           </p>
         {/if}
-        {#if addType === 'asset'}
+        {#if addType === 'asset' && addSubtype === 'real_estate'}
           <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
             <div>
               <label for="acc-addr" class="mb-1 block text-xs text-slate-300">Property Address (optional)</label>
@@ -743,7 +760,25 @@
               </div>
             {/if}
           </div>
-        {:else}
+        {:else if addType === 'asset' && addSubtype === 'vehicle' && loanAccounts.length > 0}
+          <div class="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+            <label for="acc-loan" class="mb-1 block text-xs text-slate-300">Linked Auto Loan (optional)</label>
+            <select
+              id="acc-loan"
+              bind:value={addLinkedLoanID}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            >
+              <option value="">None</option>
+              {#each loanAccounts as ln}
+                <option value={ln.id}>{ln.name}</option>
+              {/each}
+            </select>
+          </div>
+        {:else if addType === 'asset' && (addSubtype === 'crypto' || addSubtype === 'precious_metals')}
+          <p class="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
+            After creating this account, add individual {addSubtype === 'crypto' ? 'coins (BTC, ETH, SOL…)' : 'bullion positions (troy oz of Gold, Silver, Platinum…)'} in <strong>Investments → Add Holding</strong> for live spot pricing that updates this account balance automatically.
+          </p>
+        {:else if addType !== 'asset'}
           <div>
             <label for="acc-mask" class="mb-1 block text-xs text-slate-300">Last 4 (optional)</label>
             <input
@@ -812,24 +847,34 @@
             <select
               id="edit-type"
               bind:value={editType}
+              onchange={() => {
+                const opts = ACCOUNT_SUBTYPE_OPTIONS[editType] ?? ['other'];
+                if (!opts.includes(editSubtype)) editSubtype = opts[0];
+              }}
               class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             >
               <option value="depository">Cash / Banking</option>
               <option value="credit">Credit Card</option>
               <option value="investment">Investment / Brokerage</option>
               <option value="loan">Loan / Mortgage</option>
-              <option value="asset">Real Estate / Other Asset</option>
+              <option value="asset">Real Estate / Crypto / Other Asset</option>
               <option value="liability">Other Liability</option>
             </select>
           </div>
           <div class="min-w-0">
             <label for="edit-sub" class="mb-1 block text-xs text-slate-300">Subtype</label>
-            <input
+            <select
               id="edit-sub"
               bind:value={editSubtype}
-              placeholder="credit_card, checking, mortgage..."
               class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            />
+            >
+              {#each (ACCOUNT_SUBTYPE_OPTIONS[editType] ?? ['other']) as st}
+                <option value={st}>{formatAccountSubtype(st)}</option>
+              {/each}
+              {#if editSubtype && !(ACCOUNT_SUBTYPE_OPTIONS[editType] ?? []).includes(editSubtype)}
+                <option value={editSubtype}>{formatAccountSubtype(editSubtype)}</option>
+              {/if}
+            </select>
           </div>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -868,7 +913,7 @@
             Full balance is stored as 100%; Net Worth and Dashboard count your ownership share (e.g. 50% for a jointly owned home or mortgage).
           </p>
         </div>
-        {#if editType === 'asset' || editAcc.property_address}
+        {#if (editType === 'asset' && editSubtype === 'real_estate') || editAcc.property_address}
           <div>
             <label for="edit-addr" class="mb-1 block text-xs text-slate-300">Property Address (optional)</label>
             <input
@@ -891,26 +936,26 @@
               </select>
             </div>
           {/if}
-          {#if loanAccounts.length > 0 && editType === 'asset'}
-            <div>
-              <label for="edit-loan" class="mb-1 block text-xs text-slate-300">Linked Mortgage / Loan (optional)</label>
-              <select
-                id="edit-loan"
-                bind:value={editLinkedLoanID}
-                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-              >
-                <option value="">None</option>
-                {#each loanAccounts as ln}
-                  <option value={ln.id}>{ln.name} ({ln.ownership_pct ?? 100}% owned)</option>
-                {/each}
-              </select>
-              {#if editLinkedLoanID && accountByID.has(editLinkedLoanID) && Number(editOwnership) !== (accountByID.get(editLinkedLoanID)!.ownership_pct ?? 100)}
-                <p class="mt-1 text-[11px] text-amber-300">
-                  Ownership mismatch: property is {editOwnership}% while {accountByID.get(editLinkedLoanID)!.name} is {accountByID.get(editLinkedLoanID)!.ownership_pct ?? 100}%.
-                </p>
-              {/if}
-            </div>
-          {/if}
+        {/if}
+        {#if loanAccounts.length > 0 && editType === 'asset' && (editSubtype === 'real_estate' || editSubtype === 'vehicle' || editLinkedLoanID)}
+          <div>
+            <label for="edit-loan" class="mb-1 block text-xs text-slate-300">Linked Mortgage / Loan (optional)</label>
+            <select
+              id="edit-loan"
+              bind:value={editLinkedLoanID}
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            >
+              <option value="">None</option>
+              {#each loanAccounts as ln}
+                <option value={ln.id}>{ln.name} ({ln.ownership_pct ?? 100}% owned)</option>
+              {/each}
+            </select>
+            {#if editLinkedLoanID && accountByID.has(editLinkedLoanID) && Number(editOwnership) !== (accountByID.get(editLinkedLoanID)!.ownership_pct ?? 100)}
+              <p class="mt-1 text-[11px] text-amber-300">
+                Ownership mismatch: property is {editOwnership}% while {accountByID.get(editLinkedLoanID)!.name} is {accountByID.get(editLinkedLoanID)!.ownership_pct ?? 100}%.
+              </p>
+            {/if}
+          </div>
         {/if}
         {#if assetAccounts.length > 0 && (editType === 'loan' || editType === 'liability')}
           <div>

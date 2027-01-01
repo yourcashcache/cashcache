@@ -29,7 +29,8 @@
     cbSourceBadgeClass,
     cbSourceLabel,
     formatPrice,
-    formatShares
+    formatShares,
+    isHoldingsAccount
   } from '../lib/investments';
   import {
     dismissMissingItem as persistDismissMissing,
@@ -160,6 +161,7 @@
     { key: 'intl_equity', label: 'International Equity' },
     { key: 'fixed_income', label: 'Fixed Income' },
     { key: 'cash', label: 'Cash' },
+    { key: 'crypto', label: 'Crypto' },
     { key: 'alternatives', label: 'Alternatives' }
   ];
   let targetDraft = $state<Record<string, string>>({
@@ -167,6 +169,7 @@
     intl_equity: '0',
     fixed_income: '0',
     cash: '0',
+    crypto: '0',
     alternatives: '0'
   });
   let targetBusy = $state(false);
@@ -218,7 +221,7 @@
     hLookupBusy = true;
     hLookupError = '';
     try {
-      const q = await api.lookupQuote(sym);
+      const q = await api.lookupQuote(sym, hSecType);
       hTicker = q.symbol;
       hName = q.name;
       if (q.security_type) hSecType = q.security_type;
@@ -253,7 +256,7 @@
   let tDesc = $state('');
   let tAmount = $state('50.00');
 
-  let invAccounts = $derived(accounts.filter((a) => a.type === 'investment'));
+  let invAccounts = $derived(accounts.filter((a) => isHoldingsAccount(a)));
   let accountByID = $derived(new Map(accounts.map((a) => [a.id, a])));
 
   let holdingAccounts = $derived.by(() => {
@@ -309,7 +312,7 @@
           `${p.name}: ${formatMoney(Math.round(p.value * 100))} (${p.percent}%)`
       }),
       legend: scrollableLegend(ct),
-      color: ['#10b981', '#38bdf8', '#818cf8', '#f59e0b', '#ec4899', '#64748b'],
+      color: ['#10b981', '#38bdf8', '#818cf8', '#f59e0b', '#f97316', '#ec4899', '#64748b'],
       series: [
         {
           type: 'pie',
@@ -364,9 +367,10 @@
         intl_equity: String(saved.intl_equity ?? 0),
         fixed_income: String(saved.fixed_income ?? 0),
         cash: String(saved.cash ?? 0),
+        crypto: String(saved.crypto ?? 0),
         alternatives: String(saved.alternatives ?? 0)
       };
-      const firstInv = accounts.find((a) => a.type === 'investment') ?? accounts[0];
+      const firstInv = accounts.find((a) => isHoldingsAccount(a)) ?? accounts[0];
       if (!hAccID && firstInv) hAccID = firstInv.id;
       if (!tAccID && firstInv) tAccID = firstInv.id;
     } catch (err) {
@@ -1070,7 +1074,7 @@
                       </select>
                     </td>
                     <td class="px-4 py-3 text-right text-xs whitespace-nowrap text-slate-300 tabular-nums">
-                      <div>{formatShares(h.quantity_micros)}</div>
+                      <div>{formatShares(h.quantity_micros, h.security_type)}</div>
                       <div class="text-[11px] text-slate-500">@ {formatPrice(h.price_micros)}</div>
                     </td>
                     <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">
@@ -1223,7 +1227,7 @@
                   hLookupInfo = null;
                   hLookupError = '';
                 }}
-                placeholder="VTI"
+                placeholder={hSecType === 'crypto' ? 'BTC' : hSecType === 'commodity' ? 'GOLD' : 'VTI'}
                 class="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm uppercase text-white"
               />
               <button
@@ -1238,9 +1242,44 @@
           </div>
           <div class="sm:col-span-2">
             <label for="h-name" class="mb-1 block text-xs text-slate-300">Security Name</label>
-            <input id="h-name" required bind:value={hName} placeholder="Vanguard Total Stock Market" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
+            <input id="h-name" required bind:value={hName} placeholder={hSecType === 'crypto' ? 'Bitcoin USD' : hSecType === 'commodity' ? 'Gold Bullion (troy oz)' : 'Vanguard Total Stock Market'} class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
         </div>
+        {#if hSecType === 'crypto'}
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="text-slate-500">Quick fill:</span>
+            {#each ['BTC', 'ETH', 'SOL', 'USDC'] as coin}
+              <button
+                type="button"
+                onclick={() => {
+                  hTicker = coin;
+                  hAssetClass = 'crypto';
+                  void handleLookupTicker();
+                }}
+                class="rounded-full border border-orange-500/30 bg-orange-500/10 px-2 py-0.5 font-medium text-orange-300 hover:bg-orange-500/20"
+              >
+                {coin}
+              </button>
+            {/each}
+          </div>
+        {:else if hSecType === 'commodity'}
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="text-slate-500">Quick fill:</span>
+            {#each [{ label: 'Gold (GC=F)', sym: 'GC=F' }, { label: 'Silver (SI=F)', sym: 'SI=F' }, { label: 'Platinum (PL=F)', sym: 'PL=F' }] as m}
+              <button
+                type="button"
+                onclick={() => {
+                  hTicker = m.sym;
+                  hAssetClass = 'alternatives';
+                  void handleLookupTicker();
+                }}
+                class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-300 hover:bg-amber-500/20"
+              >
+                {m.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
         {#if hLookupInfo}
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200 tabular-nums">
             <span>
@@ -1267,24 +1306,38 @@
               <option value="intl_equity">Intl Equity</option>
               <option value="fixed_income">Fixed Income</option>
               <option value="cash">Cash</option>
+              <option value="crypto">Crypto</option>
               <option value="alternatives">Alternatives</option>
             </select>
           </div>
           <div class="min-w-0">
             <label for="h-type" class="mb-1 block text-xs text-slate-300">Type</label>
-            <select id="h-type" bind:value={hSecType} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
+            <select
+              id="h-type"
+              bind:value={hSecType}
+              onchange={() => {
+                if (hSecType === 'crypto') hAssetClass = 'crypto';
+                else if (hSecType === 'commodity') hAssetClass = 'alternatives';
+                else if (hSecType === 'cash') hAssetClass = 'cash';
+                else if (hSecType === 'bond') hAssetClass = 'fixed_income';
+              }}
+              class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            >
               <option value="etf">ETF</option>
               <option value="mutual_fund">Mutual Fund</option>
               <option value="equity">Stock</option>
               <option value="bond">Bond</option>
               <option value="cash">Cash</option>
               <option value="crypto">Crypto</option>
+              <option value="commodity">Precious Metal / Commodity</option>
             </select>
           </div>
         </div>
         <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
           <div class="min-w-0">
-            <label for="h-sh" class="mb-1 block text-xs text-slate-300">Shares</label>
+            <label for="h-sh" class="mb-1 block text-xs text-slate-300">
+              {hSecType === 'crypto' ? 'Coins / Units' : hSecType === 'commodity' ? 'Troy Oz' : 'Shares'}
+            </label>
             <input id="h-sh" required bind:value={hShares} oninput={handleSharesInput} class="w-full min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white tabular-nums" />
           </div>
           <div class="min-w-0">

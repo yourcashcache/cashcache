@@ -161,10 +161,17 @@ var builtinExpenseRatios = map[string]float64{
 	"VGSLX": 0.12,
 	"SCHH":  0.07,
 	"GLD":   0.40,
+	"GLDM":  0.10,
 	"IAU":   0.25,
 	"SLV":   0.50,
+	"PHYS":  0.39,
+	"PSLV":  0.58,
 	"IBIT":  0.25,
 	"FBTC":  0.25,
+	"BITB":  0.20,
+	"ARKB":  0.21,
+	"ETHA":  0.25,
+	"FETH":  0.25,
 	"GBTC":  1.50,
 }
 
@@ -232,6 +239,9 @@ func resolveExpenseRatio(securityID, ticker, secType, assetClass string, overrid
 	if secType == "cash" || assetClass == "cash" {
 		return 0, "cash_zero", true
 	}
+	if secType == "crypto" || secType == "commodity" {
+		return 0, "spot_zero", true
+	}
 	return 0, "", false
 }
 
@@ -267,6 +277,8 @@ func lowerCostAlternativesFor(ticker, assetClass string) ([]string, float64) {
 		return []string{"BND", "AGG", "SCHZ"}, 0.03
 	case "cash":
 		return []string{"SGOV", "VUSXX"}, 0.09
+	case "crypto":
+		return []string{"IBIT", "FBTC", "BITB"}, 0.20
 	case "alternatives":
 		return []string{"SCHH", "IAU"}, 0.12
 	default:

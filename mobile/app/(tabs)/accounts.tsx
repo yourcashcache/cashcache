@@ -54,7 +54,7 @@ const LIABILITY_TYPES = new Set<Account['type']>(['credit', 'loan', 'liability']
 const SUBTYPE_OPTIONS: Record<Account['type'], string[]> = {
   depository: ['checking', 'savings', 'money_market', 'cd'],
   investment: ['brokerage', '401k', 'ira', 'roth_ira', 'hsa', '529'],
-  asset: ['real_estate', 'vehicle', 'collectible', 'other'],
+  asset: ['real_estate', 'crypto', 'precious_metals', 'vehicle', 'private_equity', 'collectible', 'other'],
   credit: ['credit_card', 'line_of_credit'],
   loan: ['mortgage', 'auto', 'student', 'personal'],
   liability: ['other', 'private_loan'],
@@ -237,8 +237,14 @@ export default function AccountsScreen() {
         subtype: addSubtype.trim() || 'other',
         current_balance_cents: balCents,
         ownership_pct: ownershipNum,
-        property_address: addAddress.trim() || undefined,
-        valuation_provider: addAddress.trim() && rentcastConfigured ? 'rentcast' : 'manual',
+        property_address:
+          addType === 'asset' && addSubtype === 'real_estate' && addAddress.trim()
+            ? addAddress.trim()
+            : undefined,
+        valuation_provider:
+          addType === 'asset' && addSubtype === 'real_estate' && addAddress.trim() && rentcastConfigured
+            ? 'rentcast'
+            : 'manual',
         include_in_net_worth: addIncNW,
         include_in_budget: addIncBudget,
       });
@@ -755,7 +761,7 @@ export default function AccountsScreen() {
                   </View>
                 </View>
 
-                {addType === 'asset' ? (
+                {addType === 'asset' && addSubtype === 'real_estate' ? (
                   <View style={styles.field}>
                     <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
                       Property Address (optional)
@@ -927,7 +933,7 @@ export default function AccountsScreen() {
                     </View>
                   </View>
 
-                  {editAcc.type === 'asset' ? (
+                  {editAcc.type === 'asset' && (editAcc.subtype === 'real_estate' || Boolean(editAcc.property_address)) ? (
                     <>
                       <View style={styles.field}>
                         <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>

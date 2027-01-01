@@ -3847,6 +3847,10 @@ export type GetApiV1InvestmentsQuotesLookupData = {
     path?: never;
     query: {
         symbol: string;
+        /**
+         * Optional security type hint (e.g. crypto, commodity) so bare tickers like SOL resolve to SOL-USD without stock collisions
+         */
+        type?: 'equity' | 'etf' | 'mutual_fund' | 'bond' | 'cash' | 'crypto' | 'commodity' | 'other';
     };
     url: '/api/v1/investments/quotes/lookup';
 };

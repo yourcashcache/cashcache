@@ -546,7 +546,8 @@ export function HoldingDetailModal({ target, onClose, onUpdated }: HoldingDetail
                         {h.account_name}
                       </Text>
                       <Text style={[styles.micro, { color: colors.textSubtle }]}>
-                        {formatShares(h.quantity_micros)} sh · Basis{' '}
+                        {formatShares(h.quantity_micros, detail?.security_type)}{' '}
+                        {detail?.security_type === 'crypto' ? 'units' : detail?.security_type === 'commodity' ? 'oz' : 'sh'} · Basis{' '}
                         {h.cost_basis_cents != null
                           ? formatMoney(h.cost_basis_cents, 'USD', { masked: privacyMask })
                           : 'Missing'}

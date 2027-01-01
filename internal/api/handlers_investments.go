@@ -130,7 +130,7 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 	var totalInvAccounts int64
 	invAccByID := make(map[string]domain.Account)
 	for _, a := range accounts {
-		if a.Type == "investment" {
+		if domain.IsHoldingsAccount(a) {
 			totalInvAccounts += a.ApplyOwnership(a.CurrentBalanceCents)
 			invAccByID[a.ID] = a
 		}
@@ -208,10 +208,14 @@ func (s *Server) handleGetPortfolio(w http.ResponseWriter, r *http.Request) {
 	}
 	resolvedTax := taxprofile.Resolve(tp)
 
+	holdingAccIDs := make(map[string]bool)
+	for _, h := range holdings {
+		holdingAccIDs[h.AccountID] = true
+	}
 	invAccounts := make([]domain.Account, 0)
 	sumByAcc := make(map[string]*domain.InvestmentAccountSummary)
 	for _, a := range accounts {
-		if a.Type != "investment" {
+		if !domain.IsHoldingsAccount(a) && !holdingAccIDs[a.ID] {
 			continue
 		}
 		invAccounts = append(invAccounts, a)
@@ -393,7 +397,7 @@ func (s *Server) loadExpenseRatiosForHoldings(ctx context.Context, holdings []do
 	missing := make([]string, 0)
 	seen := make(map[string]bool)
 	for _, h := range holdings {
-		if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.Ticker == nil {
+		if h.SecurityType == "cash" || h.AssetClass == "cash" || h.SecurityType == "equity" || h.SecurityType == "crypto" || h.SecurityType == "commodity" || h.Ticker == nil {
 			continue
 		}
 		tUpper := strings.ToUpper(strings.TrimSpace(*h.Ticker))
@@ -814,11 +818,12 @@ func (s *Server) handleLookupQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "symbol query parameter is required")
 		return
 	}
-	if _, ok := marketdata.NormalizeSymbol(sym); !ok {
+	secType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
+	if _, ok := marketdata.NormalizeMarketSymbol(sym, secType); !ok {
 		writeError(w, http.StatusBadRequest, "invalid ticker symbol")
 		return
 	}
-	q, err := s.marketData.LookupQuote(r.Context(), sym)
+	q, err := s.marketData.LookupQuoteWithType(r.Context(), sym, secType)
 	if err != nil {
 		if errors.Is(err, marketdata.ErrSymbolNotFound) {
 			writeError(w, http.StatusNotFound, "ticker symbol not found")
@@ -911,6 +916,7 @@ func (s *Server) handleSetAllocationTargets(w http.ResponseWriter, r *http.Reque
 		"intl_equity":  true,
 		"fixed_income": true,
 		"cash":         true,
+		"crypto":       true,
 		"alternatives": true,
 	}
 	clean := make(map[string]float64)
@@ -980,6 +986,11 @@ func (s *Server) handleCreateHolding(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.MarketValueCents == 0 && req.PriceMicros > 0 && req.QuantityMicros > 0 {
 		req.MarketValueCents = int64(math.Round((float64(req.QuantityMicros) * float64(req.PriceMicros)) / 1e10))
+	}
+	if req.Ticker != nil && (req.SecurityType == "crypto" || req.SecurityType == "commodity") {
+		if norm, ok := marketdata.NormalizeMarketSymbol(*req.Ticker, req.SecurityType); ok {
+			req.Ticker = &norm
+		}
 	}
 
 	h, err := s.store.CreateManualHolding(r.Context(), domain.HoldingView{
@@ -1146,6 +1157,8 @@ func assetClassLabel(k string) string {
 		return "Fixed Income"
 	case "cash":
 		return "Cash"
+	case "crypto":
+		return "Crypto"
 	case "alternatives":
 		return "Alternatives"
 	default:
@@ -1167,6 +1180,8 @@ func secTypeLabel(k string) string {
 		return "Cash"
 	case "crypto":
 		return "Crypto"
+	case "commodity":
+		return "Precious Metal / Commodity"
 	default:
 		return "Other"
 	}

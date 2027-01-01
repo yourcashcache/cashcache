@@ -81,7 +81,7 @@
   }): string {
     const parts: string[] = [];
     if (act.quantity_micros !== 0) {
-      parts.push(`${formatShares(Math.abs(act.quantity_micros))} sh`);
+      parts.push(`${formatShares(Math.abs(act.quantity_micros), detail?.security_type)} ${detail?.security_type === 'crypto' ? 'units' : detail?.security_type === 'commodity' ? 'oz' : 'sh'}`);
     }
     if (act.price_micros > 0) {
       parts.push(`@ ${formatPrice(act.price_micros)}`);
@@ -492,7 +492,7 @@
               <thead class="border-y border-slate-800 text-slate-400">
                 <tr>
                   <th class="py-2 pr-3 pl-4 font-medium">Account</th>
-                  <th class="px-3 py-2 text-right font-medium">Shares</th>
+                  <th class="px-3 py-2 text-right font-medium">{detail.security_type === 'crypto' ? 'Units' : detail.security_type === 'commodity' ? 'Troy Oz' : 'Shares'}</th>
                   <th class="px-3 py-2 text-right font-medium">Value</th>
                   <th class="px-3 py-2 text-right font-medium">Cost Basis</th>
                   <th class="py-2 pr-4 pl-3 text-right font-medium">Gain / Loss</th>
@@ -505,7 +505,7 @@
                       <div class="font-medium text-slate-200">{h.account_name}</div>
                       <div class="text-[10px] uppercase text-slate-500">{h.account_subtype}</div>
                     </td>
-                    <td class="px-3 py-2 text-right text-slate-300 tabular-nums">{formatShares(h.quantity_micros)}</td>
+                    <td class="px-3 py-2 text-right text-slate-300 tabular-nums">{formatShares(h.quantity_micros, h.security_type)}</td>
                     <td class="px-3 py-2 text-right font-semibold text-white tabular-nums">{formatMoney(h.market_value_cents)}</td>
                     <td class="px-3 py-2 text-right tabular-nums">
                       {#if onEditCostBasis}

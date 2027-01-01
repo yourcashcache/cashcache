@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Building2, CreditCard, Home, Landmark, TrendingUp, Wallet } from '@lucide/svelte';
+  import { Briefcase, Building2, Car, Coins, CreditCard, Gem, Home, Landmark, Sparkles, TrendingUp, Wallet } from '@lucide/svelte';
   import { matchBrand } from '../lib/brands';
   import { safeHexColor } from '../lib/format';
 
@@ -37,13 +37,17 @@
   let brand = $derived(matchBrand(accountName, institutionName, provider));
   let effectiveColor = $derived(brandColor || brand?.color || '');
 
-  let isRealEstate = $derived.by(() => {
+  let assetIconKind = $derived.by(() => {
+    if (accountType !== 'asset') return '';
     const sub = (accountSubtype || '').toLowerCase();
     const nm = (accountName || '').toLowerCase();
-    return (
-      accountType === 'asset' &&
-      (sub.includes('real') || sub.includes('house') || sub.includes('home') || sub.includes('property') || nm === 'home')
-    );
+    if (sub.includes('real') || sub.includes('house') || sub.includes('home') || sub.includes('property') || nm === 'home') return 'real_estate';
+    if (sub.includes('crypto')) return 'crypto';
+    if (sub.includes('metal') || sub.includes('gold') || sub.includes('silver')) return 'precious_metals';
+    if (sub.includes('vehicle') || sub.includes('car') || sub.includes('auto')) return 'vehicle';
+    if (sub.includes('private') || sub.includes('equity') || sub.includes('rsu')) return 'private_equity';
+    if (sub.includes('collect')) return 'collectible';
+    return '';
   });
 
   const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg', { box: string; img: string; icon: string; text: string }> = {
@@ -70,12 +74,47 @@
       onerror={() => (imgFailed = true)}
     />
   </span>
-{:else if isRealEstate}
+{:else if assetIconKind === 'real_estate'}
   <span
     class="inline-flex shrink-0 items-center justify-center border border-emerald-500/25 bg-emerald-500/15 text-emerald-400 {cls.box}"
     title={accountName || 'Property'}
   >
     <Home class={cls.icon} />
+  </span>
+{:else if assetIconKind === 'crypto'}
+  <span
+    class="inline-flex shrink-0 items-center justify-center border border-orange-500/25 bg-orange-500/15 text-orange-400 {cls.box}"
+    title={accountName || 'Crypto'}
+  >
+    <Coins class={cls.icon} />
+  </span>
+{:else if assetIconKind === 'precious_metals'}
+  <span
+    class="inline-flex shrink-0 items-center justify-center border border-amber-500/25 bg-amber-500/15 text-amber-300 {cls.box}"
+    title={accountName || 'Precious Metals'}
+  >
+    <Gem class={cls.icon} />
+  </span>
+{:else if assetIconKind === 'vehicle'}
+  <span
+    class="inline-flex shrink-0 items-center justify-center border border-sky-500/25 bg-sky-500/15 text-sky-400 {cls.box}"
+    title={accountName || 'Vehicle'}
+  >
+    <Car class={cls.icon} />
+  </span>
+{:else if assetIconKind === 'private_equity'}
+  <span
+    class="inline-flex shrink-0 items-center justify-center border border-indigo-500/25 bg-indigo-500/15 text-indigo-400 {cls.box}"
+    title={accountName || 'Private Equity'}
+  >
+    <Briefcase class={cls.icon} />
+  </span>
+{:else if assetIconKind === 'collectible'}
+  <span
+    class="inline-flex shrink-0 items-center justify-center border border-pink-500/25 bg-pink-500/15 text-pink-400 {cls.box}"
+    title={accountName || 'Collectible'}
+  >
+    <Sparkles class={cls.icon} />
   </span>
 {:else if brand && accountType !== 'asset'}
   <span

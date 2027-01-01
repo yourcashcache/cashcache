@@ -321,7 +321,7 @@ func (s *Server) buildRetirementSnapshot(ctx context.Context, userID, zipCode st
 		}
 	}
 
-	assetOrder := []string{"us_equity", "intl_equity", "fixed_income", "cash", "alternatives"}
+	assetOrder := []string{"us_equity", "intl_equity", "fixed_income", "cash", "crypto", "alternatives"}
 	snap.AssetClasses = make([]retirement.AssetClassShare, 0, len(assetOrder))
 	for _, k := range assetOrder {
 		if assetClassTotals[k] > 0 {

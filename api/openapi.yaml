@@ -2368,6 +2368,13 @@ paths:
           in: query
           required: true
           schema: { type: string }
+        - name: type
+          in: query
+          required: false
+          description: Optional security type hint (e.g. crypto, commodity) so bare tickers like SOL resolve to SOL-USD without stock collisions
+          schema:
+            type: string
+            enum: [equity, etf, mutual_fund, bond, cash, crypto, commodity, other]
       responses:
         "200":
           description: Quote lookup result

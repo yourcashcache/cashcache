@@ -28,7 +28,7 @@ func buildTaxAwareRebalancePlan(
 		}
 	}
 
-	classes := []string{"us_equity", "intl_equity", "fixed_income", "cash", "alternatives"}
+	classes := []string{"us_equity", "intl_equity", "fixed_income", "cash", "crypto", "alternatives"}
 	over := make(map[string]int64)
 	under := make(map[string]int64)
 	var totalOver, totalUnder int64

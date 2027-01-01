@@ -11,7 +11,7 @@ COPY web/ ./web/
 RUN npm run build --workspace=cashcache-web
 
 # Stage 2: Build static pure-Go binary (CGO_ENABLED=0 via modernc.org/sqlite)
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-builder
 WORKDIR /src
 
 ARG TARGETOS=linux

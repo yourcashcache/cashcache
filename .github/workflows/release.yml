@@ -24,7 +24,7 @@ jobs:
           cache-dependency-path: package-lock.json
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: "1.27.x"
           cache: true
       - name: Install workspace dependencies
         run: npm ci --include-workspace-root --workspace=@cashcache/core --workspace=cashcache-web --workspace=cashcache-mobile

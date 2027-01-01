@@ -36,6 +36,7 @@ import {
   formatShares,
   isCryptoAccount,
   isHoldingsAccount,
+  isPreciousMetalsAccount,
   parseOptionalNonNegativeCents,
   todayISO,
 } from '@cashcache/core';
@@ -300,6 +301,8 @@ export default function InvestmentsScreen() {
     [accounts, hAccId]
   );
   const isSelectedAccountCrypto = isCryptoAccount(selectedHAccount);
+  const isSelectedAccountMetals = isPreciousMetalsAccount(selectedHAccount);
+  const isSelectedAccountLockedType = isSelectedAccountCrypto || isSelectedAccountMetals;
 
   const holdingAccounts = useMemo(() => {
     const seen = new Map<string, string>();
@@ -459,12 +462,18 @@ export default function InvestmentsScreen() {
     setHLookupBusy(true);
     setHLookupMsg(null);
     try {
-      const q = await api.lookupQuote(sym, isSelectedAccountCrypto ? 'crypto' : hSecType);
+      const q = await api.lookupQuote(
+        sym,
+        isSelectedAccountCrypto ? 'crypto' : isSelectedAccountMetals ? 'commodity' : hSecType
+      );
       setHTicker(q.symbol || sym);
       if (q.name) setHName(q.name);
       if (isSelectedAccountCrypto) {
         setHSecType('crypto');
         setHAssetClass('crypto');
+      } else if (isSelectedAccountMetals) {
+        setHSecType('commodity');
+        setHAssetClass('alternatives');
       } else {
         if (q.security_type) setHSecType(q.security_type);
         if (q.asset_class) setHAssetClass(q.asset_class);
@@ -552,8 +561,8 @@ export default function InvestmentsScreen() {
         account_id: hAccId,
         ticker: hTicker.trim().toUpperCase() || null,
         security_name: hName.trim(),
-        security_type: isSelectedAccountCrypto ? 'crypto' : hSecType,
-        asset_class: isSelectedAccountCrypto ? 'crypto' : hAssetClass,
+        security_type: isSelectedAccountCrypto ? 'crypto' : isSelectedAccountMetals ? 'commodity' : hSecType,
+        asset_class: isSelectedAccountCrypto ? 'crypto' : isSelectedAccountMetals ? 'alternatives' : hAssetClass,
         quantity_micros: qtyMicros,
         price_micros: hPriceMicros ?? 0,
         market_value_cents: dollarsToCents(hValue),
@@ -2778,7 +2787,7 @@ export default function InvestmentsScreen() {
                 onChangeText={setHName}
               />
 
-              {!isSelectedAccountCrypto && (
+              {!isSelectedAccountLockedType && (
                 <>
                   <Text style={[styles.label, { color: colors.textMuted }]}>Type</Text>
                   <ScrollView

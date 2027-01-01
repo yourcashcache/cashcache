@@ -13,6 +13,7 @@ const ROUTE_TITLES: Record<NavRouteKey, string> = {
   transactions: 'Transactions',
   recurring: 'Recurring',
   accounts: 'Accounts',
+  assets: 'Assets',
   investments: 'Investments',
   goals: 'Goals',
   connections: 'Connections',
@@ -28,6 +29,7 @@ const ROUTE_HREFS: Record<NavRouteKey, string> = {
   transactions: '/(tabs)/transactions',
   recurring: '/(tabs)/recurring',
   accounts: '/(tabs)/accounts',
+  assets: '/(tabs)/assets',
   investments: '/(tabs)/investments',
   goals: '/(tabs)/goals',
   connections: '/(tabs)/connections',
@@ -44,6 +46,7 @@ function resolveActiveKey(segments: readonly string[]): NavRouteKey {
     seg === 'transactions' ||
     seg === 'recurring' ||
     seg === 'accounts' ||
+    seg === 'assets' ||
     seg === 'investments' ||
     seg === 'goals' ||
     seg === 'connections' ||

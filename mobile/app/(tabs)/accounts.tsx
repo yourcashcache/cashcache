@@ -33,6 +33,7 @@ import {
   dollarsToCents,
   formatAccountType,
   formatMoney,
+  isAssetPageAccount,
   todayISO,
 } from '@cashcache/core';
 import type { Account, AccountReconciliationResponse } from '@cashcache/core';
@@ -43,7 +44,6 @@ import { radius, spacing, tabularNums, typography } from '@/theme';
 const ACCOUNT_TYPES: Account['type'][] = [
   'depository',
   'investment',
-  'asset',
   'credit',
   'loan',
   'liability',
@@ -183,6 +183,7 @@ export default function AccountsScreen() {
   const groups = useMemo(() => {
     const map = new Map<Account['type'], Account[]>();
     for (const acc of accounts) {
+      if (isAssetPageAccount(acc)) continue;
       const list = map.get(acc.type) ?? [];
       list.push(acc);
       map.set(acc.type, list);
@@ -472,7 +473,7 @@ export default function AccountsScreen() {
           <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
             <Text style={[styles.emptyTitle, { color: colors.text }]}>No accounts yet</Text>
             <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-              Tap Add to create a manual bank, investment, property, or loan account.
+              Tap Add to create a manual bank, credit, investment, or loan account.
             </Text>
           </View>
         ) : null}

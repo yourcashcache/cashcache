@@ -19,6 +19,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  Gem,
   Home,
   Link2,
   Lock,
@@ -44,6 +45,7 @@ export type NavRouteKey =
   | 'transactions'
   | 'recurring'
   | 'accounts'
+  | 'assets'
   | 'investments'
   | 'goals'
   | 'connections'
@@ -77,6 +79,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: 'WEALTH',
     items: [
       { key: 'accounts', label: 'Accounts', Icon: CreditCard },
+      { key: 'assets', label: 'Assets', Icon: Gem },
       { key: 'investments', label: 'Investments', Icon: TrendingUp },
       { key: 'goals', label: 'Goals & Planning', Icon: Target },
     ],

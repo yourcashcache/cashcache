@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter, type Href } from 'expo-router';
 import {
   Building2,
   Calculator,
@@ -36,7 +37,11 @@ import {
   isAssetPageAccount,
   todayISO,
 } from '@cashcache/core';
-import type { Account, AccountReconciliationResponse } from '@cashcache/core';
+import type {
+  Account,
+  AccountReconciliationResponse,
+  ConnectionHealthItem,
+} from '@cashcache/core';
 import { MortgageEvalSheet } from '@/components/MortgageEvalSheet';
 import { useAuth } from '@/context/AuthContext';
 import { radius, spacing, tabularNums, typography } from '@/theme';
@@ -87,6 +92,7 @@ function accountDisplayName(acc: Account): string {
 
 export default function AccountsScreen() {
   const { api, colors, privacyMask } = useAuth();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -96,10 +102,7 @@ export default function AccountsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshingValId, setRefreshingValId] = useState<string | null>(null);
   const [reconData, setReconData] = useState<AccountReconciliationResponse | null>(null);
-
-  useEffect(() => {
-    void api.getAccountReconciliation().then(setReconData).catch(() => {});
-  }, [api]);
+  const [syncingConnId, setSyncingConnId] = useState<string | null>(null);
 
   const [evalAccount, setEvalAccount] = useState<Account | null>(null);
 
@@ -138,9 +141,15 @@ export default function AccountsScreen() {
       }
       setError(null);
       try {
-        const res = await api.listAccounts();
+        const [res, recon] = await Promise.all([
+          api.listAccounts(),
+          api.getAccountReconciliation().catch(() => null),
+        ]);
         setAccounts(res.accounts);
         setRentcastConfigured(Boolean(res.rentcast_configured));
+        if (recon) {
+          setReconData(recon);
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Unable to load accounts.');
       } finally {
@@ -154,6 +163,57 @@ export default function AccountsScreen() {
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  const attentionConnections = useMemo(
+    () => (reconData?.connections ?? []).filter((c) => c.needs_attention),
+    [reconData]
+  );
+
+  const hasHealthErrors = useMemo(
+    () => attentionConnections.some((c) => c.status !== 'healthy'),
+    [attentionConnections]
+  );
+
+  const formatHealthStatus = useCallback((conn: ConnectionHealthItem): { text: string; isError: boolean } => {
+    if (conn.status === 'needs_reauth') {
+      return { text: 'Re-auth required', isError: true };
+    }
+    if (conn.status !== 'healthy') {
+      return { text: conn.last_error || 'Sync error', isError: true };
+    }
+    if (conn.stale_hours && conn.stale_hours > 48) {
+      const ago =
+        conn.stale_hours >= 72
+          ? `${Math.round(conn.stale_hours / 24)}d`
+          : `${Math.round(conn.stale_hours)}h`;
+      return { text: `Last synced ${ago} ago`, isError: false };
+    }
+    return { text: 'Never synced', isError: false };
+  }, []);
+
+  const handleSyncConnection = useCallback(
+    async (conn: ConnectionHealthItem) => {
+      setSyncingConnId(conn.connection_id);
+      try {
+        const run = await api.syncConnection(conn.connection_id);
+        if (run.status !== 'success') {
+          Alert.alert(
+            'Sync failed',
+            run.error_message || `Unable to sync ${conn.institution_name}.`
+          );
+        }
+        await load(true);
+      } catch (e) {
+        Alert.alert(
+          'Sync failed',
+          e instanceof Error ? e.message : `Unable to sync ${conn.institution_name}.`
+        );
+      } finally {
+        setSyncingConnId(null);
+      }
+    },
+    [api, load]
+  );
 
   const accountById = useMemo(
     () => new Map(accounts.map((a) => [a.id, a])),
@@ -387,29 +447,101 @@ export default function AccountsScreen() {
           </Pressable>
         </View>
 
-        {/* Totals Strip */}
-        {reconData && (reconData.stale_connection_count > 0 || reconData.total_abs_drift_cents >= 100) ? (
+        {/* Sync Health Banner */}
+        {attentionConnections.length > 0 ? (
           <View
             style={{
               padding: spacing.md,
               borderRadius: radius.md,
               borderWidth: 1,
-              borderColor: colors.warning,
-              backgroundColor: colors.warningMuted,
+              borderColor: hasHealthErrors ? colors.danger : colors.warning,
+              backgroundColor: hasHealthErrors ? colors.dangerMuted : colors.warningMuted,
               marginBottom: spacing.sm,
+              gap: spacing.sm,
             }}
           >
-            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 12 }}>
-              Sync Health &amp; Reconciliation
-            </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
-              {reconData.stale_connection_count > 0
-                ? `${reconData.stale_connection_count} stale connection(s)`
-                : 'Connections healthy'}
-              {reconData.total_abs_drift_cents >= 100
-                ? ` · Drift ${formatMoney(reconData.total_abs_drift_cents, 'USD', { masked: privacyMask })}`
-                : ''}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ color: colors.text, fontWeight: '600', fontSize: 12 }}>
+                Sync Health ({attentionConnections.length})
+              </Text>
+              <Pressable onPress={() => router.replace('/(tabs)/connections' as Href)}>
+                <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '500' }}>
+                  Manage
+                </Text>
+              </Pressable>
+            </View>
+            {attentionConnections.map((conn) => {
+              const status = formatHealthStatus(conn);
+              const isBusy = syncingConnId === conn.connection_id;
+              return (
+                <View
+                  key={conn.connection_id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: spacing.sm,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
+                      {conn.institution_name}
+                    </Text>
+                    <Text
+                      style={{
+                        color: status.isError ? colors.danger : colors.warning,
+                        fontSize: 11,
+                        marginTop: 1,
+                      }}
+                      numberOfLines={1}
+                    >
+                      {status.text}
+                    </Text>
+                  </View>
+                  {conn.status === 'needs_reauth' ? (
+                    <Pressable
+                      onPress={() => router.replace('/(tabs)/connections' as Href)}
+                      style={{
+                        paddingHorizontal: spacing.sm + 2,
+                        paddingVertical: 6,
+                        borderRadius: radius.sm,
+                        borderWidth: 1,
+                        borderColor: colors.danger,
+                        backgroundColor: colors.surface,
+                      }}
+                    >
+                      <Text style={{ color: colors.danger, fontSize: 11, fontWeight: '600' }}>
+                        Reconnect
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      disabled={isBusy}
+                      onPress={() => void handleSyncConnection(conn)}
+                      style={{
+                        paddingHorizontal: spacing.sm + 2,
+                        paddingVertical: 6,
+                        borderRadius: radius.sm,
+                        borderWidth: 1,
+                        borderColor: colors.borderSubtle,
+                        backgroundColor: colors.surface,
+                        opacity: isBusy ? 0.6 : 1,
+                        minWidth: 68,
+                        alignItems: 'center',
+                      }}
+                    >
+                      {isBusy ? (
+                        <ActivityIndicator size="small" color={colors.primary} />
+                      ) : (
+                        <Text style={{ color: colors.text, fontSize: 11, fontWeight: '600' }}>
+                          Sync Now
+                        </Text>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
           </View>
         ) : null}
         <View style={styles.totalsRow}>

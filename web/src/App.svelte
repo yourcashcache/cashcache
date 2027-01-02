@@ -1040,6 +1040,7 @@
               mode={activeTab === 'assets' ? 'assets' : 'accounts'}
               initialAction={activeTab === 'accounts' ? accInitAction : ''}
               actionSeq={accRouteKey}
+              onNavigate={(tab) => navigate(tab)}
               onFilterAccount={(accID, accName) => {
                 navigate('transactions', {
                   query: { account: accID },

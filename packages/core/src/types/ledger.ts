@@ -389,12 +389,26 @@ export interface ReviewQueueResponse {
   transfer_suggestions: TransferSuggestion[];
 }
 
+export interface ConnectionHealthItem {
+  connection_id: string;
+  institution_name: string;
+  provider: string;
+  status: string;
+  sync_enabled: boolean;
+  last_error?: string | null;
+  last_synced_at?: string | null;
+  stale_hours?: number;
+  account_count: number;
+  needs_attention: boolean;
+}
+
 export interface AccountReconciliationItem {
   account_id: string;
   account_name: string;
   account_type: string;
   institution_name?: string;
   provider?: string;
+  connection_id?: string;
   connection_status?: string;
   last_synced_at?: string | null;
   stale_hours?: number;
@@ -408,6 +422,7 @@ export interface AccountReconciliationItem {
 
 export interface AccountReconciliationResponse {
   accounts: AccountReconciliationItem[];
+  connections?: ConnectionHealthItem[];
   stale_connection_count: number;
   total_abs_drift_cents: number;
 }

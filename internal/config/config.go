@@ -19,6 +19,7 @@ import (
 
 // Config holds runtime application configuration parsed from environment variables.
 type Config struct {
+	Host                    string
 	Port                    string
 	AppEnv                  string
 	DataDir                 string
@@ -47,6 +48,7 @@ type Config struct {
 
 // Load reads environment variables and validates required settings.
 func Load(logger *slog.Logger) (Config, error) {
+	host := strings.TrimSpace(os.Getenv("HOST"))
 	port := envOr("PORT", "8080")
 	appEnv := envOr("APP_ENV", "development")
 	dataDir := envOr("DATA_DIR", "./data")
@@ -161,6 +163,7 @@ func Load(logger *slog.Logger) (Config, error) {
 	}
 
 	return Config{
+		Host:                    host,
 		Port:                    port,
 		AppEnv:                  appEnv,
 		DataDir:                 dataDir,

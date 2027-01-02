@@ -24,11 +24,13 @@
   let {
     mode = 'accounts',
     onFilterAccount,
+    onNavigate,
     initialAction = '',
     actionSeq = 0
   }: {
     mode?: 'accounts' | 'assets';
     onFilterAccount?: (accountID: string, accountName?: string) => void;
+    onNavigate?: (tab: string) => void;
     initialAction?: string;
     actionSeq?: number;
   } = $props();
@@ -762,7 +764,10 @@
     </div>
   {:else}
     <div class="space-y-6">
-      <ReconciliationCard onReconciled={() => void load()} />
+      <ReconciliationCard
+        onSynced={() => void load()}
+        onManageConnections={() => onNavigate?.('connections')}
+      />
       {#each grouped as [type, items]}
         <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
           <button

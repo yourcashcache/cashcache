@@ -4958,3 +4958,245 @@ func TestCryptoAccountEnforcesCryptoHoldingAndNormalizesTicker(t *testing.T) {
 		t.Fatalf("expected normalized ticker GC=F, got %v", mh.Ticker)
 	}
 }
+
+func TestAccountReconciliationSyncHealth(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := sqlite.Open("sqlite://" + dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer st.Close()
+	_ = st.SeedDefaultCategories(ctx)
+
+	cipher, _ := crypto.NewCipher(bytes.Repeat([]byte{0x42}, 32))
+	authSvc := auth.NewService(st, false, "")
+	authSvc.SetCipher(cipher)
+	srv := NewServer(st, authSvc, nil, nil, nil, ServerOptions{Cipher: cipher, DataDir: t.TempDir()})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	setupResp := doReq(t, client, http.MethodPost, ts.URL+"/api/v1/auth/setup", map[string]string{
+		"username": "owner",
+		"password": "securepassword123",
+	})
+	setupResp.Body.Close()
+	if setupResp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup status = %d", setupResp.StatusCode)
+	}
+	owner, err := st.GetUserByUsername(ctx, "owner")
+	if err != nil {
+		t.Fatalf("GetUserByUsername: %v", err)
+	}
+
+	now := time.Now().UTC()
+	recentSync := now.Add(-2 * time.Hour).Format(time.RFC3339)
+	staleSync := now.Add(-72 * time.Hour).Format(time.RFC3339)
+
+	// 1. Healthy connection with checking + credit card + posted transactions (no fake drift)
+	healthyConn := &domain.ProviderConnection{
+		OwnerUserID:          &owner.ID,
+		Provider:             "plaid",
+		InstitutionName:      "Healthy Bank",
+		EncryptedCredentials: "dummy-healthy",
+		Status:               "healthy",
+		SyncEnabled:          true,
+	}
+	if err := st.CreateConnection(ctx, healthyConn); err != nil {
+		t.Fatalf("CreateConnection healthy: %v", err)
+	}
+	if err := st.UpdateConnectionStatus(ctx, healthyConn.ID, "healthy", nil, nil, &recentSync); err != nil {
+		t.Fatalf("UpdateConnectionStatus healthy: %v", err)
+	}
+	chkID, _, err := st.UpsertSyncedAccount(ctx, healthyConn.ID, providers.ProviderAccount{
+		ExternalID:          "healthy-chk",
+		Name:                "Healthy Checking",
+		Type:                "depository",
+		Subtype:             "checking",
+		Currency:            "USD",
+		CurrentBalanceCents: 250000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedAccount healthy chk: %v", err)
+	}
+	ccID, _, err := st.UpsertSyncedAccount(ctx, healthyConn.ID, providers.ProviderAccount{
+		ExternalID:          "healthy-cc",
+		Name:                "Healthy Card",
+		Type:                "credit",
+		Subtype:             "credit_card",
+		Currency:            "USD",
+		CurrentBalanceCents: 80000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedAccount healthy cc: %v", err)
+	}
+	for _, tx := range []*domain.Transaction{
+		{
+			AccountID:           chkID,
+			Date:                domain.TodayISO(),
+			AmountCents:         -5000,
+			Currency:            "USD",
+			OriginalDescription: "Coffee",
+			DisplayName:         "Coffee",
+			Status:              "posted",
+			Type:                "expense",
+		},
+		{
+			AccountID:           ccID,
+			Date:                domain.TodayISO(),
+			AmountCents:         -12000,
+			Currency:            "USD",
+			OriginalDescription: "Grocery",
+			DisplayName:         "Grocery",
+			Status:              "posted",
+			Type:                "expense",
+		},
+	} {
+		if err := st.CreateTransaction(ctx, tx); err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+	}
+
+	// Hidden account should be excluded from response
+	hiddenID, _, err := st.UpsertSyncedAccount(ctx, healthyConn.ID, providers.ProviderAccount{
+		ExternalID:          "healthy-hidden",
+		Name:                "Hidden Savings",
+		Type:                "depository",
+		Subtype:             "savings",
+		Currency:            "USD",
+		CurrentBalanceCents: 10000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertSyncedAccount hidden: %v", err)
+	}
+	hiddenAcc, err := st.GetAccount(ctx, hiddenID)
+	if err != nil {
+		t.Fatalf("GetAccount hidden: %v", err)
+	}
+	hiddenAcc.IsHidden = true
+	if err := st.UpdateAccount(ctx, hiddenAcc); err != nil {
+		t.Fatalf("UpdateAccount hidden: %v", err)
+	}
+
+	// 2. Unhealthy connection (needs_reauth, never synced) with 2 accounts -> counts ONCE
+	reauthConn := &domain.ProviderConnection{
+		OwnerUserID:          &owner.ID,
+		Provider:             "plaid",
+		InstitutionName:      "Reauth Bank",
+		EncryptedCredentials: "dummy-reauth",
+		Status:               "needs_reauth",
+		SyncEnabled:          true,
+	}
+	if err := st.CreateConnection(ctx, reauthConn); err != nil {
+		t.Fatalf("CreateConnection reauth: %v", err)
+	}
+	reauthMsg := "ITEM_LOGIN_REQUIRED"
+	if err := st.UpdateConnectionStatus(ctx, reauthConn.ID, "needs_reauth", &reauthMsg, nil, nil); err != nil {
+		t.Fatalf("UpdateConnectionStatus reauth: %v", err)
+	}
+	for _, ext := range []string{"reauth-1", "reauth-2"} {
+		if _, _, err := st.UpsertSyncedAccount(ctx, reauthConn.ID, providers.ProviderAccount{
+			ExternalID:          ext,
+			Name:                "Reauth " + ext,
+			Type:                "depository",
+			Subtype:             "checking",
+			Currency:            "USD",
+			CurrentBalanceCents: 10000,
+		}); err != nil {
+			t.Fatalf("UpsertSyncedAccount %s: %v", ext, err)
+		}
+	}
+
+	// 3. Stale healthy connection (last synced 72h ago)
+	staleConn := &domain.ProviderConnection{
+		OwnerUserID:          &owner.ID,
+		Provider:             "simplefin",
+		InstitutionName:      "Stale Bank",
+		EncryptedCredentials: "dummy-stale",
+		Status:               "healthy",
+		SyncEnabled:          true,
+	}
+	if err := st.CreateConnection(ctx, staleConn); err != nil {
+		t.Fatalf("CreateConnection stale: %v", err)
+	}
+	if err := st.UpdateConnectionStatus(ctx, staleConn.ID, "healthy", nil, nil, &staleSync); err != nil {
+		t.Fatalf("UpdateConnectionStatus stale: %v", err)
+	}
+
+	// 4. Disabled connection (sync_enabled=false, old last_synced_at) -> NOT flagged
+	pausedConn := &domain.ProviderConnection{
+		OwnerUserID:          &owner.ID,
+		Provider:             "plaid",
+		InstitutionName:      "Paused Bank",
+		EncryptedCredentials: "dummy-paused",
+		Status:               "healthy",
+		SyncEnabled:          true,
+	}
+	if err := st.CreateConnection(ctx, pausedConn); err != nil {
+		t.Fatalf("CreateConnection paused: %v", err)
+	}
+	if err := st.UpdateConnectionStatus(ctx, pausedConn.ID, "healthy", nil, nil, &staleSync); err != nil {
+		t.Fatalf("UpdateConnectionStatus paused: %v", err)
+	}
+	if err := st.SetConnectionSyncEnabled(ctx, pausedConn.ID, false); err != nil {
+		t.Fatalf("SetConnectionSyncEnabled paused: %v", err)
+	}
+
+	resp := doReq(t, client, http.MethodGet, ts.URL+"/api/v1/accounts/reconciliation", nil)
+	var body struct {
+		Accounts             []accountReconciliationItem `json:"accounts"`
+		Connections          []connectionHealthItem      `json:"connections"`
+		StaleConnectionCount int                         `json:"stale_connection_count"`
+		TotalAbsDriftCents   int64                       `json:"total_abs_drift_cents"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		resp.Body.Close()
+		t.Fatalf("decode reconciliation: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reconciliation status = %d", resp.StatusCode)
+	}
+	if body.TotalAbsDriftCents != 0 {
+		t.Fatalf("expected total_abs_drift_cents=0, got %d", body.TotalAbsDriftCents)
+	}
+	if body.StaleConnectionCount != 2 {
+		t.Fatalf("expected stale_connection_count=2 (reauth + stale, deduped), got %d (conns=%+v)", body.StaleConnectionCount, body.Connections)
+	}
+
+	connByID := make(map[string]connectionHealthItem, len(body.Connections))
+	for _, c := range body.Connections {
+		connByID[c.ConnectionID] = c
+	}
+	if c := connByID[healthyConn.ID]; c.NeedsAttention {
+		t.Fatalf("healthy connection should not need attention: %+v", c)
+	}
+	if c := connByID[reauthConn.ID]; !c.NeedsAttention || c.AccountCount != 2 {
+		t.Fatalf("reauth connection should need attention with account_count=2: %+v", c)
+	}
+	if c := connByID[staleConn.ID]; !c.NeedsAttention || c.StaleHours < 71 {
+		t.Fatalf("stale connection should need attention with stale_hours>=71: %+v", c)
+	}
+	if c := connByID[pausedConn.ID]; c.NeedsAttention {
+		t.Fatalf("paused connection should not need attention: %+v", c)
+	}
+
+	for _, a := range body.Accounts {
+		if a.AccountID == hiddenID {
+			t.Fatalf("hidden account %s should be excluded", hiddenID)
+		}
+		if a.DriftCents != 0 {
+			t.Fatalf("expected drift_cents=0 for %s, got %d", a.AccountName, a.DriftCents)
+		}
+		if a.AccountID == chkID || a.AccountID == ccID {
+			if a.NeedsAttention {
+				t.Fatalf("healthy account %s should not need attention: %+v", a.AccountName, a)
+			}
+		}
+		if a.ConnectionID == reauthConn.ID && !a.NeedsAttention {
+			t.Fatalf("reauth account %s should need attention: %+v", a.AccountName, a)
+		}
+	}
+}

@@ -12,12 +12,26 @@ import (
 	"cashcache/internal/store"
 )
 
+type connectionHealthItem struct {
+	ConnectionID    string  `json:"connection_id"`
+	InstitutionName string  `json:"institution_name"`
+	Provider        string  `json:"provider"`
+	Status          string  `json:"status"`
+	SyncEnabled     bool    `json:"sync_enabled"`
+	LastError       *string `json:"last_error,omitempty"`
+	LastSyncedAt    *string `json:"last_synced_at,omitempty"`
+	StaleHours      float64 `json:"stale_hours,omitempty"`
+	AccountCount    int     `json:"account_count"`
+	NeedsAttention  bool    `json:"needs_attention"`
+}
+
 type accountReconciliationItem struct {
 	AccountID            string  `json:"account_id"`
 	AccountName          string  `json:"account_name"`
 	AccountType          string  `json:"account_type"`
 	InstitutionName      string  `json:"institution_name,omitempty"`
 	Provider             string  `json:"provider,omitempty"`
+	ConnectionID         string  `json:"connection_id,omitempty"`
 	ConnectionStatus     string  `json:"connection_status,omitempty"`
 	LastSyncedAt         *string `json:"last_synced_at,omitempty"`
 	StaleHours           float64 `json:"stale_hours,omitempty"`
@@ -37,37 +51,82 @@ func (s *Server) handleAccountReconciliation(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	conns, _ := s.store.ListConnections(ctx)
-	connByID := make(map[string]domain.ProviderConnection, len(conns))
-	for _, c := range conns {
-		connByID[c.ID] = c
+
+	accCountByConn := make(map[string]int, len(conns))
+	for _, a := range accounts {
+		if a.IsHidden || a.ConnectionID == nil {
+			continue
+		}
+		accCountByConn[*a.ConnectionID]++
 	}
 
 	now := time.Now().UTC()
-	items := make([]accountReconciliationItem, 0, len(accounts))
-	totalDrift := int64(0)
+	connHealth := make([]connectionHealthItem, 0, len(conns))
+	connHealthByID := make(map[string]connectionHealthItem, len(conns))
 	staleCount := 0
-	for _, a := range accounts {
-		txns, _, _ := s.store.ListTransactions(ctx, domain.TransactionFilter{AccountID: a.ID, Limit: 500})
-		var sum int64
-		posted, pending := 0, 0
-		for _, t := range txns {
-			if t.Status == "pending" {
-				pending++
-			} else if t.Status == "posted" {
-				posted++
-				sum += t.AmountCents
+	for _, c := range conns {
+		ch := connectionHealthItem{
+			ConnectionID:    c.ID,
+			InstitutionName: c.InstitutionName,
+			Provider:        c.Provider,
+			Status:          c.Status,
+			SyncEnabled:     c.SyncEnabled,
+			LastError:       c.LastError,
+			LastSyncedAt:    c.LastSyncedAt,
+			AccountCount:    c.AccountCount,
+		}
+		if cnt := accCountByConn[c.ID]; cnt > 0 {
+			ch.AccountCount = cnt
+		}
+		if c.LastSyncedAt != nil {
+			if ts, err := time.Parse(time.RFC3339, *c.LastSyncedAt); err == nil {
+				ch.StaleHours = math.Round(now.Sub(ts).Hours()*10) / 10
 			}
 		}
-		drift := a.CurrentBalanceCents - sum
+		if c.SyncEnabled {
+			if c.Status != "healthy" {
+				ch.NeedsAttention = true
+			} else if c.LastSyncedAt == nil {
+				if created, err := time.Parse(time.RFC3339, c.CreatedAt); err == nil && now.Sub(created).Hours() > 48 {
+					ch.NeedsAttention = true
+				}
+			} else if ch.StaleHours > 48 {
+				ch.NeedsAttention = true
+			}
+		}
+		if ch.NeedsAttention {
+			staleCount++
+		}
+		connHealth = append(connHealth, ch)
+		connHealthByID[c.ID] = ch
+	}
+	sort.Slice(connHealth, func(i, j int) bool {
+		if connHealth[i].NeedsAttention != connHealth[j].NeedsAttention {
+			return connHealth[i].NeedsAttention
+		}
+		unhealthyI := connHealth[i].Status != "healthy"
+		unhealthyJ := connHealth[j].Status != "healthy"
+		if unhealthyI != unhealthyJ {
+			return unhealthyI
+		}
+		if connHealth[i].StaleHours != connHealth[j].StaleHours {
+			return connHealth[i].StaleHours > connHealth[j].StaleHours
+		}
+		return connHealth[i].InstitutionName < connHealth[j].InstitutionName
+	})
+
+	items := make([]accountReconciliationItem, 0, len(accounts))
+	for _, a := range accounts {
+		if a.IsHidden {
+			continue
+		}
 		item := accountReconciliationItem{
 			AccountID:            a.ID,
 			AccountName:          a.Name,
 			AccountType:          a.Type,
 			ReportedBalanceCents: a.CurrentBalanceCents,
-			LedgerSumCents:       sum,
-			DriftCents:           drift,
-			PostedCount:          posted,
-			PendingCount:         pending,
+			LedgerSumCents:       a.CurrentBalanceCents,
+			DriftCents:           0,
 		}
 		if a.InstitutionName != nil {
 			item.InstitutionName = *a.InstitutionName
@@ -76,27 +135,13 @@ func (s *Server) handleAccountReconciliation(w http.ResponseWriter, r *http.Requ
 			item.Provider = *a.Provider
 		}
 		if a.ConnectionID != nil {
-			if c, ok := connByID[*a.ConnectionID]; ok {
-				item.ConnectionStatus = c.Status
-				item.LastSyncedAt = c.LastSyncedAt
-				if c.LastSyncedAt != nil {
-					if ts, err := time.Parse(time.RFC3339, *c.LastSyncedAt); err == nil {
-						hrs := math.Round(now.Sub(ts).Hours()*10) / 10
-						item.StaleHours = hrs
-						if hrs > 48 || c.Status != "healthy" {
-							item.NeedsAttention = true
-							staleCount++
-						}
-					}
-				}
+			item.ConnectionID = *a.ConnectionID
+			if ch, ok := connHealthByID[*a.ConnectionID]; ok {
+				item.ConnectionStatus = ch.Status
+				item.LastSyncedAt = ch.LastSyncedAt
+				item.StaleHours = ch.StaleHours
+				item.NeedsAttention = ch.NeedsAttention
 			}
-		}
-		absDrift := drift
-		if absDrift < 0 {
-			absDrift = -absDrift
-		}
-		if (a.Type == "depository" || a.Type == "credit") && absDrift >= 100 && posted > 0 {
-			totalDrift += absDrift
 		}
 		items = append(items, item)
 	}
@@ -104,20 +149,17 @@ func (s *Server) handleAccountReconciliation(w http.ResponseWriter, r *http.Requ
 		if items[i].NeedsAttention != items[j].NeedsAttention {
 			return items[i].NeedsAttention
 		}
-		ai, aj := items[i].DriftCents, items[j].DriftCents
-		if ai < 0 {
-			ai = -ai
+		if items[i].StaleHours != items[j].StaleHours {
+			return items[i].StaleHours > items[j].StaleHours
 		}
-		if aj < 0 {
-			aj = -aj
-		}
-		return ai > aj
+		return items[i].AccountName < items[j].AccountName
 	})
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accounts":               items,
+		"connections":            connHealth,
 		"stale_connection_count": staleCount,
-		"total_abs_drift_cents":  totalDrift,
+		"total_abs_drift_cents":  int64(0),
 	})
 }
 

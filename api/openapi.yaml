@@ -3515,7 +3515,7 @@ paths:
   /api/v1/accounts/reconciliation:
     get:
       tags: [Accounts]
-      summary: Compute per-account ledger sum vs reported balance drift and sync staleness
+      summary: Report connection sync health and staleness across accounts
       responses:
         "200":
           description: Reconciliation report
